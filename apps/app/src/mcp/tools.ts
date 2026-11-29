@@ -174,12 +174,33 @@ export interface ToolConfig<Input extends StandardSchemaWithJSON> {
   annotations: ToolAnnotations;
 }
 
+/** Receives each tool with its scope and its callback, the terms rule already applied. */
+export type ToolSink = <Input extends StandardSchemaWithJSON>(
+  name: string,
+  scope: OAuthScope,
+  config: ToolConfig<Input>,
+  callback: ToolCallback<Input>,
+) => void;
+
 /** A fresh server for one request, bound to the token's user. */
 export function createPortifactServer(context: ToolContext): McpServer {
   const server = new McpServer(
     { name: "portifact", title: "Portifact", version: "1.0.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
+  registerPortifactTools(context, (name, scope, config, callback) => {
+    // A second line of defense: the /mcp gate already required this scope for the call.
+    server.registerTool(name, { ...config, scopeChallenge: requireScopes(scope) }, callback);
+  });
+  return server;
+}
+
+/**
+ * Builds every Portifact tool for the token's user and hands each one to `sink`: the standard
+ * server registers them, code mode calls them from its sandbox (code-mode.ts). Both get the same
+ * callbacks, so the terms rule below and the services' checks apply to either.
+ */
+export function registerPortifactTools(context: ToolContext, sink: ToolSink): void {
   // Idempotency records and uploads live in the default region until a second one exists (E5).
   const db = defaultDb(context.env);
   const register = <Input extends StandardSchemaWithJSON>(
@@ -192,10 +213,10 @@ export function createPortifactServer(context: ToolContext): McpServer {
     // answers like its route, with the error as its result.
     const refused =
       !context.termsAccepted && !usableWithoutCurrentTerms({ scope, operation: name });
-    return server.registerTool(
+    sink(
       name,
-      // A second line of defense: the /mcp gate already required this scope for the call.
-      { ...config, scopeChallenge: requireScopes(scope) },
+      scope,
+      config,
       // It ignores the arguments, so it fits every tool's callback.
       refused
         ? (termsRefusedTool(context.env.APP_ORIGIN) as unknown as ToolCallback<Input>)
@@ -519,8 +540,6 @@ export function createPortifactServer(context: ToolContext): McpServer {
   if (suggestionsEnabled(context.env)) registerChangeTools(register, context);
   // Comment attachments are switched off unless the app Worker turns them on (decision 0029).
   if (attachmentsEnabled(context.env)) registerAttachmentTools(register, context);
-
-  return server;
 }
 
 /**
