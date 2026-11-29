@@ -39,7 +39,7 @@ The `release` workflow (`.github/workflows/release.yml`):
 5. Commits `chore(release): vX.Y.Z [skip ci]` to `main` and tags it `vX.Y.Z`.
 6. Publishes a GitHub release with notes, the archives, `SHA256SUMS`, `install.sh` and `install.ps1`.
 7. Signs build provenance attestations for the archives through GitHub's OIDC token (Sigstore).
-8. Syncs `develop` with `main`. This runs after every push to `main`, even when there is nothing to release, so `main` is never ahead of `develop`. It fast-forwards `develop` to `main`, leaving both on the same commit; only if `develop` received new commits during the run does it create a merge commit instead. That merge commit never carries `[skip ci]`: as `develop`'s head it would leave the next release pull request with no checks, so its required checks could never pass (the push itself starts no workflow, because it uses `GITHUB_TOKEN`).
+8. Syncs `develop` with `main`. This runs after every push to `main`, even when there is nothing to release, so `main` is never ahead of `develop`. It fast-forwards `develop` to `main`, leaving both on the same commit; only if `develop` received new commits during the run does it create a merge commit instead. That merge commit never carries `[skip ci]`: as `develop`'s head it would leave the next release pull request with no checks, so its required checks could never pass (the push itself starts no workflow, because it uses `GITHUB_TOKEN`). GitHub skips a commit whose message merely mentions the marker, so a pull request title, body or commit message that talks about it must not write it literally, or its own checks and the squash commit's are skipped too.
 
 ## Deploying portifact.com
 
