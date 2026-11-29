@@ -472,6 +472,19 @@ Comment attachments ship switched off ([decision 0029](decisions/0029-comment-at
 4. Check on production: an attachment uploaded from the viewer shows as an image in Chromium, Firefox and Safari, and its link opened in a tab downloads the file (`Content-Disposition: attachment`, the type its bytes showed) and is refused after 5 minutes; a PNG renamed `.html` downloads as `.html.png`; a reader whose comment scope is `own` gets `404` for another reader's file; the dashboard's and viewer's `Content-Security-Policy` add only `blob:` to `img-src`; the release's e2e run passed `attachments.spec.ts` in every project.
 5. To switch off, delete the variable: adding stops at once, and every stored file stays readable and deletable.
 
+### MCP code mode
+
+MCP code mode (`/mcp/code`, docs/mcp-compatibility.md, "Code mode") ships switched off. The app Worker's `wrangler.jsonc` binds Dynamic Workers as `LOADER` (`worker_loaders`), which needs only the Workers Paid plan the account has (checked on 2026-11-28; no sign-up or dashboard switch). The binding serves nothing by itself: without `MCP_CODE_MODE_ENABLED="true"` the path answers 404, and nothing loads a Dynamic Worker.
+
+Cost ([Dynamic Workers pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): 1,000 unique Dynamic Workers created per month are included, then $0.002 each per day; their requests and CPU time count in the ordinary Workers bill. `@cloudflare/codemode`'s executor calls `loader.load()` without an ID, so every `run_code` call is one Dynamic Worker. A Worker request may have at most four Dynamic Workers in flight, and a `run_code` call has one. The dashboard's **Workers & Pages** > **Overview** shows the month's count.
+
+Switching on is the maintainer's decision:
+
+1. Deploy a release that carries the binding (any release after the pull request that added code mode).
+2. Set `MCP_CODE_MODE_ENABLED` to `true` on `portifact-app` (`npx wrangler secret put MCP_CODE_MODE_ENABLED --name portifact-app`), never in a `wrangler.jsonc`.
+3. Check on production: `curl -si -X POST https://app.portifact.com/mcp/code` answers 401 with the `/mcp` resource metadata; a real client lists `describe_operations` and `run_code` and runs a script that lists artifacts.
+4. To switch off, delete the variable: `/mcp/code` answers 404 at once and `/mcp` never changes. Removing the binding is not needed; rolling the app Worker back to a version without it only removes code mode.
+
 ### Artifact data Worker
 
 `apps/data` is the data Worker of [decision 0026](decisions/0026-artifact-data.md) (`portifact-data`): it exports the documents Durable Object `ArtifactDocuments` and answers `404` to every request, with no route, no binding to D1, R2 or a queue, and no secret; `workers_dev` and preview URLs are off, `limits.cpu_ms` is 200 and invocation logs are off. Its class has the legacy migration `v1` (`new_sqlite_classes`). Its callers are the jobs Worker's lifecycle and audit relay jobs and the app Worker's owner document API (delivery 5), each through `ARTIFACT_DOCUMENTS` (`script_name: "portifact-data"` in `apps/jobs/wrangler.jsonc` and `apps/app/wrangler.jsonc`); the content Worker binds it with the page's delivery. The app Worker's binding changes nothing a release creates: the owner routes answer `404` while `ARTIFACT_DATA_ENABLED` is unset, and their export reads only objects that exist, so no object is created. Rolling the app Worker back to a version without the binding removes the owner routes and nothing else.

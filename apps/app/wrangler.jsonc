@@ -69,6 +69,10 @@
       "migrations_dir": "../../packages/db/access-migrations"
     }
   ],
+  // Dynamic Workers (Workers Paid), the sandbox of MCP code mode (src/mcp/code-mode.ts). The
+  // binding alone serves nothing: /mcp/code answers 404 until MCP_CODE_MODE_ENABLED is set as a
+  // secret (docs/releasing.md, "MCP code mode"). Each run_code call creates one Dynamic Worker.
+  "worker_loaders": [{ "binding": "LOADER" }],
   // The documents objects of decision 0026, exported by `portifact-data` (deployed before this
   // Worker). The owner document API (delivery 5) calls them for an artifact's admins and editors;
   // nothing reaches them while ARTIFACT_DATA_ENABLED is unset, except the owner's export of an
