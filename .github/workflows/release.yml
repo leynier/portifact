@@ -65,6 +65,9 @@ jobs:
 
       # Runs after every push to main, with or without a release, so main is never ahead of develop.
       # Fast-forward keeps both branches on the same commit; a merge is only needed if develop moved meanwhile.
+      # The merge commit must not say [skip ci]: it becomes develop's head, and the next release pull
+      # request would get no checks at all, so its required checks could never pass. Pushes made with
+      # GITHUB_TOKEN start no workflow anyway.
       - name: Sync develop with main
         run: |
           git fetch origin main develop
@@ -72,7 +75,7 @@ jobs:
           if git merge-base --is-ancestor origin/develop origin/main; then
             git merge --ff-only origin/main
           else
-            git merge --no-ff origin/main -m "chore: sync main into develop [skip ci]"
+            git merge --no-ff origin/main -m "chore: sync main into develop"
           fi
           git push origin develop
 
