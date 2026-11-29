@@ -65,6 +65,14 @@ export interface Env extends DomainEnv {
    */
   WEBHOOKS_ENABLED?: string | undefined;
   /**
+   * Exactly `"true"`, with the `LOADER` binding, serves MCP code mode at `/mcp/code`
+   * (src/mcp/code-mode.ts): one `run_code` tool whose script runs in a Dynamic Worker. Unset in
+   * the deployed configuration; without it or the binding, `/mcp/code` answers 404.
+   */
+  MCP_CODE_MODE_ENABLED?: string | undefined;
+  /** Dynamic Workers (`worker_loaders`), the sandbox of MCP code mode. Not bound when deployed. */
+  LOADER?: WorkerLoader | undefined;
+  /**
    * Exactly `"true"` offers single sign-on for workspaces (decision 0016, "Switched off"): unset
    * in the deployed configuration until the checks in docs/releasing.md ("SSO") pass. Without
    * it the sign-in endpoints and the login page's lookup answer 404 and the provider routes
