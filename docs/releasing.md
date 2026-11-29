@@ -474,12 +474,16 @@ Comment attachments ship switched off ([decision 0029](decisions/0029-comment-at
 
 ### MCP code mode
 
-MCP code mode (`/mcp/code`, docs/mcp-compatibility.md, "Code mode") ships switched off and is not deployed: the app Worker's `wrangler.jsonc` has no `worker_loaders` binding, and without it or `MCP_CODE_MODE_ENABLED="true"` the path answers 404. Switching it on is the maintainer's decision, because Dynamic Workers is in open beta and billed on Workers Paid:
+MCP code mode (`/mcp/code`, docs/mcp-compatibility.md, "Code mode") ships switched off. The app Worker's `wrangler.jsonc` binds Dynamic Workers as `LOADER` (`worker_loaders`), which needs only the Workers Paid plan the account has (checked on 2026-11-28; no sign-up or dashboard switch). The binding serves nothing by itself: without `MCP_CODE_MODE_ENABLED="true"` the path answers 404, and nothing loads a Dynamic Worker.
 
-1. Add `"worker_loaders": [{ "binding": "LOADER" }]` to `apps/app/wrangler.jsonc` in a pull request and deploy it.
+Cost ([Dynamic Workers pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): 1,000 unique Dynamic Workers created per month are included, then $0.002 each per day; their requests and CPU time count in the ordinary Workers bill. `@cloudflare/codemode`'s executor calls `loader.load()` without an ID, so every `run_code` call is one Dynamic Worker. A Worker request may have at most four Dynamic Workers in flight, and a `run_code` call has one. The dashboard's **Workers & Pages** > **Overview** shows the month's count.
+
+Switching on is the maintainer's decision:
+
+1. Deploy a release that carries the binding (any release after the pull request that added code mode).
 2. Set `MCP_CODE_MODE_ENABLED` to `true` on `portifact-app` (`npx wrangler secret put MCP_CODE_MODE_ENABLED --name portifact-app`), never in a `wrangler.jsonc`.
 3. Check on production: `curl -si -X POST https://app.portifact.com/mcp/code` answers 401 with the `/mcp` resource metadata; a real client lists `describe_operations` and `run_code` and runs a script that lists artifacts.
-4. To switch off, delete the variable: `/mcp/code` answers 404 at once and `/mcp` never changes.
+4. To switch off, delete the variable: `/mcp/code` answers 404 at once and `/mcp` never changes. Removing the binding is not needed; rolling the app Worker back to a version without it only removes code mode.
 
 ### Artifact data Worker
 

@@ -31,8 +31,6 @@ export default defineConfig(async () => {
           // own bucket. The configuration binds the real ones; tests use these local ones.
           d1Databases: ["DB_EU", "ACCESS_DB_EU"],
           r2Buckets: ["ARTIFACTS_EU"],
-          // MCP code mode's sandbox (Dynamic Workers). The deployed configuration does not bind it.
-          workerLoaders: { LOADER: {} },
           // The data Worker the configuration binds by `script_name` (decision 0026), from its
           // bundle (`bun run --cwd apps/data build`; turbo builds it before these tests): the owner
           // document API reaches the real documents object, on real SQLite storage.
