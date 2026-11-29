@@ -20,7 +20,7 @@
     "@portifact/domain": "workspace:*",
     "@portifact/render": "workspace:*",
     "drizzle-orm": "^0.45.0",
-    "tldts": "^7.6.0"
+    "tldts": "^7.6.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.2",
