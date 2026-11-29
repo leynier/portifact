@@ -206,6 +206,8 @@ describe("artifact delivery", () => {
   });
 
   it("handles requests through the Worker entry point and meters them after the response", async () => {
+    // The entry point reads the real clock, so the expiry must follow it, not the fixed NOW.
+    await seed({ expiresAt: Date.now() + 10 * DAY });
     await env.DB.exec("DELETE FROM traffic_counters");
     const ctx = createExecutionContext();
     const response = await worker.fetch(new Request(`${ORIGIN}/`), env, ctx);
