@@ -59,7 +59,7 @@
     "@types/bun": "^1.0.0",
     "@types/node": "catalog:",
     "conventional-changelog-conventionalcommits": "^9.3.1",
-    "semantic-release": "^26.0.1",
+    "semantic-release": "^25.0.9",
     "turbo": "^2.11.13",
     "typescript": "catalog:"
   }

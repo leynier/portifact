@@ -24,6 +24,10 @@ updates:
       # every Firefox e2e test that runs axe. 1.65.1 ships the same build; try again with 1.66.
       - dependency-name: "@playwright/test"
         versions: ["1.65.x"]
+      # Major 26 requires Node 26.13 or later, and the release workflow runs Node 24, so
+      # `npx semantic-release` would refuse to start. Try again when the release moves to Node 26.
+      - dependency-name: semantic-release
+        update-types: ["version-update:semver-major"]
     groups:
       dependencies:
         patterns: ["*"]
