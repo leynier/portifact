@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLI_CLIENT_ID } from "../src/auth/config.ts";
 import {
@@ -261,5 +262,71 @@ describe("device authorization grant (RFC 8628) for the seeded CLI client", () =
       }),
     );
     expect(response.status).toBe(404);
+  });
+});
+
+describe("device sign-in without the current terms", () => {
+  async function withoutTerms(email: string) {
+    await env.DB.prepare("update users set terms_version = null where email = ?").bind(email).run();
+  }
+
+  it("refuses the approval and leaves the code pending", async () => {
+    const h = createHarness();
+    const device = await requestDeviceCode(h);
+    const email = "device-old-terms@example.test";
+    const cookie = await h.signIn(email);
+    await withoutTerms(email);
+    const approval = await approveDevice(h, cookie, device.user_code);
+    expect(approval.status).toBe(403);
+    expect((await approval.json<{ error: { code: string } }>()).error.code).toBe(
+      "terms_not_accepted",
+    );
+    advance(device.interval);
+    const poll = await pollDeviceToken(h, CLI_CLIENT_ID, device.device_code);
+    expect(await poll.json()).toMatchObject({ error: "authorization_pending" });
+    const row = await env.DB.prepare(
+      "select approver_signed_in_at from device_codes where user_code = ?",
+    )
+      .bind(device.user_code)
+      .first<{ approver_signed_in_at: number | null }>();
+    expect(row?.approver_signed_in_at).toBeNull();
+  });
+
+  it("still lets the account deny the code", async () => {
+    const h = createHarness();
+    const device = await requestDeviceCode(h);
+    const email = "device-deny-old-terms@example.test";
+    const cookie = await h.signIn(email);
+    await h.request(`/api/auth/device?user_code=${device.user_code}`, { headers: { cookie } });
+    await withoutTerms(email);
+    const denial = await h.request(
+      "/api/auth/device/deny",
+      json({ userCode: device.user_code }, { cookie }),
+    );
+    expect(denial.status).toBe(200);
+    const denied = await pollDeviceToken(h, CLI_CLIENT_ID, device.device_code);
+    expect(await denied.json()).toMatchObject({ error: "access_denied" });
+  });
+
+  it("never issues a token from an approval once the account lacks the current terms", async () => {
+    const h = createHarness();
+    const device = await requestDeviceCode(h);
+    const email = "device-approved-old-terms@example.test";
+    const cookie = await h.signIn(email);
+    expect((await approveDevice(h, cookie, device.user_code)).status).toBe(200);
+    await withoutTerms(email);
+    advance(device.interval);
+    const refused = await pollDeviceToken(h, CLI_CLIENT_ID, device.device_code);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: "access_denied" });
+    const tokens = await env.DB.prepare(
+      "select count(*) as n from oauth_access_tokens where user_id = (select id from users where email = ?)",
+    )
+      .bind(email)
+      .first<{ n: number }>();
+    expect(tokens?.n).toBe(0);
+    advance(device.interval);
+    const again = await pollDeviceToken(h, CLI_CLIENT_ID, device.device_code);
+    expect(await again.json()).toMatchObject({ error: "invalid_grant" });
   });
 });

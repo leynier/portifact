@@ -6,7 +6,7 @@
 // came in between. Everything that came from the client is written as text, never as HTML.
 import { TERMS_NOT_ACCEPTED, TERMS_VERSION } from "@portifact/contracts/terms-version";
 import { createCheckbox, createCheckboxGroup } from "@portifact/ui/checkbox";
-import { type Api, currentUser, field } from "./api.ts";
+import { type Api, currentUser, errorCode, field } from "./api.ts";
 import { byId, fillList, hideSummary, showSummary, whileBusy } from "./dom.ts";
 import type { PageEnv } from "./login.ts";
 import { messages } from "./messages.ts";
@@ -141,12 +141,6 @@ async function grantedScopes(
 }
 
 /** The `error.code` of a Portifact refusal, if the body is one. */
-function errorCode(body: unknown): string | undefined {
-  const error =
-    typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
-  return field(error, "code");
-}
-
 /** What the page says when the server refused the decision. */
 function decisionFailure(status: number, code: string | undefined): string {
   if (status === 0) return messages.network;

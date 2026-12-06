@@ -169,7 +169,14 @@ export function authRoutes(authFor: (env: Env) => Auth, siteverifyFor: (env: Env
       }
     }
     if (path === "/device/approve") {
-      await recordDeviceApproval(auth, c.env, request.headers, await readBody(request));
+      // An account without the current terms cannot approve (docs/legal.md); denying stays open.
+      const refusedApproval = await recordDeviceApproval(
+        auth,
+        c.env,
+        request.headers,
+        await readBody(request),
+      );
+      if (refusedApproval) return authHeaders(refusedApproval);
     }
     if (path === "/oauth2/token") {
       return authHeaders(
