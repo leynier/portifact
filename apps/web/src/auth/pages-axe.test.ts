@@ -287,8 +287,11 @@ describe("report page accessibility", () => {
     await settle();
     await expectAccessible();
 
+    element("reason").click();
+    expect(element("reason").getAttribute("aria-expanded")).toBe("true");
+    await expectAccessible();
+    document.querySelector<HTMLElement>('[role="option"][data-value="spam"]')?.click();
     element<HTMLInputElement>("artifact").value = "k7d2qm4xab";
-    element<HTMLSelectElement>("reason").value = "spam";
     element<HTMLInputElement>("confirmed").checked = true;
     submit(element<HTMLFormElement>("report-form"));
     await settle();
