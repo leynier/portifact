@@ -21,6 +21,8 @@ import {
   TextInput,
 } from "@portifact/ui";
 import { type FormEvent, useState } from "react";
+import { artifactSpecs } from "../action-specs.ts";
+import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
 import { bytes, count, date, yes } from "../format.ts";
 import { Loader, PagedList, useLoad, usePaged } from "../parts.tsx";
@@ -147,7 +149,8 @@ export function ArtifactsScreen() {
 }
 
 export function ArtifactScreen({ id }: { id: string }) {
-  const loaded = useLoad(`artifact:${id}`, () =>
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(`artifact:${id}:${version}`, () =>
     getJson(`/api/artifacts/${encodeURIComponent(id)}`, AdminArtifactDetail),
   );
   return (
@@ -207,6 +210,12 @@ export function ArtifactScreen({ id }: { id: string }) {
                         : "None",
                     },
                   ]}
+                />
+              </Panel>
+              <Panel title="Actions">
+                <ActionBar
+                  specs={artifactSpecs(artifact.id)}
+                  onDone={() => setVersion((v) => v + 1)}
                 />
               </Panel>
               <Panel title="Versions and size">

@@ -12,6 +12,8 @@ import {
   TableRow,
 } from "@portifact/ui";
 import { useState } from "react";
+import { createWorkspaceSpec, workspaceSpecs } from "../action-specs.ts";
+import { ActionBar } from "../actions.tsx";
 import { getJson, postJson } from "../api.ts";
 import { count, date } from "../format.ts";
 import { Loader, PagedList, PlanPanel, useLoad, usePaged } from "../parts.tsx";
@@ -29,6 +31,14 @@ export function WorkspacesScreen() {
         title="Workspaces"
         description="Search by slug, name or workspace ID. Each search is recorded in the admin log, without what was searched for."
       />
+      <div className="mb-4">
+        <Panel title="Actions">
+          <ActionBar
+            specs={[createWorkspaceSpec]}
+            onDone={() => setQuery((q) => (q === null ? "" : null))}
+          />
+        </Panel>
+      </div>
       <SearchForm label="Search workspaces" onSearch={setQuery} />
       <PagedList paged={paged} label="workspaces" empty="No workspaces match.">
         {(items) => (
@@ -65,7 +75,8 @@ export function WorkspacesScreen() {
 }
 
 export function WorkspaceScreen({ id }: { id: string }) {
-  const loaded = useLoad(`workspace:${id}`, () =>
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(`workspace:${id}:${version}`, () =>
     getJson(`/api/workspaces/${encodeURIComponent(id)}`, AdminWorkspaceDetail),
   );
   return (
@@ -97,6 +108,12 @@ export function WorkspaceScreen({ id }: { id: string }) {
                     ),
                   },
                 ]}
+              />
+            </Panel>
+            <Panel title="Actions">
+              <ActionBar
+                specs={workspaceSpecs(ws.id, ws.slug)}
+                onDone={() => setVersion((v) => v + 1)}
               />
             </Panel>
             <PlanPanel plan={ws.plan} />

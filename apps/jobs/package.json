@@ -5,6 +5,9 @@
   "description": "Scheduled maintenance Worker (archive, expire uploads, prune, purge, account deletions, budget protection) and the operator tool.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "exports": {
+    "./operator": "./src/operator.ts"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.scripts.json",
     "test": "vitest run --coverage",

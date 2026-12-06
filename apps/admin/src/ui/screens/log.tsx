@@ -28,7 +28,7 @@ export function LogScreen() {
     <>
       <PageHeader
         title="Admin log"
-        description="Every detail page opened and every search made here, kept two years. Searches are recorded by kind only."
+        description="Every detail page opened, every search, every notice previewed and every action taken here, kept two years. Searches are recorded by kind only; an action keeps its reason, with addresses masked, and how it ended."
       />
       <PagedList paged={paged} label="the admin log" empty="Nothing recorded yet.">
         {(items) => (
@@ -39,6 +39,8 @@ export function LogScreen() {
                 <TableHeaderCell>Who</TableHeaderCell>
                 <TableHeaderCell>What</TableHeaderCell>
                 <TableHeaderCell>Target</TableHeaderCell>
+                <TableHeaderCell>Outcome</TableHeaderCell>
+                <TableHeaderCell>Reason</TableHeaderCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -58,6 +60,8 @@ export function LogScreen() {
                         event.targetId
                       )}
                     </TableCell>
+                    <TableCell label="Outcome">{event.outcome ?? "None"}</TableCell>
+                    <TableCell label="Reason">{event.reason ?? "None"}</TableCell>
                   </TableRow>
                 );
               })}

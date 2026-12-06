@@ -216,6 +216,81 @@ async function openRestriction(
 }
 
 /**
+ * What `send-statement` would send for a target: null when nothing of it is suspended now (the
+ * command refuses), else the open restriction and the withheld statement recorded for it, if
+ * any. The one selection both the operator tool's command and the admin panel's preview read, so
+ * the preview shows exactly the decision the command sends.
+ */
+export async function statementToSend(
+  db: RegionalDb,
+  targetKind: RestrictionTarget,
+  targetId: string,
+): Promise<{
+  restriction: NonNullable<Awaited<ReturnType<typeof openRestriction>>>;
+  withheld: typeof schema.moderationDecisions.$inferSelect | null;
+} | null> {
+  const restriction = await openRestriction(db, targetKind, targetId);
+  if (!restriction) return null;
+  const d = schema.moderationDecisions;
+  const [withheld] = await db
+    .select()
+    .from(d)
+    .where(
+      and(
+        eq(d.targetKind, targetKind),
+        eq(d.targetId, targetId),
+        eq(d.action, "suspend"),
+        eq(d.notice, "withheld"),
+        restriction.suspensionId === null
+          ? gte(d.createdAt, restriction.since)
+          : eq(d.suspensionId, restriction.suspensionId),
+      ),
+    )
+    .orderBy(desc(d.createdAt))
+    .limit(1);
+  return { restriction, withheld: withheld ?? null };
+}
+
+/** Whether a decision names data authors, who are emailed besides the managers. */
+export async function decisionNamesAuthors(db: RegionalDb, decisionId: string): Promise<boolean> {
+  const t = schema.moderationDecisionAuthors;
+  const [row] = await db
+    .select({ decisionId: t.decisionId })
+    .from(t)
+    .where(eq(t.decisionId, decisionId))
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether reinstating an artifact now would email data authors without naming any: its open
+ * suspension's statements named some, and a reinstatement inherits them (`dataAuthorStatements`).
+ */
+export async function openSuspensionNamesAuthors(
+  db: RegionalDb,
+  artifactId: string,
+): Promise<boolean> {
+  const t = schema.moderationDecisionAuthors;
+  const d = schema.moderationDecisions;
+  const s = schema.suspensions;
+  const [row] = await db
+    .select({ decisionId: t.decisionId })
+    .from(t)
+    .innerJoin(d, eq(d.id, t.decisionId))
+    .innerJoin(s, eq(s.id, d.suspensionId))
+    .where(
+      and(
+        eq(s.kind, "artifact"),
+        eq(s.targetId, artifactId),
+        isNull(s.liftedAt),
+        eq(d.action, "suspend"),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
  * Sends the statement of an open suspension once the silence the law required ends (operator
  * tool, `send-statement`): the withheld statement recorded with it, or, with `statement`, a new
  * one recorded now for the same suspension. Either way the `moderation_notice` job writes in the
@@ -231,8 +306,9 @@ export async function sendSuspensionStatement(
     now: number;
   },
 ): Promise<Result<{ decisionId: string; recorded: boolean }>> {
-  const restriction = await openRestriction(db, input.targetKind, input.targetId);
-  if (!restriction) return fail("invalid_input", "Nothing of that is suspended now.");
+  const selected = await statementToSend(db, input.targetKind, input.targetId);
+  if (!selected) return fail("invalid_input", "Nothing of that is suspended now.");
+  const { restriction, withheld } = selected;
   const d = schema.moderationDecisions;
   if (input.statement) {
     const id = newDecisionId();
@@ -258,22 +334,6 @@ export async function sendSuspensionStatement(
     if (!stored) return fail("version_conflict", "The suspension changed meanwhile. Try again.");
     return ok({ decisionId: id, recorded: true });
   }
-  const [withheld] = await db
-    .select({ id: d.id })
-    .from(d)
-    .where(
-      and(
-        eq(d.targetKind, input.targetKind),
-        eq(d.targetId, input.targetId),
-        eq(d.action, "suspend"),
-        eq(d.notice, "withheld"),
-        restriction.suspensionId === null
-          ? gte(d.createdAt, restriction.since)
-          : eq(d.suspensionId, restriction.suspensionId),
-      ),
-    )
-    .orderBy(desc(d.createdAt))
-    .limit(1);
   if (!withheld) {
     return fail(
       "invalid_input",

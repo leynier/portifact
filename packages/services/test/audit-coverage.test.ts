@@ -597,6 +597,10 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   // The admin panel's own log (decision 0030): the operator's views, nothing an owner has.
   "recordAdminEvent",
   "pruneAdminEvents",
+  // An action's own admin log event, before and after the operator command runs: the command's
+  // services record the owner's audit events themselves.
+  "beginAdminAction",
+  "finishAdminAction",
   "pruneArtifactViews",
   "pruneAuditEvents",
   "pruneEmailCounters",
@@ -617,6 +621,13 @@ reason("scheduled jobs and their consequences of changes already recorded", [
  * `resolve`, `open`, `sign`).
  */
 const READ_NAMES = new Set([
+  // What the admin panel's notice preview reads (decision 0030): reads.
+  "adminArtifactNoticeFacts",
+  "decisionNamesAuthors",
+  "openSuspensionNamesAuthors",
+  "statementToSend",
+  "adminOwnerSlug",
+  "adminRightsRequestFacts",
   // The scopes a person's consent gives one client, for the consent page (decision 0001): a read.
   "grantedConsentScopes",
   // The journal's visitor ID and the count of a person's open grants (decision 0026): reads.
