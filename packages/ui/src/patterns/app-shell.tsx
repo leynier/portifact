@@ -120,7 +120,8 @@ function NavList({ items }: { items: AppShellNavItem[] }) {
     <ul className="flex flex-col gap-1.5 text-sm">
       {items.map((item) => (
         <li key={item.key}>
-          <Tooltip label={item.label} side="right" disabled={!collapsed} block>
+          {/* The list scrolls inside the sidebar, which would clip a tooltip placed beside it. */}
+          <Tooltip label={item.label} side="right" disabled={!collapsed} block fixed>
             {item.render({
               className: collapsed ? `${navLinkClasses} justify-center` : navLinkClasses,
               children: (
@@ -229,19 +230,24 @@ export function AppShell({
         </div>
         <Placement.Provider value={{ collapsed }}>
           {switcher ? (
-            <div className={`hidden md:mt-5 md:block ${collapsed ? "md:px-2" : "md:px-3"}`}>
+            <div
+              className={`hidden md:mt-5 md:block md:shrink-0 ${collapsed ? "md:px-2" : "md:px-3"}`}
+            >
               {switcher}
             </div>
           ) : null}
+          {/* The sidebar is as tall as the window: when the links do not fit, they scroll between
+              the space menu and the account, which stay in view. The vertical padding keeps the
+              first and last links' focus outlines inside the scrolling area. */}
           <nav
             id={navId}
             aria-label={labels.navigation}
-            className={`hidden md:block ${switcher ? "md:mt-4" : "md:mt-6"} ${collapsed ? "md:px-3" : "md:px-4"}`}
+            className={`hidden md:block md:min-h-0 md:overflow-y-auto md:py-1 ${switcher ? "md:mt-3" : "md:mt-5"} ${collapsed ? "md:px-3" : "md:px-4"}`}
           >
             <NavList items={navigation} />
           </nav>
           <div
-            className={`hidden border-t border-border md:mt-auto md:block md:py-3 ${collapsed ? "md:px-2" : "md:px-3"}`}
+            className={`hidden border-t border-border md:mt-auto md:block md:shrink-0 md:py-3 ${collapsed ? "md:px-2" : "md:px-3"}`}
           >
             {account}
           </div>

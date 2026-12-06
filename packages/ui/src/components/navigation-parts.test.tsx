@@ -6,7 +6,7 @@ import { axeViolations } from "../testing/axe.ts";
 import { Avatar, initials } from "./avatar.tsx";
 import { Drawer } from "./drawer.tsx";
 import { ResizeHandle } from "./resize-handle.tsx";
-import { Tooltip } from "./tooltip.tsx";
+import { fixedTooltipPlacement, Tooltip } from "./tooltip.tsx";
 
 afterEach(cleanup);
 
@@ -106,6 +106,68 @@ describe("Tooltip", () => {
       </Tooltip>,
     );
     expect(container.innerHTML).toBe('<a href="/">Artifacts</a>');
+  });
+
+  it("placed against the viewport, sits beside its control and hides when anything scrolls", () => {
+    const { container } = render(
+      <div data-testid="list">
+        <Tooltip label="Settings" side="right" block fixed>
+          <a href="/settings">Settings</a>
+        </Tooltip>
+      </div>,
+    );
+    const link = screen.getByRole("link");
+    const wrapper = link.parentElement as HTMLElement;
+    vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 12, y: 600, width: 40, height: 36 }),
+    );
+    fireEvent.focus(link);
+    const bubble = container.querySelector<HTMLElement>("[data-tooltip]");
+    expect(bubble?.className).toContain("fixed");
+    expect(bubble?.className).not.toContain("absolute");
+    expect(bubble?.style.getPropertyValue("left")).toBe("52px");
+    expect(bubble?.style.getPropertyValue("top")).toBe("618px");
+    fireEvent.scroll(screen.getByTestId("list"));
+    expect(container.querySelector("[data-tooltip]")).toBeNull();
+  });
+
+  it("does not hide on scroll when placed beside its control", () => {
+    const { container } = render(
+      <div data-testid="list">
+        <Tooltip label="Usage" side="right">
+          <a href="/usage">Usage</a>
+        </Tooltip>
+      </div>,
+    );
+    fireEvent.focus(screen.getByRole("link"));
+    fireEvent.scroll(screen.getByTestId("list"));
+    expect(container.querySelector("[data-tooltip]")?.className).toContain("absolute");
+  });
+});
+
+describe("fixedTooltipPlacement", () => {
+  const box = { top: 100, right: 300, bottom: 140, left: 200 };
+  it("puts the tooltip where the absolute one goes, from the control's box", () => {
+    expect(fixedTooltipPlacement(box, "right", "center")).toEqual({
+      top: 120,
+      left: 300,
+      className: "-translate-y-1/2 pl-2",
+    });
+    expect(fixedTooltipPlacement(box, "bottom", "center")).toEqual({
+      top: 140,
+      left: 250,
+      className: "-translate-x-1/2 pt-1.5",
+    });
+    expect(fixedTooltipPlacement(box, "bottom", "start")).toEqual({
+      top: 140,
+      left: 200,
+      className: "pt-1.5",
+    });
+    expect(fixedTooltipPlacement(box, "top", "end")).toEqual({
+      top: 100,
+      left: 300,
+      className: "-translate-x-full -translate-y-full pb-1.5",
+    });
   });
 });
 
