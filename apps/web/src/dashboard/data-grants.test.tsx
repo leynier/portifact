@@ -262,6 +262,48 @@ describe("Data you shared", () => {
     expect(localStorage.getItem(RESUME("ada@example.test"))).toBeNull();
   });
 
+  it("continues from the cursor when Continue is clicked the moment it appears", async () => {
+    // A click can land between the render that shows Continue and the effect that hands the
+    // mutation its new options: what is downloaded must be what the clicked button said.
+    localStorage.clear();
+    localStorage.setItem(
+      RESUME("ada@example.test"),
+      JSON.stringify({ after: `votes:${String(499).padStart(16, "0")}`, part: 2, saved: 500 }),
+    );
+    const server = fakeServer();
+    server.dataGrants = [
+      {
+        artifactId: ID,
+        artifactName: "Board",
+        host: HOST,
+        openGrants: 0,
+        firstGrantedAt: "2026-11-01T10:00:00.000Z",
+        lastGrantedAt: "2026-11-01T10:00:00.000Z",
+        expiresAt: null,
+        erasure: null,
+      },
+    ];
+    server.ownData[ID] = Array.from({ length: 501 }, (_, n) => ({
+      collection: "votes",
+      id: String(n).padStart(16, "0"),
+      body: `{"n":${n}}`,
+    }));
+    const name = "Continue downloading what you saved in Board";
+    const clickContinue = new MutationObserver(() => {
+      const button = document.querySelector(`button[aria-label="${name}"]`);
+      if (!(button instanceof HTMLElement)) return;
+      clickContinue.disconnect();
+      button.click();
+    });
+    clickContinue.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const view = renderDashboard("/shared-data", server);
+    await waitFor(() => expect(view.saved).toHaveLength(1));
+    clickContinue.disconnect();
+    expect(view.saved[0]?.fileName).toBe("Board-my-data-part-2.jsonl");
+    const rest = (await view.saved[0]?.blob.text())?.trim().split("\n") ?? [];
+    expect(rest).toHaveLength(1);
+  });
+
   it("starts a paused download over on request", async () => {
     localStorage.setItem(
       RESUME("ada@example.test"),

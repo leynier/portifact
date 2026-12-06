@@ -221,9 +221,10 @@ function OwnData({ item }: { item: DataGrantView }) {
     writeResume(owner, item.artifactId, next);
     setResume(next);
   };
+  // The cursor comes with the click, from the render that drew the button: `useMutation` takes new
+  // options in an effect, so a closure over `resume` could still be the one before it was read.
   const download = useMutation({
-    mutationFn: async () => {
-      const from = resume;
+    mutationFn: async (from: DownloadResume | null) => {
       const rows: { collection: string; id: string }[] = [];
       let after = from?.after ?? null;
       let failure: unknown = null;
@@ -312,7 +313,7 @@ function OwnData({ item }: { item: DataGrantView }) {
         intent="secondary"
         icon={<Download className="size-4" />}
         busy={download.isPending}
-        onClick={() => download.mutate()}
+        onClick={() => download.mutate(resume)}
         aria-label={t(resume ? "sharedData.downloadContinueNamed" : "sharedData.downloadNamed", {
           name,
         })}
