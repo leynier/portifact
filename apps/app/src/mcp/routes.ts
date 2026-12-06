@@ -107,7 +107,7 @@ export function mcpRoutes(deps: McpDeps) {
   };
 
   app.all("/mcp", (c) => serve(c, "standard"));
-  // Code mode (a pilot): the same resource and token, one run_code tool. Without the switch and
+  // Code mode (a pilot): the same resource and token, describe_operations and run_code. Without the switch and
   // the sandbox's binding it does not exist, exactly as before it was built.
   app.all("/mcp/code", (c) => (codeModeEnabled(c.env) ? serve(c, "code") : c.notFound()));
 

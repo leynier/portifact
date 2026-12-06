@@ -1,5 +1,5 @@
-// MCP code mode (a pilot, switched off): `/mcp/code` serves one tool, `run_code`, instead of the
-// standard tools. The model writes a JavaScript async arrow function against a typed `portifact`
+// MCP code mode (a pilot behind MCP_CODE_MODE_ENABLED): `/mcp/code` serves two tools,
+// `describe_operations` and `run_code`, instead of the standard tools. The model writes a JavaScript async arrow function against a typed `portifact`
 // object; the function runs in a Dynamic Worker with no network and no bindings, and each
 // `portifact.<tool>(input)` it awaits is dispatched back here to the same callback the standard
 // server registers (tools.ts, `registerPortifactTools`), after the token's scope for that tool is
