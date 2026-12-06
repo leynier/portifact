@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLI_CLIENT_ID, MCP_BASELINE_SCOPES } from "../src/auth/config.ts";
+import { API_CHALLENGE_SCOPES, CLI_CLIENT_ID } from "../src/auth/config.ts";
 import {
   authorizeResourceRequest,
   type IntrospectionPayload,
@@ -42,7 +42,7 @@ const API: ProtectedResource = {
   identifier: API_RESOURCE,
   name: "Portifact API",
   issuer: ISSUER,
-  challengeScopes: MCP_BASELINE_SCOPES,
+  challengeScopes: API_CHALLENGE_SCOPES,
 };
 
 async function cliTokens(h: Harness, email: string, scope?: string) {

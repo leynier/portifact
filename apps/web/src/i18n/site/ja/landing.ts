@@ -329,4 +329,38 @@ export const landing: PageMessages = {
   "landing.plans.lead":
     "どのプランでも公開、共有、レビューの仕組みは同じです。有料プランでは上限が上がり、「含まれるもの」の機能が加わります。「近日提供」の機能はまだ利用できません。",
   "landing.plans.compare": "上限を比較",
+  "landing.nav.data": "データ",
+  "landing.data.eyebrow": "artifactデータ",
+  "landing.data.title": "どのartifactも独自のデータを持てる",
+  "landing.data.lead":
+    "公開したページは、Portifactを通じて小さなJSONドキュメントを保存し、読み込めます。フォームの回答、投票、参加登録、ボード、エージェントが作った小さなアプリの状態などです。運用するバックエンドも、設定するデータベースもいりません。",
+  "landing.data.declare.title": "コレクションを宣言",
+  "landing.data.declare.body":
+    "あなたかエージェントが名前を付け、誰が書き込むかを選びます。各訪問者が自分のドキュメントだけを持つ、全員が追加する、あなただけが書き込む、全員で共有する、のいずれかです。CLIまたはMCPサーバーから行えます。",
+  "landing.data.page.title": "ページから保存",
+  "landing.data.page.body":
+    "Portifactのスクリプトを読み込み、自分のJavaScriptから呼び出します。訪問者はPortifactが表示する確認画面でページを一度だけ許可します。ライブ更新を使えば、変更をすぐに表示できます。",
+  "landing.data.read.title": "届いたデータを読む",
+  "landing.data.read.body":
+    "CLIまたはMCPサーバーから検索、集計、エクスポートできます。ダッシュボードの「データ」セクションで閲覧することもできます。エージェントはドキュメントを指示ではなくデータとして受け取ります。",
+  "landing.data.caption":
+    "メモボードの例。開ける人全員に最新のメモを表示し、訪問者が許可するとそのメモを保存し、ライブで更新されます。",
+  "landing.data.consent.title": "訪問者が選ぶ",
+  "landing.data.consent.body":
+    "ページが訪問者のために保存できるのは、Portifact自身の確認画面で訪問者が「許可する」を選んだ後だけです。ページが知るのは表示名とそのartifact専用に作られたIDだけで、メールアドレスは知りません。",
+  "landing.data.rights.title": "保存したものは本人のもの",
+  "landing.data.rights.body":
+    "サインインした訪問者は、保存したものをいつでもダウンロードまたは削除できます。取り消した許可は1分以内に無効になります。",
+  "landing.data.bounded.title": "Portifactの操作だけ",
+  "landing.data.bounded.body":
+    "ページが使えるのは定義済みのドキュメント操作と範囲の限られたクエリだけで、SQLやサーバーコードは使えません。artifact自身のアクセスルールが適用されます。",
+  "landing.data.limits.title": "プランごとの上限",
+  "landing.data.limits.body":
+    '無料プランを含むすべてのプランに含まれます。データを持てるartifactの数と、それぞれが持てる量はプランごとに決まります。<a href="#plans" class="text-text hover:no-underline">プラン</a>で比較できます。',
+  "landing.data.note":
+    "データはバージョンではなくartifactに属します。公開やロールバックをしても変わらず、artifactが完全に削除されると一緒に削除されます。一般公開のartifactでは、スペースが許可していれば、アカウントのない人にも保存を許可できます。",
+  "landing.status.data": "ページで使えるartifactデータ",
+  "landing.faq.data.question": "公開したページはデータを保存できますか？",
+  "landing.faq.data.answer":
+    'はい。各artifactは小さなJSONドキュメントのコレクションを持てます。訪問者が許可すれば、artifact自身のページがPortifactのスクリプトで読み書きします。ページはSQLやサーバーコードを実行できません。あなたとエージェントはCLIまたはMCPサーバーからデータを読み込み、エクスポートし、消去でき、ダッシュボードでも表示されます。詳しくは<a href="#data" class="text-text">artifactデータ</a>をご覧ください。',
 };

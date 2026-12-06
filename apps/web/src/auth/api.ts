@@ -70,6 +70,8 @@ export function field(body: unknown, name: string): string | undefined {
 }
 
 export interface CurrentUser {
+  /** The account's ID, which the consent page sends with its decision. */
+  id: string | undefined;
   email: string;
   /** The version of the terms the account accepted, if any. */
   termsVersion: string | undefined;
@@ -84,10 +86,14 @@ export async function currentUser(api: Api): Promise<CurrentUser | undefined> {
       ? (response.body as Record<string, unknown>).user
       : undefined;
   const email = field(user, "email");
-  return email ? { email, termsVersion: field(user, "termsVersion") } : undefined;
+  return email
+    ? { id: field(user, "id"), email, termsVersion: field(user, "termsVersion") }
+    : undefined;
 }
 
-/** The signed-in user's email, or undefined when there is no session. */
-export async function currentUserEmail(api: Api): Promise<string | undefined> {
-  return (await currentUser(api))?.email;
+/** The code of a Portifact error body (`{ error: { code, message } }`), if any. */
+export function errorCode(body: unknown): string | undefined {
+  const error =
+    typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
+  return field(error, "code");
 }

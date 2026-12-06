@@ -329,6 +329,16 @@ export async function reinstateArtifact(
     }
   }
 
+  // A suspension of its own cleared the host and then released its domains; one that stopped in
+  // between left an active row the daily check would bind again. Released here, before the
+  // artifact comes back, so reinstating never brings a domain back without a fresh proof (an
+  // artifact suspended with its account keeps its domain, as it always did).
+  if (!open.parentId) {
+    await releaseArtifactDomains(domainDbsOf(db), artifact.id, "suspended", input.now, {
+      ownerId: artifact.ownerId,
+    });
+  }
+
   // An artifact that goes back to the archive is kept for its owner's plan's months from now.
   const archiveMonths = (await ownerEntitlements(db.global, artifact.ownerId, input.now)).limits
     .archiveMonths;

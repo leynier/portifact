@@ -106,6 +106,7 @@ async function grantTarget(db: RegionalDb, input: GrantTargetInput): Promise<Res
       name: schema.artifacts.name,
       ownerId: schema.artifacts.ownerId,
       customHost: schema.artifacts.customHost,
+      customHostToken: schema.artifacts.customHostToken,
       hasData: sql<number>`${schema.artifactData.artifactId} is not null`,
     })
     .from(schema.artifacts)
@@ -122,6 +123,8 @@ async function grantTarget(db: RegionalDb, input: GrantTargetInput): Promise<Res
             eq(schema.customDomains.hostname, row?.customHost ?? input.requestedHost ?? ""),
             eq(schema.customDomains.state, "active"),
             eq(schema.customDomains.artifactId, input.artifactId),
+            // The binding is this attachment's (any token for one from before the column).
+            row?.customHostToken ? eq(schema.customDomains.token, row.customHostToken) : undefined,
           ),
         )
         .limit(1)

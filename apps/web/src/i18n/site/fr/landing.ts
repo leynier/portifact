@@ -339,4 +339,38 @@ export const landing: PageMessages = {
   "landing.plans.lead":
     "Toutes les offres publient, partagent et relisent de la même façon. Les offres payantes relèvent les limites et ajoutent les fonctions marquées comme incluses ; celles marquées comme bientôt disponibles ne le sont pas encore.",
   "landing.plans.compare": "Comparer les limites",
+  "landing.nav.data": "Données",
+  "landing.data.eyebrow": "Données d’artifact",
+  "landing.data.title": "Chaque artifact peut garder ses propres données",
+  "landing.data.lead":
+    "Une page publiée peut enregistrer et lire de petits documents JSON via Portifact : réponses à un formulaire, votes, inscriptions, un tableau ou l’état d’une petite application créée par votre agent. Aucun backend à faire tourner, aucune base de données à configurer.",
+  "landing.data.declare.title": "Déclarez une collection",
+  "landing.data.declare.body":
+    "Vous ou votre agent la nommez et choisissez qui écrit : chaque visiteur garde ses propres documents, tout le monde ajoute, vous seul écrivez, ou tout le monde partage. Depuis la CLI ou le serveur MCP.",
+  "landing.data.page.title": "Enregistrez depuis la page",
+  "landing.data.page.body":
+    "Chargez le script de Portifact et appelez-le depuis votre propre JavaScript. Chaque visiteur autorise la page une fois, dans une invite affichée par Portifact, et les mises à jour en direct peuvent montrer les changements au fur et à mesure.",
+  "landing.data.read.title": "Lisez ce qui est arrivé",
+  "landing.data.read.body":
+    "Interrogez, comptez et exportez depuis la CLI ou le serveur MCP, ou parcourez les données dans la section Données du tableau de bord. Votre agent reçoit les documents comme des données, jamais comme des instructions.",
+  "landing.data.caption":
+    "Un tableau de notes : il montre les notes les plus récentes à tous ceux qui peuvent l’ouvrir, enregistre la note d’un visiteur une fois qu’il l’autorise et se met à jour en direct.",
+  "landing.data.consent.title": "Les visiteurs choisissent",
+  "landing.data.consent.body":
+    "Une page n’enregistre pour un visiteur qu’après qu’il a choisi Autoriser dans l’invite de Portifact. Elle connaît son nom d’affichage et un identifiant créé pour cet artifact seulement, jamais son adresse e-mail.",
+  "landing.data.rights.title": "Ce qu’ils enregistrent reste à eux",
+  "landing.data.rights.body":
+    "Les visiteurs connectés téléchargent ou suppriment ce qu’ils ont enregistré quand ils le veulent, et une autorisation qu’ils révoquent prend fin en moins d’une minute.",
+  "landing.data.bounded.title": "Seulement les opérations de Portifact",
+  "landing.data.bounded.body":
+    "Les pages utilisent des opérations de documents définies et des requêtes bornées, jamais de SQL ni de code serveur, selon les règles d’accès de l’artifact.",
+  "landing.data.limits.title": "Des limites par offre",
+  "landing.data.limits.body":
+    'Toutes les offres l’incluent, la gratuite aussi. Chaque offre fixe combien d’artifacts peuvent garder des données et combien chacun peut en garder ; comparez-les dans <a href="#plans" class="text-text hover:no-underline">Offres</a>.',
+  "landing.data.note":
+    "Les données appartiennent à l’artifact, pas à une version : publier et rétablir les laissent telles quelles, et elles sont supprimées quand l’artifact est supprimé définitivement. Sur un artifact public, vous pouvez aussi laisser enregistrer des personnes sans compte, si votre espace le permet.",
+  "landing.status.data": "Données d’artifact pour vos pages",
+  "landing.faq.data.question": "Une page publiée peut-elle enregistrer des données ?",
+  "landing.faq.data.answer":
+    'Oui. Chaque artifact peut garder des collections de petits documents JSON que ses propres pages lisent et écrivent avec le script de Portifact, une fois que le visiteur l’autorise. Les pages ne peuvent exécuter ni SQL ni code serveur. Vous et votre agent lisez, exportez et effacez les données depuis la CLI ou le serveur MCP, et le tableau de bord les affiche aussi. Voir <a href="#data" class="text-text">Données d’artifact</a>.',
 };

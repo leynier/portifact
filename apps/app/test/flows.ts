@@ -146,6 +146,56 @@ export function consentQuery(authorize: Response): string {
   return consentUrl.search.slice(1);
 }
 
+/** The signed-in account behind a session cookie, as the consent page reads it. */
+export async function sessionUserId(h: Harness, cookie: string): Promise<string> {
+  const response = await h.request("/api/auth/get-session", { headers: { cookie } });
+  const body = await response.json<{ user?: { id?: string } } | null>();
+  if (!body?.user?.id) throw new Error("no session behind the cookie");
+  return body.user.id;
+}
+
+/** What the consent page reads before it shows a decision: the client's earlier grant. */
+export function grantedScopesFor(h: Harness, clientId: string, cookie?: string) {
+  return h.request(`/api/auth/granted-scopes?${new URLSearchParams({ client_id: clientId })}`, {
+    headers: cookie
+      ? { cookie, "sec-fetch-site": "same-origin" }
+      : { "sec-fetch-site": "same-origin" },
+  });
+}
+
+/**
+ * What the consent page reads when it opens on `authorize`'s redirect: the account it shows and
+ * the client's grant as it stood, which the decision carries back (decision 0001, addendum of
+ * 2026-12-06).
+ */
+export async function openConsentPage(
+  h: Harness,
+  cookie: string,
+  authorize: Response,
+): Promise<{ oauth_query: string; consent_user_id: string; consent_revision: string | null }> {
+  const oauthQuery = consentQuery(authorize);
+  const clientId = new URLSearchParams(oauthQuery).get("client_id") ?? "";
+  const granted = await grantedScopesFor(h, clientId, cookie);
+  if (granted.status !== 200) throw new Error(`granted scopes failed with ${granted.status}`);
+  const { revision } = await granted.json<{ revision: string | null }>();
+  return {
+    oauth_query: oauthQuery,
+    consent_user_id: await sessionUserId(h, cookie),
+    consent_revision: revision,
+  };
+}
+
+/** Posts the consent page's decision as the page does. */
+export async function decideConsent(
+  h: Harness,
+  cookie: string,
+  authorize: Response,
+  decision: { accept: boolean; scope?: string },
+): Promise<Response> {
+  const page = await openConsentPage(h, cookie, authorize);
+  return h.request("/api/auth/oauth2/consent", json({ ...decision, ...page }, { cookie }));
+}
+
 // Runs the browser part of the authorization code flow: authorize, consent, callback.
 export async function authorizeWithPkce(
   h: Harness,
@@ -153,10 +203,7 @@ export async function authorizeWithPkce(
 ): Promise<{ code: string; state: string | null; iss: string | null; verifier: string }> {
   const { verifier, challenge } = await pkcePair();
   const authorize = await startAuthorization(h, { ...options, codeChallenge: challenge });
-  const consent = await h.request(
-    "/api/auth/oauth2/consent",
-    json({ accept: true, oauth_query: consentQuery(authorize) }, { cookie: options.cookie }),
-  );
+  const consent = await decideConsent(h, options.cookie, authorize, { accept: true });
   const body: { url: string } = await consent.json();
   const callback = new URL(body.url);
   return {

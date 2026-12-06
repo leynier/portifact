@@ -300,9 +300,9 @@ export const PLAN_FEATURE_LABELS: Readonly<Record<PlanFeature, string>> = {
 /**
  * The paid features that work in the product today, in the order of PLAN_FEATURES. The pricing
  * section and the dashboard's Plan page show only these as included and every other feature of
- * a plan as coming soon, so neither promises what the product does not do yet. Webhooks and
- * custom domains are built but switched off in production, so they are not here. Add a feature
- * in the same change that turns it on.
+ * a plan as coming soon, so neither promises what the product does not do yet. Integrations,
+ * single sign-on and SCIM are built but switched off in production, so they are not here. Add a
+ * feature in the same change that turns it on.
  */
 export const AVAILABLE_PLAN_FEATURES = [
   "pin",
@@ -310,6 +310,7 @@ export const AVAILABLE_PLAN_FEATURES = [
   "shareLinks",
   "commentNotices",
   "webhooks",
+  "customDomains",
   "analytics",
   "branding",
   "workspaces",

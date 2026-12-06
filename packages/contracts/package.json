@@ -12,6 +12,7 @@
     "./human-check": "./src/human-check.ts",
     "./email-delivery": "./src/email-delivery.ts",
     "./locales": "./src/locales.ts",
+    "./scopes": "./src/scopes.ts",
     "./theme": "./src/theme.ts",
     "./preferences": "./src/preferences.ts",
     "./plans": "./src/plans.ts",

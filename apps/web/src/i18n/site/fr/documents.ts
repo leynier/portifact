@@ -56,11 +56,11 @@ export const documents: PageMessages = {
   "mcp.matrix.codexMoreAccess":
     "L’appel échoue ; reconnectez-vous avec les autorisations nécessaires",
   "mcp.claudeAi.body":
-    "Ajoutez un connecteur personnalisé avec l’adresse du serveur et connectez-vous. La première fois que Claude publie, il vous demande d’autoriser aussi la publication. Le connecteur affiche 24 outils : 9 en lecture seule et 15 qui écrivent ou suppriment.",
+    "Ajoutez un connecteur personnalisé avec l’adresse du serveur et connectez-vous. À la connexion, vous choisissez ce que Claude peut faire : la lecture et la publication sont activées au départ, et vous pouvez activer le reste. S’il a besoin plus tard de quelque chose que vous avez laissé désactivé, il vous demande de l’autoriser. Le connecteur affiche 24 outils : 9 qui ne font que lire et 15 qui écrivent ou suppriment.",
   "mcp.claudeCode.body":
     "Ajoutez le serveur avec <code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code>, puis choisissez-le dans <code>/mcp</code> et connectez-vous. Quand un outil a besoin d’un accès que vous n’avez pas encore accordé, l’appel échoue avec un message qui nomme l’autorisation manquante. Exécutez <code>/mcp</code>, choisissez Re-authenticate et accordez-la ; Claude Code conserve ce que vous avez autorisé auparavant. Les exécutions non interactives (<code>claude -p</code>) ne peuvent pas se connecter, faites-le donc d’abord dans une session interactive.",
   "mcp.codex.body":
-    "Ajoutez le serveur avec <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> ; Codex lance la connexion immédiatement. Codex ne demande pas plus d’accès de lui-même, connectez-vous donc avec tout ce dont votre agent aura besoin, par exemple :",
+    "Ajoutez le serveur avec <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> ; Codex lance la connexion aussitôt, et vous y choisissez ce qu’il peut faire. Codex ne demande pas plus d’accès de lui-même : activez donc tout ce dont votre agent aura besoin, ou reconnectez-vous avec les autorisations nécessaires, par exemple :",
   "mcp.codex.comments":
     "Ajoutez <code>annotations:read</code>, <code>annotations:write</code> ou <code>annotations:moderate</code> pour les outils de commentaires ; avec les trois, Codex a activé les commentaires, commenté, répondu, résolu et exporté les commentaires d’un document. Codex vous demande d’approuver les outils qui suppriment avant de les exécuter. Il renouvelle son accès de lui-même quand le jeton, valable une heure, expire.",
   "mcp.other.body":

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Every auth page and the report page, in each state a visitor can reach, checked with axe.
 // happy-dom has no layout, so contrast is left to the token tests and the end-to-end suite.
+import { PRODUCT_SCOPES } from "@portifact/contracts/scopes";
 import { TERMS_VERSION } from "@portifact/contracts/terms-version";
 import { axeViolations } from "@portifact/ui/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,19 +254,35 @@ describe("consent page accessibility", () => {
       status: 200,
       body: { client_id: "dcr-client", client_name: "Example client" },
     });
+    api.on("GET", "/granted-scopes?client_id=dcr-client", {
+      status: 200,
+      body: { scopes: ["annotations:read"], revision: "r1" },
+    });
     const values = {
       client_id: "dcr-client",
       redirect_uri: "http://127.0.0.1:53111/callback",
-      scope: "artifacts:read offline_access",
+      scope: `${PRODUCT_SCOPES.join(" ")} offline_access`,
       resource: `${ORIGIN}/mcp`,
       state: "s",
     };
     const params = new URLSearchParams({ ...values, sig: "s1" });
     for (const name of [...Object.keys(values), "ba_param"]) params.append("ba_param", name);
-    open("consent");
-    await setupConsent(document, pageEnv(api, fakeLocation(`?${params}`)));
-    expect(element("request").hidden).toBe(false);
-    await expectAccessible();
+    for (const theme of ["light", "dark"]) {
+      open("consent");
+      document.documentElement.dataset.theme = theme;
+      await setupConsent(document, pageEnv(api, fakeLocation(`?${params}`)));
+      expect(element("request").hidden).toBe(false);
+      expect(document.querySelectorAll("fieldset")).toHaveLength(3);
+      await expectAccessible();
+      // With an error shown too: the fake answers no decision.
+      for (const box of document.querySelectorAll<HTMLInputElement>('input[name="scope"]')) {
+        if (box.getAttribute("aria-disabled") !== "true") box.checked = false;
+      }
+      element("allow").click();
+      await settle();
+      await expectAccessible();
+    }
+    delete document.documentElement.dataset.theme;
 
     open("consent");
     await setupConsent(document, pageEnv(api, fakeLocation("")));
@@ -287,8 +304,11 @@ describe("report page accessibility", () => {
     await settle();
     await expectAccessible();
 
+    element("reason").click();
+    expect(element("reason").getAttribute("aria-expanded")).toBe("true");
+    await expectAccessible();
+    document.querySelector<HTMLElement>('[role="option"][data-value="spam"]')?.click();
     element<HTMLInputElement>("artifact").value = "k7d2qm4xab";
-    element<HTMLSelectElement>("reason").value = "spam";
     element<HTMLInputElement>("confirmed").checked = true;
     submit(element<HTMLFormElement>("report-form"));
     await settle();

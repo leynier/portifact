@@ -4,6 +4,7 @@ import {
   callMcp,
   consentQuery,
   exchangeCode,
+  openConsentPage,
   registerMcpClient,
   startAuthorization,
   type TokenResponse,
@@ -143,10 +144,11 @@ describe("authorization code with PKCE", () => {
     const cookie = await h.signIn("tamper@example.test");
     const { challenge } = await pkcePair();
     const authorize = await startAuthorization(h, { clientId, cookie, codeChallenge: challenge });
-    const query = consentQuery(authorize).replace("artifacts%3Aread", "artifacts%3Adelete");
+    const page = await openConsentPage(h, cookie, authorize);
+    const query = page.oauth_query.replace("artifacts%3Aread", "artifacts%3Adelete");
     const consent = await h.request(
       "/api/auth/oauth2/consent",
-      json({ accept: true, oauth_query: query }, { cookie }),
+      json({ ...page, accept: true, oauth_query: query }, { cookie }),
     );
     expect(consent.status).toBe(400);
   });
@@ -160,7 +162,7 @@ describe("authorization code with PKCE", () => {
     const consent = await h.request(
       "/api/auth/oauth2/consent",
       json(
-        { accept: true, oauth_query: consentQuery(authorize) },
+        { ...(await openConsentPage(h, cookie, authorize)), accept: true },
         { cookie, origin: "https://k7d2qm4xab.portifact.dev" },
       ),
     );

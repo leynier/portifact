@@ -164,6 +164,15 @@ export const artifacts = sqliteTable(
      * is lengthened, shortened or removed, so no cap outlives the rule that set it.
      */
     uncappedExpiresAt: timestamp("uncapped_expires_at"),
+    /**
+     * Which attachment set `custom_host` (decision 0006, "Attachment tokens"): the token of the
+     * `custom_domains` row whose activation or daily check bound it, set with the host and cleared
+     * with it. Every clear and every binding matches it, so a stale actor only ever touches its own
+     * attachment, and the delivery lookup and the scans compare it with the global row. Null with
+     * a host only for a binding made before the column, which matches any token until the scan
+     * gives it one. Kept last because `ALTER TABLE ADD COLUMN` appends it.
+     */
+    customHostToken: text("custom_host_token"),
   },
   (t) => [
     index("artifacts_owner_state_idx").on(t.ownerId, t.state),

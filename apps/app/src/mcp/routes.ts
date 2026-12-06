@@ -9,7 +9,7 @@ import type { MultipartConfig } from "@portifact/domain";
 import type { DomainDeps } from "@portifact/services";
 import { type Context, Hono } from "hono";
 import type { Presigner } from "../api/presign.ts";
-import { MCP_BASELINE_SCOPES } from "../auth/config.ts";
+import { MCP_DISCOVERY_SCOPES } from "../auth/config.ts";
 import type { FetchLike } from "../auth/deps.ts";
 import {
   authorizeResourceRequest,
@@ -116,15 +116,15 @@ export function mcpRoutes(deps: McpDeps) {
 
 /**
  * The scopes a request needs: the tool's scope for a tool call, as the API route for the same
- * operation requires, and the baseline read scope for anything else (discovery, listing tools).
- * An unparsable body gets the baseline; the SDK then rejects it.
+ * operation requires, and the read scope for anything else (discovery, listing tools). An
+ * unparsable body gets the read scope; the SDK then rejects it.
  */
 export function requiredScopes(body: string | null): readonly string[] {
   let message: unknown;
   try {
     message = body === null ? null : JSON.parse(body);
   } catch {
-    return MCP_BASELINE_SCOPES;
+    return MCP_DISCOVERY_SCOPES;
   }
   const scopes = new Set<string>();
   for (const item of Array.isArray(message) ? message : [message]) {
@@ -132,13 +132,13 @@ export function requiredScopes(body: string | null): readonly string[] {
     const scope = name === undefined ? undefined : TOOL_SCOPES.get(name);
     if (scope) scopes.add(scope);
   }
-  return scopes.size > 0 ? [...scopes] : MCP_BASELINE_SCOPES;
+  return scopes.size > 0 ? [...scopes] : MCP_DISCOVERY_SCOPES;
 }
 
 /**
  * The scopes a code mode request needs: for a run_code call, its own scope and the scopes the
  * call lists for the functions its code calls, so a client asks the user for missing ones before
- * anything runs; the baseline for anything else. The script's calls are checked again one by one
+ * anything runs; the read scope for anything else. The script's calls are checked again one by one
  * against the token (code-mode.ts, `callTool`).
  */
 export function codeModeScopes(body: string | null): readonly string[] {
@@ -146,7 +146,7 @@ export function codeModeScopes(body: string | null): readonly string[] {
   try {
     message = body === null ? null : JSON.parse(body);
   } catch {
-    return MCP_BASELINE_SCOPES;
+    return MCP_DISCOVERY_SCOPES;
   }
   const scopes = new Set<string>();
   for (const item of Array.isArray(message) ? message : [message]) {
@@ -155,7 +155,7 @@ export function codeModeScopes(body: string | null): readonly string[] {
     const params = (item as { params: Record<string, unknown> }).params;
     for (const scope of codeCallScopes(params.arguments)) scopes.add(scope);
   }
-  return scopes.size > 0 ? [...scopes] : MCP_BASELINE_SCOPES;
+  return scopes.size > 0 ? [...scopes] : MCP_DISCOVERY_SCOPES;
 }
 
 function toolName(message: unknown): string | undefined {

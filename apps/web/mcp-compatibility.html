@@ -64,7 +64,7 @@
 
       <section id="claude-ai" aria-labelledby="claude-ai-heading" class="mt-12 scroll-mt-8">
         <h2 id="claude-ai-heading" class="text-xl font-semibold tracking-tight">Claude.ai</h2>
-        <p class="mt-4 leading-7" data-i18n="mcp.claudeAi.body">Add a custom connector with the server address and sign in. The first time Claude publishes, it asks you to allow publishing as well. The connector shows 24 tools: 9 that only read and 15 that write or delete.</p>
+        <p class="mt-4 leading-7" data-i18n="mcp.claudeAi.body">Add a custom connector with the server address and sign in. When you sign in, you choose what Claude may do: reading and publishing start on, and you can turn on the rest. If it later needs something you left off, it asks you to allow it. The connector shows 24 tools: 9 that only read and 15 that write or delete.</p>
       </section>
 
       <section id="claude-code" aria-labelledby="claude-code-heading" class="mt-12 scroll-mt-8">
@@ -74,7 +74,7 @@
 
       <section id="codex" aria-labelledby="codex-heading" class="mt-12 scroll-mt-8">
         <h2 id="codex-heading" class="text-xl font-semibold tracking-tight">Codex CLI</h2>
-        <p class="mt-4 leading-7" data-i18n="mcp.codex.body">Add the server with <code>codex mcp add portifact --url https://app.portifact.com/mcp</code>; Codex starts the sign-in right away. Codex does not ask for more access on its own, so sign in with everything your agent will need, for example:</p>
+        <p class="mt-4 leading-7" data-i18n="mcp.codex.body">Add the server with <code>codex mcp add portifact --url https://app.portifact.com/mcp</code>; Codex starts the sign-in right away, and you choose there what it may do. Codex does not ask for more access on its own, so turn on everything your agent will need, or sign in again with the scopes it needs, for example:</p>
         <pre class="mt-4 overflow-x-auto rounded-md border border-border p-4 text-sm"><code>codex mcp login portifact --scopes artifacts:read,artifacts:write,artifacts:delete,offline_access</code></pre>
         <p class="mt-4 leading-7" data-i18n="mcp.codex.comments">Add <code>annotations:read</code>, <code>annotations:write</code> or <code>annotations:moderate</code> for the comment tools; with all three, Codex turned comments on, commented, replied, resolved and exported the comments of a document. Codex asks you to approve tools that delete before it runs them. It renews its access on its own when the hour-long token expires.</p>
       </section>

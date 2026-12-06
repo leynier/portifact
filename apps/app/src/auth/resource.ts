@@ -7,7 +7,7 @@ export interface ProtectedResource {
   identifier: string;
   /** Human-readable name for the protected resource metadata. */
   name: string;
-  /** Scopes advertised in the 401 challenge, so clients request the minimal set first. */
+  /** Scopes advertised in the 401 challenge and the metadata's `scopes_supported` (RFC 9728). */
   challengeScopes: readonly string[];
   /** The authorization server that issues tokens for this resource. */
   issuer: string;

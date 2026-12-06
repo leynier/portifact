@@ -37,7 +37,7 @@ import {
   sendCommentRetentionNotice,
 } from "./comment-retention-notices.ts";
 import { runSearchIndex } from "./content-search.ts";
-import { domainDbsOf, runDeleteHostname } from "./custom-domains.ts";
+import { domainDbs, runDeleteHostname } from "./custom-domains.ts";
 import { type DataRightsNotifier, sendDataRightsNotice } from "./data-rights.ts";
 import { type DirectoryNotifier, sendDirectoryNotice } from "./directory-notices.ts";
 import { type DomainNotifier, sendDomainNotice } from "./domain-notices.ts";
@@ -308,8 +308,10 @@ async function runRow(
       }
       return deliverWebhook(db, row, now, webhooks);
     case "delete_custom_hostname":
-      // Written in the global batch that detached the domain (one database with one region).
-      return runDeleteHostname(domainDbsOf(db), domains ?? null, row.subject ?? "");
+      // Written in the global batch that detached the domain; the row's artifact may be in any
+      // region, so it runs with every region (one whose database is missing throws, and the job
+      // runs again where it is).
+      return runDeleteHostname(domainDbs(regions), domains ?? null, row.subject ?? "");
     case "domain_notice":
       if (!domainNotifier) throw new Error("domain_notice needs the domain notifier");
       return sendDomainNotice(db, row, now, domainNotifier);

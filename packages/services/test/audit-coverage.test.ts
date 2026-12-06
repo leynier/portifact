@@ -357,6 +357,7 @@ reason("the account's own preferences and sign-ins, not an owner's shared state"
   "setCommentNoticeMute",
   "unsubscribeCommentNotices",
   "disconnectApp",
+  "endTokensBeyondConsent",
 ]);
 reason("the owner is erased with its events", [
   "finalDeletionStep",
@@ -578,6 +579,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "releaseOrphans",
   "provision",
   "runDeleteHostname",
+  // Takes back regional bindings no attachment owns: no owner change to record.
+  "clearStrayBindings",
   "enforceDomainLimits",
   "reconcileCustomDomains",
   // Detaching a domain that stopped pointing records `domain.removed` through `detachDomain`.
@@ -611,6 +614,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
  * `resolve`, `open`, `sign`).
  */
 const READ_NAMES = new Set([
+  // The scopes a person's consent gives one client, for the consent page (decision 0001): a read.
+  "grantedConsentScopes",
   // The journal's visitor ID and the count of a person's open grants (decision 0026): reads.
   "journalVisitorId",
   "openDataGrants",

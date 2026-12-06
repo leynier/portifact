@@ -116,3 +116,11 @@ export function raceBeforeStatementIn(
 ): RegionalDb {
   return regionalDb(aliasBinding(racedD1(before, binding, pattern), binding), globalDb(env.DB));
 }
+
+/**
+ * The global database, running `before` right before the first batch with a statement whose SQL
+ * matches `pattern`; a `before` that throws stands for a Worker that stopped right there.
+ */
+export function raceGlobalBeforeBatchWith(pattern: RegExp, before: () => Promise<void>): GlobalDb {
+  return globalDb(aliasBinding(racedD1(before, env.DB, pattern, true), env.DB));
+}

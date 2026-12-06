@@ -53,11 +53,11 @@ export const documents: PageMessages = {
   "mcp.matrix.codexMoreAccess": "调用失败；请使用所需的权限范围重新登录",
   "mcp.matrix.works": "可用",
   "mcp.claudeAi.body":
-    "使用服务器地址添加自定义连接器并登录。Claude 第一次发布时，会请你同时允许发布权限。该连接器显示 24 个工具：9 个只读，15 个可写入或删除。",
+    "使用服务器地址添加自定义连接器并登录。登录时，你可以选择 Claude 能做什么：阅读和发布默认开启，其他权限可以自行开启。如果它之后需要你未开启的权限，会请你允许。连接器显示 24 个工具：9 个只读，15 个会写入或删除。",
   "mcp.claudeCode.body":
     "使用 <code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code> 添加服务器，然后在 <code>/mcp</code> 中选择它并登录。当某个工具需要你尚未授予的权限时，调用会失败，并显示缺少的权限名称。运行 <code>/mcp</code>，选择 Re-authenticate 并允许；Claude Code 会保留你之前允许的权限。非交互式运行（<code>claude -p</code>）无法登录，因此请先在交互式会话中登录。",
   "mcp.codex.body":
-    "使用 <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> 添加服务器；Codex 会立即开始登录。Codex 不会自行请求更多权限，因此请在登录时包含你的智能体所需的全部权限，例如：",
+    "使用 <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> 添加服务器；Codex 会立即开始登录，你可以在那里选择它能做什么。Codex 不会主动请求更多访问权限，因此请开启你的代理需要的所有权限，或使用所需的范围重新登录，例如：",
   "mcp.codex.comments":
     "评论工具需要添加 <code>annotations:read</code>、<code>annotations:write</code> 或 <code>annotations:moderate</code>；三者都添加后，Codex 成功开启了评论，并对一个文档完成了评论、回复、解决和导出评论。Codex 在运行删除类工具前会请你批准。一小时有效的令牌过期时，它会自行续期访问权限。",
   "mcp.other.title": "其他客户端",

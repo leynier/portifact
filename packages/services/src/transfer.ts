@@ -430,7 +430,10 @@ export async function transferArtifact(
   if (!both && moved && moved.ownerId === to) {
     const [late] = await db.global.all<{ found: number }>(sql`select ${domains} as found`);
     if (Number(late?.found ?? 0) === 1) {
-      await releaseArtifactDomains(domainDbsOf(db), artifact.id, "removed", input.now);
+      // Only the source's: the new owner may already have claimed or attached a name of its own.
+      await releaseArtifactDomains(domainDbsOf(db), artifact.id, "removed", input.now, {
+        ownerId: from,
+      });
     }
   }
   return moved ? ok(moved) : missingArtifact();

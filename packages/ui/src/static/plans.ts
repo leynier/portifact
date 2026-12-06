@@ -10,6 +10,11 @@ export interface PlanCardContent {
   name: string;
   summary: string;
   price: { amount: string; unit: string };
+  /**
+   * The included list's label: "Included", or "Everything in Pro, plus:" for a plan that lists
+   * only what it adds. Always shown, so a plan that adds only features on the way still says
+   * what it builds on.
+   */
   includedLabel: string;
   included: readonly string[];
   comingSoonLabel: string;
@@ -92,18 +97,39 @@ export const CHECK_ICON =
 export const SOON_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="mt-0.5 size-4 shrink-0"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>';
 
-function list(label: string, items: readonly string[], icon: string, item: string): string {
-  if (items.length === 0) return "";
+/** The IDs of a card's two list labels, which name their lists. */
+export function planListIds(id: string): { included: string; comingSoon: string } {
+  return { included: `plan-${id}-included`, comingSoon: `plan-${id}-soon` };
+}
+
+/**
+ * A labelled feature list: the label, then a real list named by it, so a screen reader announces
+ * "Everything in Pro, plus:, list, 3 items". Without items, only a label that must always show.
+ */
+function list(
+  labelId: string,
+  label: string,
+  items: readonly string[],
+  icon: string,
+  item: string,
+  always: boolean,
+): string {
+  if (items.length === 0 && !always) return "";
   const entries = items
     .map((text) => `<li class="${item}">${icon}<span>${escapeHtml(text)}</span></li>`)
     .join("");
-  return `<div><p class="${PLAN_CARD_CLASSES.listLabel}">${escapeHtml(label)}</p><ul class="${PLAN_CARD_CLASSES.list}">${entries}</ul></div>`;
+  const ul =
+    items.length > 0
+      ? `<ul class="${PLAN_CARD_CLASSES.list}" aria-labelledby="${escapeHtml(labelId)}">${entries}</ul>`
+      : "";
+  return `<div><p id="${escapeHtml(labelId)}" class="${PLAN_CARD_CLASSES.listLabel}">${escapeHtml(label)}</p>${ul}</div>`;
 }
 
 /** One plan's card: name, summary, price, what it includes, what is on the way and its action. */
 export function planCardHtml(card: PlanCardContent, headingLevel: 2 | 3 = 3): string {
   const c = PLAN_CARD_CLASSES;
   const id = escapeHtml(card.id);
+  const ids = planListIds(card.id);
   const heading = `h${headingLevel}`;
   const unit = card.price.unit
     ? `<span class="${c.unit}">${escapeHtml(card.price.unit)}</span>`
@@ -119,8 +145,8 @@ export function planCardHtml(card: PlanCardContent, headingLevel: 2 | 3 = 3): st
     `<div class="${c.header}"><${heading} id="plan-${id}-name" class="${c.name}">${escapeHtml(card.name)}</${heading}>`,
     `<p class="${c.summary}">${escapeHtml(card.summary)}</p></div>`,
     `<p class="${c.price}" data-plan-price><span class="${c.amount}">${escapeHtml(card.price.amount)}</span>${unit}</p>`,
-    list(card.includedLabel, card.included, CHECK_ICON, c.item),
-    list(card.comingSoonLabel, card.comingSoon, SOON_ICON, c.soonItem),
+    list(ids.included, card.includedLabel, card.included, CHECK_ICON, c.item, true),
+    list(ids.comingSoon, card.comingSoonLabel, card.comingSoon, SOON_ICON, c.soonItem, false),
     `<div class="${c.action}"><a href="${escapeHtml(card.action.href)}"${label} class="${button} w-full" data-plan-action>${escapeHtml(card.action.label)}</a></div>`,
     "</article>",
   ].join("");

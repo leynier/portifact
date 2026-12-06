@@ -63,6 +63,32 @@ describe("device page", () => {
     expect(location.assigned).toEqual(["/login?next=%2Fdevice"]);
   });
 
+  it("sends an account without the current terms to the login page and back with the code", async () => {
+    api.on("GET", "/get-session", session("ada@example.test", null));
+    await open("?user_code=ABCDEFGH");
+    expect(location.assigned).toEqual(["/login?next=%2Fdevice%3Fuser_code%3DABCDEFGH"]);
+    expect(element("review").hidden).toBe(true);
+    expect(api.calls.map((call) => call.path)).not.toContain("/device?user_code=ABCDEFGH");
+
+    api.on("GET", "/get-session", session("ada@example.test", "2020-01-01"));
+    await open();
+    expect(location.assigned).toEqual(["/login?next=%2Fdevice"]);
+    expect(element("code-form").hidden).toBe(true);
+  });
+
+  it("sends an approval refused for the terms to the login page and back with the code", async () => {
+    api.on("POST", "/device/approve", {
+      status: 403,
+      body: { error: { code: "terms_not_accepted", message: "x" } },
+    });
+    await open();
+    await enter("ABCDEFGH");
+    element("approve").click();
+    await settle();
+    expect(location.assigned).toEqual(["/login?next=%2Fdevice%3Fuser_code%3DABCDEFGH"]);
+    expect(element("done").hidden).toBe(true);
+  });
+
   it("shows what the CLI asks for when the link carries the code, then approves", async () => {
     await open("?user_code=ABCDEFGH");
     expect(element("code-form").hidden).toBe(true);

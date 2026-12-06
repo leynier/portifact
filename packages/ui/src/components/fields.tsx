@@ -8,6 +8,7 @@ import {
   useId,
   useRef,
 } from "react";
+import { CHECKBOX_CLASSES } from "../static/checkbox.ts";
 
 type NativeInput = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "id" | "type">;
 
@@ -247,20 +248,20 @@ export function Checkbox({ label, description, ...rest }: CheckboxProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <div className="flex items-start gap-3">
+    <div className={CHECKBOX_CLASSES.row}>
       <input
         {...rest}
         id={id}
         type="checkbox"
         aria-describedby={description ? hintId : undefined}
-        className="mt-0.5 size-5 shrink-0 accent-text disabled:opacity-60"
+        className={CHECKBOX_CLASSES.input}
       />
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
+      <div className={CHECKBOX_CLASSES.body}>
+        <label htmlFor={id} className={CHECKBOX_CLASSES.label}>
           {label}
         </label>
         {description ? (
-          <p id={hintId} className="text-sm text-text-muted">
+          <p id={hintId} className={CHECKBOX_CLASSES.hint}>
             {description}
           </p>
         ) : null}
