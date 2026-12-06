@@ -155,15 +155,17 @@ describe("planSummary", () => {
       PLAN_FEATURE_LABELS.shareLinks,
       PLAN_FEATURE_LABELS.commentNotices,
       PLAN_FEATURE_LABELS.webhooks,
+      PLAN_FEATURE_LABELS.customDomains,
       PLAN_FEATURE_LABELS.analytics,
       PLAN_FEATURE_LABELS.branding,
     ]);
-    expect(pro.comingSoon).toEqual([PLAN_FEATURE_LABELS.customDomains]);
+    // Custom domains switched on in production on 2026-12-06 (decision 0006).
+    expect(pro.comingSoon).toEqual([]);
     const team = planSummary("team", "en", en);
     expect(team.includedLabel).toBe("Everything in Pro, plus:");
     expect(team.included).toContain(PLAN_FEATURE_LABELS.workspaces);
     expect(team.included).not.toContain(PLAN_FEATURE_LABELS.pin);
-    expect(team.comingSoon).not.toContain(PLAN_FEATURE_LABELS.customDomains);
+    expect(team.comingSoon).toEqual([PLAN_FEATURE_LABELS.integrations]);
     const enterprise = planSummary("enterprise", "en", en);
     expect(enterprise.includedLabel).toBe("Everything in Team, plus:");
     expect(enterprise.comingSoon).toContain(PLAN_FEATURE_LABELS.sso);

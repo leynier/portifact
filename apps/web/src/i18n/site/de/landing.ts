@@ -336,4 +336,38 @@ export const landing: PageMessages = {
   "landing.plans.lead":
     "Alle Pläne veröffentlichen, teilen und reviewen auf dieselbe Weise. Bezahlte Pläne heben die Limits an und bringen die als enthalten markierten Funktionen mit; als demnächst markierte Funktionen gibt es noch nicht.",
   "landing.plans.compare": "Limits vergleichen",
+  "landing.nav.data": "Daten",
+  "landing.data.eyebrow": "Artifact-Daten",
+  "landing.data.title": "Jedes Artifact kann eigene Daten speichern",
+  "landing.data.lead":
+    "Eine veröffentlichte Seite kann über Portifact kleine JSON-Dokumente speichern und lesen: Formularantworten, Abstimmungen, Anmeldungen, ein Board oder den Zustand einer kleinen App, die dein Agent gebaut hat. Kein Backend zu betreiben, keine Datenbank einzurichten.",
+  "landing.data.declare.title": "Eine Sammlung anlegen",
+  "landing.data.declare.body":
+    "Du oder dein Agent gebt ihr einen Namen und legt fest, wer schreibt: Jeder Besucher behält seine eigenen Dokumente, alle fügen hinzu, nur du schreibst, oder alle teilen. Über die CLI oder den MCP-Server.",
+  "landing.data.page.title": "Von der Seite aus speichern",
+  "landing.data.page.body":
+    "Lade das Skript von Portifact und ruf es aus deinem eigenen JavaScript auf. Ein Besucher erlaubt es der Seite einmal, in einer Abfrage, die Portifact zeichnet, und Live-Updates können Änderungen sofort zeigen.",
+  "landing.data.read.title": "Lesen, was ankam",
+  "landing.data.read.body":
+    "Abfragen, zählen und exportieren über die CLI oder den MCP-Server, oder im Bereich Daten des Dashboards durchsehen. Dein Agent bekommt Dokumente als Daten, nie als Anweisungen.",
+  "landing.data.caption":
+    "Ein Notiz-Board: Es zeigt allen, die es öffnen dürfen, die neuesten Notizen, speichert die Notiz eines Besuchers, sobald er es erlaubt, und aktualisiert sich live.",
+  "landing.data.consent.title": "Besucher entscheiden",
+  "landing.data.consent.body":
+    "Eine Seite speichert für einen Besucher erst, nachdem er in Portifacts eigener Abfrage Erlauben gewählt hat. Sie erfährt seinen Anzeigenamen und eine ID, die nur für dieses Artifact erzeugt wird, nie seine E-Mail-Adresse.",
+  "landing.data.rights.title": "Was sie speichern, bleibt ihres",
+  "landing.data.rights.body":
+    "Angemeldete Besucher laden herunter oder löschen, was sie gespeichert haben, wann immer sie wollen, und eine Erlaubnis, die sie widerrufen, endet innerhalb einer Minute.",
+  "landing.data.bounded.title": "Nur Portifacts Operationen",
+  "landing.data.bounded.body":
+    "Seiten nutzen festgelegte Dokumentoperationen und begrenzte Abfragen, nie SQL oder Servercode, nach den Zugriffsregeln des Artifacts selbst.",
+  "landing.data.limits.title": "Limits je Plan",
+  "landing.data.limits.body":
+    'Jeder Plan enthält es, auch der kostenlose. Jeder Plan legt fest, wie viele Artifacts Daten speichern können und wie viel jedes speichern kann; vergleiche sie unter <a href="#plans" class="text-text hover:no-underline">Pläne</a>.',
+  "landing.data.note":
+    "Die Daten gehören zum Artifact, nicht zu einer Version: Veröffentlichen und Zurücksetzen lassen sie unverändert, und sie werden gelöscht, wenn das Artifact endgültig gelöscht wird. Bei einem öffentlichen Artifact kannst du auch Personen ohne Konto speichern lassen, wenn dein Bereich es erlaubt.",
+  "landing.status.data": "Artifact-Daten für deine Seiten",
+  "landing.faq.data.question": "Kann eine veröffentlichte Seite Daten speichern?",
+  "landing.faq.data.answer":
+    'Ja. Jedes Artifact kann Sammlungen kleiner JSON-Dokumente führen, die seine eigenen Seiten über das Skript von Portifact lesen und schreiben, sobald ein Besucher es erlaubt. Seiten können kein SQL und keinen Servercode ausführen. Du und dein Agent lest, exportiert und löscht die Daten über die CLI oder den MCP-Server, und das Dashboard zeigt sie ebenfalls. Siehe <a href="#data" class="text-text">Artifact-Daten</a>.',
 };
