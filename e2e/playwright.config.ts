@@ -20,7 +20,14 @@ export default defineConfig<{ engine: EngineProfile }>({
   reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  use: { trace: "retain-on-failure" },
+  use: {
+    trace: "retain-on-failure",
+    // An action whose element never comes (a control a broken page never draws) fails at that
+    // action with its call log, instead of waiting out the test's timeout: then Playwright tears
+    // the test down while its `finally` blocks still run, and they report closing a context that
+    // is already gone ("Target.disposeBrowserContext") instead of what went wrong.
+    actionTimeout: 30_000,
+  },
   projects: [
     {
       name: "chromium-3pc-blocked",
