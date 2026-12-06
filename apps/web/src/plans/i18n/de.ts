@@ -12,6 +12,7 @@ export const planTextDe = {
   "plans.summary.team": "Für Teams, die gemeinsam veröffentlichen",
   "plans.summary.enterprise": "Für Organisationen mit eigenen Bedingungen",
   "plans.included": "Enthalten",
+  "plans.everythingIn": "Alles aus {plan}, plus:",
   "plans.includedFree": "Veröffentlichen, Zugriffskontrolle, Versionen, Kommentare und Review",
   "plans.comingSoon": "Demnächst",
   "plans.action.free": "Anmelden und loslegen",

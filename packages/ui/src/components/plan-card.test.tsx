@@ -32,7 +32,7 @@ const card: PlanCardContent = {
   name: "Pro",
   summary: "For one person who shares often",
   price: { amount: "$2", unit: "per month" },
-  includedLabel: "Included",
+  includedLabel: "Everything in Free, plus:",
   included: ["Pinning artifacts", "Comparing versions"],
   comingSoonLabel: "Coming soon",
   comingSoon: ["Sending webhooks"],
@@ -62,6 +62,10 @@ describe("PlanCard", () => {
       expect(article.textContent).toContain("$2");
       expect(article.textContent).toContain("per month");
       const [included, soon] = within(article).getAllByRole("list");
+      expect(within(article).getByRole("list", { name: "Everything in Free, plus:" })).toBe(
+        included,
+      );
+      expect(within(article).getByRole("list", { name: "Coming soon" })).toBe(soon);
       expect(within(included as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
       expect(within(soon as HTMLElement).getByText("Sending webhooks")).toBeTruthy();
       expect(article.textContent).toContain("Coming soon");
@@ -91,6 +95,15 @@ describe("PlanCard", () => {
     expect(screen.getByText("Contact us").nextElementSibling).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
   });
+
+  it("keeps the included label when a plan adds only features on the way", async () => {
+    const { container } = render(<PlanCard {...card} included={[]} action={undefined} />);
+    expect(screen.getByText("Everything in Free, plus:")).toBeTruthy();
+    expect(screen.getAllByRole("list")).toEqual([
+      screen.getByRole("list", { name: "Coming soon" }),
+    ]);
+    expect(await axeViolations(container)).toEqual([]);
+  });
 });
 
 describe("planCardHtml", () => {
@@ -103,7 +116,32 @@ describe("planCardHtml", () => {
     expect(link.getAttribute("href")).toBe(card.action.href);
     expect(link.textContent).toBe("Request access");
     expect(within(article).getAllByRole("listitem")).toHaveLength(3);
+    const included = within(article).getByRole("list", { name: "Everything in Free, plus:" });
+    expect(within(included).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(article).getByRole("list", { name: "Coming soon" })).toBeTruthy();
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("matches the React card's text and list names", () => {
+    const { container } = render(<PlanCard {...card} action={undefined} />);
+    document.body.insertAdjacentHTML("beforeend", `<div id="static">${planCardHtml(card)}</div>`);
+    const fromStatic = document.querySelector("#static article") as HTMLElement;
+    const fromReact = container.querySelector("article") as HTMLElement;
+    const lists = (root: HTMLElement) =>
+      [...root.querySelectorAll("ul")].map((list) => [
+        list.getAttribute("aria-labelledby"),
+        [...list.querySelectorAll("li")].map((item) => item.textContent),
+      ]);
+    expect(lists(fromStatic)).toEqual(lists(fromReact));
+    expect(fromStatic.querySelector("h3")?.textContent).toBe(
+      fromReact.querySelector("h3")?.textContent,
+    );
+  });
+
+  it("keeps the included label alone when there are no included items", () => {
+    const html = planCardHtml({ ...card, included: [] });
+    expect(html).toContain("Everything in Free, plus:");
+    expect(html.match(/<ul /g)).toHaveLength(1);
   });
 
   it("escapes every value and takes a primary action and a level 2 heading", () => {

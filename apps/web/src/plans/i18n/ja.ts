@@ -12,6 +12,7 @@ export const planTextJa = {
   "plans.summary.team": "一緒に公開するチームに",
   "plans.summary.enterprise": "独自の条件が必要な組織に",
   "plans.included": "含まれるもの",
+  "plans.everythingIn": "{plan}プランのすべてに加えて：",
   "plans.includedFree": "公開、アクセス制御、バージョン、コメント、レビュー",
   "plans.comingSoon": "近日提供",
   "plans.action.free": "サインインして始める",
