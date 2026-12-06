@@ -96,6 +96,20 @@ const messages = {
   consentClientUnknown:
     "Приложение, которое направило вас сюда, не зарегистрировано или отключено.",
   redirectHost: (host: string) => `После решения вы вернётесь на ${host}.`,
+  consentChooseOne: "Включите хотя бы одно разрешение или отклоните запрос.",
+  consentOtherAccount:
+    "Вы вошли в другой аккаунт в другой вкладке. Перезагрузите эту страницу, чтобы решить от имени этого аккаунта.",
+  consentOutdated:
+    "Вы уже приняли решение для этого приложения после открытия этой страницы. Начните заново из приложения.",
+  /** Why the required scope cannot be turned off on the consent page. */
+  requiredScopeHint:
+    "Всегда включено: без этого приложение не видит artifacts, с которыми работает.",
+  /** The consent page's groups of scopes (scopes.ts). */
+  scopeGroups: {
+    artifacts: "Artifacts",
+    comments: "Комментарии",
+    data: "Данные, сохранённые в artifacts",
+  },
   scopes: {
     "artifacts:read": "Видеть ваши artifacts, их настройки и версии",
     "artifacts:write": "Публиковать и обновлять artifacts",
@@ -260,6 +274,10 @@ export const ru: AuthCatalog = {
     "consent.publishedBy": "Сведения о приложении опубликовал",
     "consent.loopback":
       "Возврат в приложение на этом устройстве. Разрешайте, только если вы начали это из приложения, которому доверяете.",
+    "consent.chooseHeading": "Выберите, что сможет делать приложение",
+    "consent.chooseLead":
+      "Включите только то, что нужно. Если позже приложению понадобится то, что вы оставили выключенным, оно спросит вас снова.",
+    "consent.alsoIncluded": "Также включено",
     "consent.allow": "Разрешить",
     "consent.disconnect":
       "Отключить приложения можно в любой момент на странице аккаунта в кабинете.",

@@ -55,11 +55,11 @@ export const documents: PageMessages = {
     "La llamada falla; vuelve a iniciar sesión con los permisos que necesitas",
   "mcp.matrix.works": "Funciona",
   "mcp.claudeAi.body":
-    "Agrega un conector personalizado con la dirección del servidor e inicia sesión. La primera vez que Claude publica, te pide que también permitas publicar. El conector muestra 24 herramientas: 9 que solo leen y 15 que escriben o eliminan.",
+    "Agrega un conector personalizado con la dirección del servidor e inicia sesión. Al iniciar sesión, eliges qué puede hacer Claude: leer y publicar empiezan activados, y puedes activar el resto. Si más adelante necesita algo que dejaste desactivado, te pide que lo permitas. El conector muestra 24 herramientas: 9 que solo leen y 15 que escriben o eliminan.",
   "mcp.claudeCode.body":
     "Agrega el servidor con <code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code>, luego elígelo en <code>/mcp</code> e inicia sesión. Cuando una herramienta necesita un acceso que aún no diste, la llamada falla con un mensaje que nombra el permiso que falta. Ejecuta <code>/mcp</code>, elige Re-authenticate y permítelo; Claude Code conserva lo que permitiste antes. Las ejecuciones no interactivas (<code>claude -p</code>) no pueden iniciar sesión, así que hazlo primero en una sesión interactiva.",
   "mcp.codex.body":
-    "Agrega el servidor con <code>codex mcp add portifact --url https://app.portifact.com/mcp</code>; Codex abre el inicio de sesión enseguida. Codex no pide más acceso por su cuenta, así que inicia sesión con todo lo que tu agente vaya a necesitar, por ejemplo:",
+    "Agrega el servidor con <code>codex mcp add portifact --url https://app.portifact.com/mcp</code>; Codex abre el inicio de sesión enseguida, y ahí eliges qué puede hacer. Codex no pide más acceso por su cuenta, así que activa todo lo que tu agente vaya a necesitar, o vuelve a iniciar sesión con los permisos que necesite, por ejemplo:",
   "mcp.codex.comments":
     "Agrega <code>annotations:read</code>, <code>annotations:write</code> o <code>annotations:moderate</code> para las herramientas de comentarios; con los tres, Codex activó los comentarios, comentó, respondió, resolvió y exportó los comentarios de un documento. Codex te pide aprobar las herramientas que eliminan antes de ejecutarlas. Renueva su acceso por su cuenta cuando vence el token, que dura una hora.",
   "mcp.other.title": "Otros clientes",

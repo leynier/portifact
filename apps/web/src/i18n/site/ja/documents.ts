@@ -53,11 +53,11 @@ export const documents: PageMessages = {
   "mcp.matrix.codexMoreAccess": "呼び出しが失敗する。必要なスコープで再度サインインする",
   "mcp.matrix.works": "動作",
   "mcp.claudeAi.body":
-    "サーバーのアドレスでカスタムコネクタを追加し、サインインしてください。Claudeが初めて公開するときに、公開の許可も求められます。コネクタには24個のツールが表示されます。9個は読み取りのみ、15個は書き込みまたは削除を行います。",
+    "サーバーのアドレスでカスタムコネクタを追加し、サインインします。サインイン時に、Claudeに許可する操作を選びます。閲覧と公開は最初からオンで、その他はオンにできます。オフにしたものが後で必要になると、許可を求められます。コネクタには24個のツールが表示されます。読み取りのみが9個、書き込みや削除を行うものが15個です。",
   "mcp.claudeCode.body":
     "<code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code>でサーバーを追加し、<code>/mcp</code>で選択してサインインしてください。まだ許可していない権限がツールに必要な場合、呼び出しは不足している権限を示すメッセージとともに失敗します。<code>/mcp</code>を実行し、Re-authenticateを選んで許可してください。Claude Codeは以前に許可した内容を保持します。非対話型の実行（<code>claude -p</code>）ではサインインできないため、先に対話型セッションでサインインしてください。",
   "mcp.codex.body":
-    "<code>codex mcp add portifact --url https://app.portifact.com/mcp</code>でサーバーを追加すると、Codexはすぐにサインインを開始します。Codexは自分から追加の権限を求めないため、エージェントに必要なすべての権限でサインインしてください。例：",
+    "<code>codex mcp add portifact --url https://app.portifact.com/mcp</code> でサーバーを追加すると、Codexはすぐにサインインを開始し、そこで許可する操作を選べます。Codexは自分から追加のアクセスを求めないため、エージェントに必要なものをすべてオンにするか、必要なスコープを指定してもう一度サインインしてください。例:",
   "mcp.codex.comments":
     "コメントツールを使うには、<code>annotations:read</code>、<code>annotations:write</code>、または<code>annotations:moderate</code>を追加してください。3つすべてを付与した状態で、Codexはドキュメントのコメントをオンにし、コメント、返信、解決、エクスポートを行いました。Codexは削除を行うツールを実行する前に承認を求めます。有効期間1時間のトークンが期限切れになると、自動でアクセスを更新します。",
   "mcp.other.title": "その他のクライアント",

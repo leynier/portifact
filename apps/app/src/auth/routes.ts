@@ -3,15 +3,18 @@
 // first-party device token and client management endpoints.
 import { SSO_LIMITS, SsoLookupInput, SsoProviderId } from "@portifact/contracts";
 import { regionsFromEnv } from "@portifact/db";
+import { needsTermsAcceptance } from "@portifact/domain";
 import { checkSignInEmail, ssoProviderForEmail } from "@portifact/services";
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
 import { humanCheck } from "../turnstile.ts";
 import type { Auth } from "./auth.ts";
 import { AUTH_BASE_PATH, authUrls } from "./config.ts";
+import { afterConsentDecision, checkConsentDecision } from "./consent-decision.ts";
 import { sessionOf } from "./credentials.ts";
 import type { FetchLike } from "./deps.ts";
 import { exchangeDeviceCode, recordDeviceApproval } from "./device.ts";
+import { GRANTED_SCOPES_PATH, grantedScopes } from "./granted-scopes.ts";
 import { VERIFY_HUMAN_PATH, verifyHuman } from "./human.ts";
 import { checkLimits, ENDPOINT_LIMITS, otpSendChecks, pruneOldCounters } from "./limits.ts";
 import { ssoEnabled } from "./sso.ts";
@@ -44,6 +47,8 @@ const ENDPOINTS: Record<string, { method: "GET" | "POST"; kind: EndpointKind }> 
   [ACCEPT_TERMS_PATH]: { method: "POST", kind: "browser" },
   // Portifact's own endpoint (human.ts): the login page's human check before a sign-in.
   [VERIFY_HUMAN_PATH]: { method: "POST", kind: "browser" },
+  // Portifact's own endpoint (granted-scopes.ts): what the consent page keeps on.
+  [GRANTED_SCOPES_PATH]: { method: "GET", kind: "browser" },
   "/oauth2/token": { method: "POST", kind: "client" },
   "/oauth2/revoke": { method: "POST", kind: "client" },
   "/oauth2/register": { method: "POST", kind: "client" },
@@ -144,6 +149,25 @@ export function authRoutes(authFor: (env: Env) => Auth, siteverifyFor: (env: Env
     // A device login inherits the approving session's sign-in (decision 0021): recorded at
     // approval, copied onto the tokens at the exchange.
     const auth = authFor(c.env);
+    if (path === GRANTED_SCOPES_PATH) {
+      return authHeaders(await grantedScopes(auth, c.env, request));
+    }
+    if (path === "/oauth2/consent") {
+      const check = await checkConsentDecision(auth, c.env, request, await readBody(request));
+      if (check.kind === "refused") return authHeaders(check.response);
+      const response = await auth.handler(request);
+      await afterConsentDecision(c.env, check, response);
+      return authHeaders(response);
+    }
+    if (path === "/oauth2/authorize") {
+      // A session of an account without the current terms counts as none (docs/legal.md): the
+      // authorization goes to the login page, which asks for them, and never to the consent page
+      // or straight back with a code from an earlier consent.
+      const session = await sessionOf(auth, c.env, request.headers);
+      if (session && needsTermsAcceptance(session.user.termsVersion)) {
+        return authHeaders(await auth.handler(withoutCookies(request)));
+      }
+    }
     if (path === "/device/approve") {
       await recordDeviceApproval(auth, c.env, request.headers, await readBody(request));
     }

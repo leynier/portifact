@@ -46,11 +46,16 @@
                 <dt class="text-text-muted" data-i18n="auth.accessTo">Access to</dt>
                 <dd id="resource" class="mt-1 font-medium break-words"></dd>
               </div>
-              <div class="px-4 py-3">
-                <dt class="text-text-muted" data-i18n="auth.ableTo">It will be able to</dt>
-                <dd class="mt-1"><ul id="scopes" class="list-disc space-y-1 pl-5"></ul></dd>
-              </div>
             </dl>
+            <div class="mt-6">
+              <h3 class="text-base font-semibold" data-i18n="consent.chooseHeading">Choose what it can do</h3>
+              <p class="mt-1 text-sm text-text-muted" data-i18n="consent.chooseLead">Turn on only what you need. If the app later needs something you left off, it will ask you again.</p>
+              <div id="scope-groups" class="mt-4 space-y-5"></div>
+              <div id="included-row" class="mt-5" hidden>
+                <p id="included-heading" class="text-sm font-semibold" data-i18n="consent.alsoIncluded">Also included</p>
+                <ul id="scopes" aria-labelledby="included-heading" class="mt-2 list-disc space-y-1 pl-5 text-sm"></ul>
+              </div>
+            </div>
             <p id="redirect" class="mt-4 text-sm text-text-muted break-words"></p>
             <p id="loopback-warning" class="mt-4 flex gap-3 rounded-md border border-border-strong bg-surface p-4 text-sm" hidden><svg aria-hidden="true" viewBox="0 0 24 24" class="mt-0.5 size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></svg><span data-i18n="consent.loopback">It returns to an app on this device. Allow only if you started this from an app you trust.</span></p>
             <div class="mt-6 flex flex-col gap-3 sm:flex-row">

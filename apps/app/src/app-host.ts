@@ -38,7 +38,7 @@ import { shareOpenRoutes } from "./api/share-links.ts";
 import { tokenRoutes } from "./api/tokens.ts";
 import { invitationSender, workspaceRoutes } from "./api/workspaces.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
-import { authUrls, MCP_BASELINE_SCOPES } from "./auth/config.ts";
+import { API_CHALLENGE_SCOPES, authUrls, MCP_CLIENT_SCOPES } from "./auth/config.ts";
 import { recordToken, sessionOf } from "./auth/credentials.ts";
 import type { AuthDeps } from "./auth/deps.ts";
 import {
@@ -371,15 +371,15 @@ export function createAppHost(depsFor: (env: Env) => AuthDeps) {
 
   const resources = (env: Env) => {
     const urls = authUrls(env.APP_ORIGIN);
-    const resource = (identifier: string, name: string): ProtectedResource => ({
-      identifier,
-      name,
-      issuer: urls.issuer,
-      challengeScopes: MCP_BASELINE_SCOPES,
-    });
+    const resource = (
+      identifier: string,
+      name: string,
+      challengeScopes: readonly string[],
+    ): ProtectedResource => ({ identifier, name, issuer: urls.issuer, challengeScopes });
     return {
-      api: resource(urls.apiResource, "Portifact API"),
-      mcp: resource(urls.mcpResource, "Portifact MCP"),
+      api: resource(urls.apiResource, "Portifact API", API_CHALLENGE_SCOPES),
+      // Every MCP scope: the person picks what the client gets on the consent page.
+      mcp: resource(urls.mcpResource, "Portifact MCP", MCP_CLIENT_SCOPES),
     };
   };
 

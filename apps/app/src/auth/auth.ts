@@ -14,7 +14,6 @@ import {
   AUTH_BASE_PATH,
   type AuthUrls,
   authUrls,
-  MCP_BASELINE_SCOPES,
   REGISTRATION_SCOPES,
 } from "./config.ts";
 import type { AuthDeps } from "./deps.ts";
@@ -67,7 +66,12 @@ export function createAuth(env: Env, deps: AuthDeps) {
     // Metadata Documents. Unauthenticated registration only creates public clients.
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
-    clientRegistrationDefaultScopes: [...MCP_BASELINE_SCOPES],
+    // What a dynamically registered or CIMD client may request: Better Auth stores the union of
+    // these two lists on every such client, whatever `scope` it registered with, and refuses
+    // any other scope at authorization. The defaults must be set and stay inside the allowed
+    // list, or they would default to every scope, `credentials:manage` included. The person
+    // chooses on the consent page which of them the client gets (decision 0001, addendum).
+    clientRegistrationDefaultScopes: [...REGISTRATION_SCOPES],
     clientRegistrationAllowedScopes: [...REGISTRATION_SCOPES],
     clientRegistrationRequirePKCE: true,
     // MCP clients that omit application_type but use loopback callbacks register as native

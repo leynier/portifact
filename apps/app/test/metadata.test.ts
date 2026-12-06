@@ -1,6 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { REGISTRATION_SCOPES } from "../src/auth/config.ts";
+import { MCP_CLIENT_SCOPES, REGISTRATION_SCOPES } from "../src/auth/config.ts";
+import { TOOL_SCOPES } from "../src/mcp/tools.ts";
 import { API_RESOURCE, createHarness, ISSUER, json, MCP_RESOURCE, ORIGIN } from "./harness.ts";
 
 describe("authorization server metadata (RFC 8414)", () => {
@@ -72,9 +73,17 @@ describe("protected resource metadata (RFC 9728)", () => {
       resource: MCP_RESOURCE,
       resource_name: "Portifact MCP",
       authorization_servers: [ISSUER],
-      scopes_supported: ["artifacts:read"],
+      scopes_supported: [...MCP_CLIENT_SCOPES],
       bearer_methods_supported: ["header"],
     });
+  });
+
+  it("lists every scope an MCP tool uses and a refresh token, never credentials:manage", () => {
+    // Decision 0001, addendum of 2026-12-06: clients ask for all of them and the person picks.
+    expect(new Set(MCP_CLIENT_SCOPES)).toEqual(
+      new Set([...TOOL_SCOPES.values(), "offline_access"]),
+    );
+    expect(MCP_CLIENT_SCOPES).not.toContain("credentials:manage");
   });
 
   it("describes the API as a separate resource", async () => {
@@ -84,6 +93,8 @@ describe("protected resource metadata (RFC 9728)", () => {
     expect(metadata.resource).toBe(API_RESOURCE);
     expect(metadata.resource_name).toBe("Portifact API");
     expect(metadata.authorization_servers).toEqual([ISSUER]);
+    // Only the CLI is linked to the API, and it asks for its own list.
+    expect(metadata.scopes_supported).toEqual(["artifacts:read"]);
   });
 
   it("is served by the deployed Worker entry point", async () => {
@@ -101,9 +112,20 @@ describe("discovery from an unauthenticated request", () => {
     const response = await h.request("/mcp", { method: "POST" });
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="artifacts:read"`,
+      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="artifacts:read artifacts:write artifacts:share artifacts:delete annotations:read annotations:write annotations:moderate data:read data:write offline_access"`,
     );
     expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("asks the same at MCP code mode, which shares the resource", async () => {
+    const h = createHarness({
+      env: { MCP_CODE_MODE_ENABLED: "true" } as Partial<Cloudflare.Env>,
+    });
+    const response = await h.request("/mcp/code", { method: "POST" });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain(
+      `scope="artifacts:read artifacts:write artifacts:share artifacts:delete annotations:read annotations:write annotations:moderate data:read data:write offline_access"`,
+    );
   });
 
   it("answers 401 at the API with the API's resource metadata", async () => {

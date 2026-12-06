@@ -95,6 +95,20 @@ const messages = {
     "Esta página precisa de uma solicitação de autorização. Comece de novo pelo app que trouxe você até aqui.",
   consentClientUnknown: "O app que trouxe você até aqui não está registrado ou está desativado.",
   redirectHost: (host: string) => `Depois de decidir, você volta para ${host}.`,
+  consentChooseOne: "Ative pelo menos uma permissão ou negue a solicitação.",
+  consentOtherAccount:
+    "Você entrou em outra conta em outra aba. Recarregue esta página para decidir com essa conta.",
+  consentOutdated:
+    "Você já decidiu sobre este app depois que esta página foi aberta. Comece de novo pelo app.",
+  /** Why the required scope cannot be turned off on the consent page. */
+  requiredScopeHint:
+    "Sempre incluído: sem isso o app não consegue ver os artifacts com que trabalha.",
+  /** The consent page's groups of scopes (scopes.ts). */
+  scopeGroups: {
+    artifacts: "Artifacts",
+    comments: "Comentários",
+    data: "Dados salvos em artifacts",
+  },
   scopes: {
     "artifacts:read": "Ver seus artifacts, as configurações e as versões deles",
     "artifacts:write": "Publicar e atualizar artifacts",
@@ -264,6 +278,10 @@ export const ptBR: AuthCatalog = {
     "consent.publishedBy": "Detalhes do app publicados por",
     "consent.loopback":
       "Ele volta para um app neste dispositivo. Permita só se você iniciou isto em um app de confiança.",
+    "consent.chooseHeading": "Escolha o que ele pode fazer",
+    "consent.chooseLead":
+      "Ative só o que você precisa. Se depois o app precisar de algo que você deixou desativado, ele vai pedir de novo.",
+    "consent.alsoIncluded": "Também incluído",
     "consent.allow": "Permitir",
     "consent.disconnect":
       "Você pode desconectar apps quando quiser na página da sua conta no painel.",

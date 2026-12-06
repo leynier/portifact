@@ -100,6 +100,20 @@ const messages = {
   consentClientUnknown:
     "Die App, die dich hierher geschickt hat, ist nicht registriert oder deaktiviert.",
   redirectHost: (host: string) => `Nach deiner Entscheidung kehrst du zu ${host} zurück.`,
+  consentChooseOne: "Aktiviere mindestens eine Berechtigung oder lehne die Anfrage ab.",
+  consentOtherAccount:
+    "Du hast dich in einem anderen Tab bei einem anderen Konto angemeldet. Lade diese Seite neu, um mit diesem Konto zu entscheiden.",
+  consentOutdated:
+    "Du hast für diese App bereits entschieden, nachdem diese Seite geöffnet wurde. Starte erneut in der App.",
+  /** Why the required scope cannot be turned off on the consent page. */
+  requiredScopeHint:
+    "Immer enthalten: Ohne diese Berechtigung sieht die App die Artifacts nicht, mit denen sie arbeitet.",
+  /** The consent page's groups of scopes (scopes.ts). */
+  scopeGroups: {
+    artifacts: "Artifacts",
+    comments: "Kommentare",
+    data: "In Artifacts gespeicherte Daten",
+  },
   scopes: {
     "artifacts:read": "Deine Artifacts, ihre Einstellungen und ihre Versionen sehen",
     "artifacts:write": "Artifacts veröffentlichen und aktualisieren",
@@ -271,6 +285,10 @@ export const de: AuthCatalog = {
     "consent.publishedBy": "App-Details veröffentlicht von",
     "consent.loopback":
       "Sie kehrt zu einer App auf diesem Gerät zurück. Erlaube das nur, wenn du es in einer App gestartet hast, der du vertraust.",
+    "consent.chooseHeading": "Wähle, was die App darf",
+    "consent.chooseLead":
+      "Aktiviere nur, was du brauchst. Wenn die App später etwas braucht, das du deaktiviert gelassen hast, fragt sie dich erneut.",
+    "consent.alsoIncluded": "Ebenfalls enthalten",
     "consent.allow": "Erlauben",
     "consent.disconnect": "Du kannst Apps jederzeit auf der Kontoseite im Dashboard trennen.",
 
