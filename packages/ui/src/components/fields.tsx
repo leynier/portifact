@@ -335,7 +335,7 @@ export function RadioGroup<T extends string>({
               <div className="min-w-0">
                 <label
                   htmlFor={optionId}
-                  className={`text-sm font-medium after:absolute after:inset-0 after:rounded-sm ${disabled || option.disabled ? "cursor-default" : ""}`}
+                  className="text-sm font-medium after:absolute after:inset-0 after:rounded-sm"
                 >
                   {option.label}
                 </label>

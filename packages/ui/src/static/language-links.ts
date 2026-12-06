@@ -61,5 +61,5 @@ export function languageLinksHtml({ variant, label, links }: LanguageLinksInput)
     .join("");
   const name = current ? escapeHtml(current.name) : "";
   const lang = current ? ` lang="${escapeHtml(current.code)}"` : "";
-  return `<details class="relative" data-language-menu><summary class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-border px-2.5 text-sm text-text-muted marker-none hover:border-border-strong hover:text-text">${GLOBE}<span class="sr-only">${escapeHtml(label)}: </span><span${lang} class="sr-only sm:not-sr-only">${name}</span></summary><nav aria-label="${escapeHtml(label)}" class="absolute right-0 z-50 mt-2 min-w-40 rounded-md border border-border bg-surface-raised p-1 shadow-float"><ul>${items}</ul></nav></details>`;
+  return `<details class="relative" data-language-menu><summary class="inline-flex h-9 items-center gap-1.5 rounded-sm border border-border px-2.5 text-sm text-text-muted marker-none hover:border-border-strong hover:text-text">${GLOBE}<span class="sr-only">${escapeHtml(label)}: </span><span${lang} class="sr-only sm:not-sr-only">${name}</span></summary><nav aria-label="${escapeHtml(label)}" class="absolute right-0 z-50 mt-2 min-w-40 rounded-md border border-border bg-surface-raised p-1 shadow-float"><ul>${items}</ul></nav></details>`;
 }

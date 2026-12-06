@@ -264,7 +264,7 @@ export function ThreadCard({
         onPointerLeave={() => onHover(null)}
         onFocus={() => onHover(thread.id)}
         onBlur={onBlur}
-        className={`group/thread flex flex-col rounded-lg border shadow-sm transition-colors duration-150 current-item:border-text current-item:shadow-raised data-selected:border-text ${
+        className={`group/thread flex cursor-pointer flex-col rounded-lg border shadow-sm transition-colors duration-150 current-item:border-text current-item:shadow-raised data-selected:border-text ${
           resolved ? "border-dashed border-border-strong bg-surface" : "border-border bg-canvas"
         }`}
       >
