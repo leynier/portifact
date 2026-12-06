@@ -6,12 +6,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCALE_CODES, type LocaleCode } from "@portifact/contracts/locales";
 import {
+  PLAN_FEATURES,
+  PLAN_LABELS,
   PLAN_NAMES,
   PLAN_PRICES,
   PLANS,
   type PlanLimit,
   type PlanName,
-  planFeatureStatus,
+  planFeatureAvailable,
   planRequestHref,
 } from "@portifact/contracts/plans";
 import { axeViolations } from "@portifact/ui/testing";
@@ -20,10 +22,13 @@ import { SITE_PAGES, type SitePage } from "../i18n/site.ts";
 import { renderSiteHtml } from "../i18n/site-build.ts";
 import {
   featureName,
+  fill,
   formatPlanData,
   formatPlanLimit,
   PLAN_LIMIT_ROWS,
   type PlanLimitRow,
+  planAddedFeatures,
+  previousPlan,
 } from "./format.ts";
 import { PLAN_TEXT } from "./i18n/catalogs.ts";
 
@@ -161,18 +166,42 @@ describe.each(LOCALE_CODES)("the %s pricing section", (code) => {
     expect(section?.querySelector("[data-plans-note]")?.textContent).toBe(text["plans.price.note"]);
   });
 
-  it("marks only the features that work today as included", () => {
+  it("lists Free in full and each later plan as everything in the previous one, plus", () => {
     for (const plan of PLAN_NAMES) {
       const card = section?.querySelector(`article[data-plan="${plan}"]`);
-      const lists = [...(card?.querySelectorAll("ul") ?? [])].map((list) =>
+      const lists = [...(card?.querySelectorAll("ul") ?? [])];
+      const items = lists.map((list) =>
         [...list.querySelectorAll("li")].map((item) => item.textContent),
       );
-      const { available, comingSoon } = planFeatureStatus(plan);
-      const included = plan === "free" ? [text["plans.includedFree"]] : available;
-      expect(lists[0], plan).toEqual(
-        plan === "free" ? included : available.map((f) => featureName(f, text)),
+      // Each list is named by the label above it.
+      const names = lists.map(
+        (list) => document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
       );
-      expect(lists[1] ?? [], plan).toEqual(comingSoon.map((f) => featureName(f, text)));
+      const base = previousPlan(plan);
+      const added = planAddedFeatures(plan);
+      const included = added.filter(planFeatureAvailable).map((f) => featureName(f, text));
+      const soon = added.filter((f) => !planFeatureAvailable(f)).map((f) => featureName(f, text));
+      if (base === null) {
+        expect(items[0], plan).toEqual([text["plans.includedFree"]]);
+        expect(names[0], plan).toBe(text["plans.included"]);
+      } else {
+        expect(items[0], plan).toEqual(included);
+        expect(names[0], plan).toBe(fill(text["plans.everythingIn"], { plan: PLAN_LABELS[base] }));
+      }
+      expect(items[1] ?? [], plan).toEqual(soon);
+      if (soon.length > 0) expect(names[1], plan).toBe(text["plans.comingSoon"]);
+    }
+  });
+
+  it("names every paid feature on exactly one card", () => {
+    const shown = [...(section?.querySelectorAll("article[data-plan] li") ?? [])].map(
+      (item) => item.textContent,
+    );
+    for (const feature of PLAN_FEATURES) {
+      expect(
+        shown.filter((name) => name === featureName(feature, text)),
+        feature,
+      ).toHaveLength(1);
     }
   });
 
