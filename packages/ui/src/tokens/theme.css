@@ -227,17 +227,77 @@
   }
 
   /*
-   * Tailwind v4 preflight leaves buttons with the default cursor. Every enabled control that
-   * acts on click shows the pointer, so apps never add `cursor-pointer` by hand.
+   * Cursors. Tailwind v4 preflight leaves buttons with the default cursor, so the base layer
+   * gives the pointer to every control that acts on click: native controls, the ARIA roles of
+   * custom ones and the labels of checkboxes, radios and file choosers (a label toggles its
+   * control). Text fields keep the text cursor even inside a clickable card, and anything
+   * disabled, natively or with `aria-disabled`, shows `not-allowed`, its label included. Every
+   * selector is wrapped in `:where()`, so the three rules tie on specificity, the later one wins
+   * and any utility overrides them; apps never add `cursor-pointer` to these elements by hand.
    */
-  button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]),
-  [role="tab"]:not([aria-disabled="true"]),
-  [role="option"]:not([aria-disabled="true"]),
-  summary,
-  label[for],
-  label:has(input:is([type="radio"], [type="checkbox"]):not(:disabled)) {
+  :where(
+    button,
+    [role="button"],
+    a[href],
+    summary,
+    select,
+    label[for],
+    label:has(input:is([type="checkbox"], [type="radio"], [type="file"]), [role="switch"]),
+    input:is(
+      [type="checkbox"],
+      [type="radio"],
+      [type="file"],
+      [type="color"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="image"]
+    ),
+    [role="checkbox"],
+    [role="radio"],
+    [role="switch"],
+    [role="tab"],
+    [role="option"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"]
+  ),
+  ::file-selector-button {
     cursor: pointer;
+  }
+
+  :where(
+    textarea,
+    [contenteditable="true"],
+    [contenteditable=""],
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="file"],
+      [type="color"],
+      [type="range"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="image"],
+      [type="hidden"]
+    )
+  ) {
+    cursor: text;
+  }
+
+  :where(
+    :disabled,
+    [aria-disabled="true"],
+    fieldset:disabled label,
+    label:has(:disabled, [aria-disabled="true"]),
+    :has(> input:is([type="checkbox"], [type="radio"]):is(:disabled, [aria-disabled="true"]))
+      > *
+      label[for]
+  ),
+  :disabled::file-selector-button {
+    cursor: not-allowed;
   }
 
   /* A modal drawer (`Drawer`) keeps the page behind it from scrolling while it is open. */

@@ -8,8 +8,7 @@
 /** Classes of the checkbox, shared with the React `Checkbox`. */
 export const CHECKBOX_CLASSES = {
   row: "flex items-start gap-3",
-  input:
-    "mt-0.5 size-5 shrink-0 accent-text disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+  input: "mt-0.5 size-5 shrink-0 accent-text disabled:opacity-60 aria-disabled:opacity-60",
   body: "min-w-0",
   label: "text-sm font-medium",
   hint: "text-sm text-text-muted",

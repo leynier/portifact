@@ -96,6 +96,7 @@ export function BarChart({ label, summary, data, keyboardHint }: BarChartProps) 
               <g
                 key={datum.key}
                 data-selected={i === index ? "true" : undefined}
+                className="cursor-pointer"
                 onPointerEnter={() => setSelected(i)}
                 onClick={() => setSelected(i)}
               >
