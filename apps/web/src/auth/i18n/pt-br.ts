@@ -96,6 +96,10 @@ const messages = {
   consentClientUnknown: "O app que trouxe você até aqui não está registrado ou está desativado.",
   redirectHost: (host: string) => `Depois de decidir, você volta para ${host}.`,
   consentChooseOne: "Ative pelo menos uma permissão ou negue a solicitação.",
+  consentOtherAccount:
+    "Você entrou em outra conta em outra aba. Recarregue esta página para decidir com essa conta.",
+  consentOutdated:
+    "Você já decidiu sobre este app depois que esta página foi aberta. Comece de novo pelo app.",
   /** Why the required scope cannot be turned off on the consent page. */
   requiredScopeHint:
     "Sempre incluído: sem isso o app não consegue ver os artifacts com que trabalha.",

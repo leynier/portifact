@@ -24,12 +24,12 @@ export const ALL_SCOPES: readonly string[] = [
 
 /**
  * What an MCP client is asked to request (the 401 challenge, the resource metadata's
- * `scopes_supported`) and what a registration without a `scope` gets: every scope an MCP tool
- * can use and a refresh token, never `credentials:manage` (decision 0003). The person chooses
- * which of them the client gets on the consent page (decision 0001, addendum of 2026-12-06);
- * a scope left off comes back through step-up.
+ * `scopes_supported`): every scope an MCP tool can use and a refresh token, never
+ * `credentials:manage` (decision 0003), the same list a registered client may ask for. The
+ * person chooses which of them the client gets on the consent page (decision 0001, addendum of
+ * 2026-12-06); a scope left off comes back through step-up.
  */
-export const MCP_CLIENT_SCOPES: readonly string[] = [...PORTIFACT_SCOPES, OFFLINE_ACCESS];
+export const MCP_CLIENT_SCOPES: readonly string[] = REGISTRATION_SCOPES;
 
 /** What discovery and listing tools need at /mcp: no tool works without reading. */
 export const MCP_DISCOVERY_SCOPES: readonly string[] = ["artifacts:read"];

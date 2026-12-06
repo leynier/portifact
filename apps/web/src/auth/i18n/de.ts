@@ -101,6 +101,10 @@ const messages = {
     "Die App, die dich hierher geschickt hat, ist nicht registriert oder deaktiviert.",
   redirectHost: (host: string) => `Nach deiner Entscheidung kehrst du zu ${host} zurück.`,
   consentChooseOne: "Aktiviere mindestens eine Berechtigung oder lehne die Anfrage ab.",
+  consentOtherAccount:
+    "Du hast dich in einem anderen Tab bei einem anderen Konto angemeldet. Lade diese Seite neu, um mit diesem Konto zu entscheiden.",
+  consentOutdated:
+    "Du hast für diese App bereits entschieden, nachdem diese Seite geöffnet wurde. Starte erneut in der App.",
   /** Why the required scope cannot be turned off on the consent page. */
   requiredScopeHint:
     "Immer enthalten: Ohne diese Berechtigung sieht die App die Artifacts nicht, mit denen sie arbeitet.",

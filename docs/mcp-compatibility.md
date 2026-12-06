@@ -75,7 +75,7 @@ The gain is the definitions: a client that loads every tool pays them on every t
 
 ## Not covered yet
 
-- Choosing scopes at consent (decision 0001, addendum of 2026-12-06) with each real client: which scopes Claude.ai, Claude Code and Codex request from the new challenge (expected: every MCP scope and `offline_access`), that the consent page opens with reading and publishing on, that the token holds only the chosen ones, and that a later step-up shows the earlier grants on. For Codex, `codex mcp add portifact --url https://app.portifact.com/mcp` or `codex mcp login portifact` should now ask for every scope without `--scopes`; `--scopes` still narrows the request.
+- Choosing scopes at consent (decision 0001, addendum of 2026-12-06) with each real client: which scopes Claude.ai, Claude Code and Codex request from the new challenge (expected: every MCP scope and `offline_access`), that the consent page opens with reading and publishing on, that the token holds only the chosen ones, that a later step-up shows the earlier grants on, and that turning a scope off when the client asks again ends its earlier tokens that held it (the client signs in with the new grant; a refresh of the earlier family answers `invalid_grant`). For Codex, `codex mcp add portifact --url https://app.portifact.com/mcp` or `codex mcp login portifact` should now ask for every scope without `--scopes`; `--scopes` still narrows the request.
 
 - Code mode with a real client: connecting to `https://app.portifact.com/mcp/code`, listing `describe_operations` and `run_code`, and running a script that lists artifacts (step 3 of "MCP code mode" in [releasing.md](releasing.md)). It is on in production; only the 401 discovery answer was checked.
 

@@ -95,6 +95,10 @@ export const en = {
   consentClientUnknown: "The app that sent you here is not registered or is disabled.",
   redirectHost: (host: string) => `After you decide, you return to ${host}.`,
   consentChooseOne: "Turn on at least one permission, or deny the request.",
+  consentOtherAccount:
+    "You signed in to another account in another tab. Reload this page to decide as that account.",
+  consentOutdated:
+    "You already decided for this app after this page opened. Start again from the app.",
   /** Why the required scope cannot be turned off on the consent page. */
   requiredScopeHint: "Always included: without it the app cannot see the artifacts it works with.",
   /** The consent page's groups of scopes (scopes.ts). */

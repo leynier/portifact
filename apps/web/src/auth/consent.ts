@@ -1,9 +1,12 @@
 // The consent page: shows which client asks for what, on which resource and where the
 // browser returns, lets the person choose which of the requested scopes it gets, then sends the
 // decision with the signed authorization request and the chosen scopes (decision 0001, addendum
-// of 2026-12-06). Everything that came from the client is written as text, never as HTML.
+// of 2026-12-06). The decision also names the account the page showed and the client's grant as
+// the page read it, so the server refuses it after another account signed in or another decision
+// came in between. Everything that came from the client is written as text, never as HTML.
+import { TERMS_NOT_ACCEPTED, TERMS_VERSION } from "@portifact/contracts/terms-version";
 import { createCheckbox, createCheckboxGroup } from "@portifact/ui/checkbox";
-import { type Api, currentUserEmail, field } from "./api.ts";
+import { type Api, currentUser, field } from "./api.ts";
 import { byId, fillList, hideSummary, showSummary, whileBusy } from "./dom.ts";
 import type { PageEnv } from "./login.ts";
 import { messages } from "./messages.ts";
@@ -28,12 +31,14 @@ export async function setupConsent(doc: Document, env: PageEnv): Promise<void> {
     return;
   }
 
-  const email = await currentUserEmail(api);
-  if (!email) {
-    // Signing in with the same signed request resumes the authorization.
+  const user = await currentUser(api);
+  if (!user?.id || user.termsVersion !== TERMS_VERSION) {
+    // Signing in with the same signed request resumes the authorization; an account without the
+    // current terms accepts them there first.
     location.assign(`/login${location.search}`);
     return;
   }
+  const { id: userId, email } = user;
 
   const byClient = new URLSearchParams({ client_id: clientId });
   const [client, granted] = await Promise.all([
@@ -80,7 +85,13 @@ export async function setupConsent(doc: Document, env: PageEnv): Promise<void> {
     }
     const button = event.currentTarget as HTMLButtonElement;
     const decision = accept
-      ? { accept, oauth_query: query, scope: chosenScope(requested, chosen) }
+      ? {
+          accept,
+          oauth_query: query,
+          scope: chosenScope(requested, chosen),
+          consent_user_id: userId,
+          consent_revision: granted.revision,
+        }
       : { accept, oauth_query: query };
     const response = await whileBusy(button, () => api.post("/oauth2/consent", decision));
     const url = field(response.body, "url");
@@ -88,7 +99,12 @@ export async function setupConsent(doc: Document, env: PageEnv): Promise<void> {
       location.assign(url);
       return;
     }
-    showSummary(summary, response.status === 0 ? messages.network : messages.unexpected);
+    const refusal = errorCode(response.body);
+    if (refusal === TERMS_NOT_ACCEPTED) {
+      location.assign(`/login${location.search}`);
+      return;
+    }
+    showSummary(summary, decisionFailure(response.status, refusal));
   };
   byId(doc, "allow").addEventListener("click", decide(true));
   byId(doc, "deny").addEventListener("click", decide(false));
@@ -96,17 +112,47 @@ export async function setupConsent(doc: Document, env: PageEnv): Promise<void> {
 
 const SCOPE_INPUT = "scope";
 
-/** The scopes the person already gave this client, which open checked. */
+/**
+ * The scopes the person already gave this client, which open checked, and which decision that
+ * is (null for none), which the page's decision carries back.
+ */
 async function grantedScopes(
   api: Api,
   byClient: URLSearchParams,
-): Promise<{ ok: true; scopes: string[] } | { ok: false; network: boolean }> {
+): Promise<
+  { ok: true; scopes: string[]; revision: string | null } | { ok: false; network: boolean }
+> {
   const response = await api.get(`/granted-scopes?${byClient}`);
-  const scopes = (response.body as { scopes?: unknown } | null)?.scopes;
-  if (response.status !== 200 || !Array.isArray(scopes)) {
+  const body = response.body as { scopes?: unknown; revision?: unknown } | null;
+  const scopes = body?.scopes;
+  const revision = body?.revision;
+  if (
+    response.status !== 200 ||
+    !Array.isArray(scopes) ||
+    !(typeof revision === "string" || revision === null)
+  ) {
     return { ok: false, network: response.status === 0 };
   }
-  return { ok: true, scopes: scopes.filter((item): item is string => typeof item === "string") };
+  return {
+    ok: true,
+    scopes: scopes.filter((item): item is string => typeof item === "string"),
+    revision,
+  };
+}
+
+/** The `error.code` of a Portifact refusal, if the body is one. */
+function errorCode(body: unknown): string | undefined {
+  const error =
+    typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
+  return field(error, "code");
+}
+
+/** What the page says when the server refused the decision. */
+function decisionFailure(status: number, code: string | undefined): string {
+  if (status === 0) return messages.network;
+  if (status === 403 && code === "forbidden") return messages.consentOtherAccount;
+  if (status === 409 && code === "version_conflict") return messages.consentOutdated;
+  return messages.unexpected;
 }
 
 /** One fieldset of checkboxes per group, and the scopes that come without a choice. */

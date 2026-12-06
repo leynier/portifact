@@ -256,7 +256,7 @@ describe("consent page accessibility", () => {
     });
     api.on("GET", "/granted-scopes?client_id=dcr-client", {
       status: 200,
-      body: { scopes: ["annotations:read"] },
+      body: { scopes: ["annotations:read"], revision: "r1" },
     });
     const values = {
       client_id: "dcr-client",

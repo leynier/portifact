@@ -75,7 +75,10 @@ beforeEach(() => {
     status: 200,
     body: { client_id: "dcr-client", client_name: "Example <b>MCP</b> client" },
   });
-  api.on("GET", "/granted-scopes?client_id=dcr-client", { status: 200, body: { scopes: [] } });
+  api.on("GET", "/granted-scopes?client_id=dcr-client", {
+    status: 200,
+    body: { scopes: [], revision: null },
+  });
   api.on("POST", "/oauth2/consent", (body) => ({
     status: 200,
     body: {
@@ -128,6 +131,58 @@ describe("consent page", () => {
     expect(location.assigned).toEqual(["http://127.0.0.1:53111/callback?code=c&state=s"]);
   });
 
+  it("names the account it showed and the grant it read with an allow", async () => {
+    api.on("GET", "/granted-scopes?client_id=dcr-client", {
+      status: 200,
+      body: { scopes: ["artifacts:read"], revision: "r1" },
+    });
+    await open(consentSearch(MCP_REQUEST));
+    expect(await allow()).toMatchObject({
+      consent_user_id: "user-ada@example.test",
+      consent_revision: "r1",
+    });
+  });
+
+  it("sends an account without the current terms to the login page with the same request", async () => {
+    api.on("GET", "/get-session", session("ada@example.test", null));
+    const search = consentSearch(MCP_REQUEST);
+    await open(search);
+    expect(location.assigned).toEqual([`/login${search}`]);
+    expect(element("request").hidden).toBe(true);
+    expect(api.calls.map((call) => call.path)).not.toContain(
+      "/granted-scopes?client_id=dcr-client",
+    );
+  });
+
+  it("explains a decision refused for another account or a later decision", async () => {
+    await open(consentSearch(MCP_REQUEST));
+    api.on("POST", "/oauth2/consent", {
+      status: 403,
+      body: { error: { code: "forbidden", message: "x" } },
+    });
+    await allow();
+    expect(element("error-summary").textContent).toBe(messages.consentOtherAccount);
+
+    api.on("POST", "/oauth2/consent", {
+      status: 409,
+      body: { error: { code: "version_conflict", message: "x" } },
+    });
+    await allow();
+    expect(element("error-summary").textContent).toBe(messages.consentOutdated);
+    expect(location.assigned).toEqual([]);
+  });
+
+  it("sends a decision refused for the terms to the login page", async () => {
+    const search = consentSearch(MCP_REQUEST);
+    await open(search);
+    api.on("POST", "/oauth2/consent", {
+      status: 403,
+      body: { error: { code: "terms_not_accepted", message: "x" } },
+    });
+    await allow();
+    expect(location.assigned).toEqual([`/login${search}`]);
+  });
+
   it("sends a denial and follows the client's callback", async () => {
     await open(consentSearch(MCP_REQUEST));
     element("deny").click();
@@ -147,7 +202,7 @@ describe("consent page", () => {
     });
     api.on("GET", `/granted-scopes?${new URLSearchParams({ client_id: clientId })}`, {
       status: 200,
-      body: { scopes: [] },
+      body: { scopes: [], revision: null },
     });
     await open(
       consentSearch({
@@ -279,7 +334,10 @@ describe("consent page", () => {
   it("keeps on what the person already gave this client", async () => {
     api.on("GET", "/granted-scopes?client_id=dcr-client", {
       status: 200,
-      body: { scopes: ["artifacts:read", "artifacts:share", "data:read", "credentials:manage"] },
+      body: {
+        scopes: ["artifacts:read", "artifacts:share", "data:read", "credentials:manage"],
+        revision: "r1",
+      },
     });
     await open(consentSearch(EVERY));
     expect(checked()).toEqual([

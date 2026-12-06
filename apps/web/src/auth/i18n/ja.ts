@@ -100,6 +100,10 @@ const messages = {
   consentClientUnknown: "このページに移動したアプリは、登録されていないか無効になっています。",
   redirectHost: (host: string) => `決定後、${host}に戻ります。`,
   consentChooseOne: "少なくとも1つの権限をオンにするか、リクエストを拒否してください。",
+  consentOtherAccount:
+    "別のタブで別のアカウントにサインインしました。そのアカウントで決めるには、このページを再読み込みしてください。",
+  consentOutdated:
+    "このページを開いた後に、このアプリについてすでに決定しています。アプリからやり直してください。",
   /** Why the required scope cannot be turned off on the consent page. */
   requiredScopeHint: "常に含まれます。これがないと、アプリは扱うartifactを表示できません。",
   /** The consent page's groups of scopes (scopes.ts). */

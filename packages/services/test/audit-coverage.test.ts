@@ -357,6 +357,7 @@ reason("the account's own preferences and sign-ins, not an owner's shared state"
   "setCommentNoticeMute",
   "unsubscribeCommentNotices",
   "disconnectApp",
+  "endTokensBeyondConsent",
 ]);
 reason("the owner is erased with its events", [
   "finalDeletionStep",

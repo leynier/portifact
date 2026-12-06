@@ -89,6 +89,8 @@ const messages = {
   consentClientUnknown: "将你引导到这里的应用未注册或已被停用。",
   redirectHost: (host: string) => `做出决定后，你将返回 ${host}。`,
   consentChooseOne: "请至少开启一项权限，或拒绝此请求。",
+  consentOtherAccount: "你已在另一个标签页中登录了其他账号。重新加载此页面，以该账号做出决定。",
+  consentOutdated: "此页面打开后，你已经对此应用做出了决定。请从应用重新开始。",
   /** Why the required scope cannot be turned off on the consent page. */
   requiredScopeHint: "始终包含：没有它，应用无法看到它要处理的 artifact。",
   /** The consent page's groups of scopes (scopes.ts). */
