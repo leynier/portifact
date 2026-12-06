@@ -1,7 +1,9 @@
 // The device page: the user enters or confirms the code the CLI shows, reviews what the CLI
 // asks for, then approves or denies. Opening a code binds it to the signed-in user, so nobody
-// else can approve it.
-import { type Api, currentUserEmail, field } from "./api.ts";
+// else can approve it. An account without the current terms is sent to the login page, which asks
+// for them, and comes back here with the code.
+import { TERMS_NOT_ACCEPTED, TERMS_VERSION } from "@portifact/contracts/terms-version";
+import { type Api, currentUser, errorCode, field } from "./api.ts";
 import {
   announce,
   byId,
@@ -20,14 +22,14 @@ export async function setupDevice(doc: Document, env: PageEnv): Promise<void> {
   const { api, location } = env;
   const initialCode = new URLSearchParams(location.search).get("user_code")?.trim() ?? "";
 
-  const email = await currentUserEmail(api);
-  if (!email) {
-    const back = initialCode
-      ? `/device?${new URLSearchParams({ user_code: initialCode })}`
-      : "/device";
-    location.assign(loginUrl(back));
+  const back = (code: string) =>
+    loginUrl(code ? `/device?${new URLSearchParams({ user_code: code })}` : "/device");
+  const user = await currentUser(api);
+  if (!user || user.termsVersion !== TERMS_VERSION) {
+    location.assign(back(initialCode));
     return;
   }
+  const { email } = user;
 
   const summary = byId(doc, "error-summary");
   const status = byId(doc, "status");
@@ -94,6 +96,10 @@ export async function setupDevice(doc: Document, env: PageEnv): Promise<void> {
     const button = event.currentTarget as HTMLButtonElement;
     const response = await whileBusy(button, () => api.post(`/device/${action}`, { userCode }));
     if (response.status !== 200) {
+      if (errorCode(response.body) === TERMS_NOT_ACCEPTED) {
+        location.assign(back(userCode));
+        return;
+      }
       showSummary(summary, response.status === 0 ? messages.network : messages.deviceProcessed);
       return;
     }

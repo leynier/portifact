@@ -229,7 +229,9 @@ describe("the credential on the request context", () => {
 
   it("is the approving session's for a device login, at approval and at the exchange", () => {
     const routes = read("apps/app/src/auth/routes.ts");
-    expect(routes).toMatch(/if \(path === "\/device\/approve"\) \{\s+await recordDeviceApproval\(/);
+    expect(routes).toMatch(
+      /if \(path === "\/device\/approve"\) \{\s+(?:\/\/[^\n]*\n\s+)*const refusedApproval = await recordDeviceApproval\(/,
+    );
     expect(routes).toMatch(
       /if \(path === "\/oauth2\/token"\) \{\s+return authHeaders\(\s+await exchangeDeviceCode\(/,
     );
