@@ -1,5 +1,5 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ArtifactDocuments } from "../src/documents.ts";
 import type { Envelope } from "../src/envelope.ts";
 import type { DataLimits } from "../src/model.ts";
@@ -93,6 +93,9 @@ describe("live updates over hibernatable WebSockets", () => {
   });
 
   it("refuses a connection whose deadline has passed and closes one when its deadline passes", async () => {
+    // The platform runs alarms on the real clock, so a deadline read from the pinned date
+    // (test/clock.ts) would lie weeks in the past for it and the alarm would never close the socket.
+    vi.useRealTimers();
     const { envelope, docs } = artifact();
     ok(await docs.declareCollection(op(envelope), owner, { name: "items", mode: "append" }));
     expect(await connect(docs, envelope, "v_a", { deadline: NOW - 1, now: NOW })).toBe(403);
