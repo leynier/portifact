@@ -650,10 +650,23 @@ async function removeQuietly(deps: DomainDeps, id: string) {
 }
 
 /**
- * The artifact takes the host only while it is still the owner's, active and without another
- * host. True when it holds it after this call.
+ * What `bindHost` did: `bound` when the artifact holds the host, `refused` when the artifact
+ * cannot take it, `left` when the domain row stopped being the one bound (a detach or a new
+ * proof won meanwhile), so the binding was taken back.
  */
-async function bindHost(regional: Db, row: DomainRow): Promise<boolean> {
+type Binding = "bound" | "refused" | "left";
+
+/**
+ * The artifact takes the host only while it is still the owner's, active and without another
+ * host. Then the global row is read again: no condition spans the global and the regional
+ * database (decision 0005), so a detach can commit between the row's read and the binding, and
+ * it may already have cleared the column before the binding landed. A binding whose row is no
+ * longer this active one is cleared again here; the detach clears after its own batch too, so
+ * whichever of the two writes last leaves no binding behind ("A detach that races an
+ * activation" in decision 0006).
+ */
+async function bindHost(dbs: DomainDbs, row: DomainRow): Promise<Binding> {
+  const regional = dbs.regional(row.region);
   try {
     const bound = await regional
       .update(a)
@@ -667,12 +680,23 @@ async function bindHost(regional: Db, row: DomainRow): Promise<boolean> {
         ),
       )
       .returning({ id: a.id });
-    return bound.length > 0;
+    if (bound.length === 0) return "refused";
   } catch {
     // The unique index: another artifact still holds the name. It is cleared before a transfer,
     // so this is a leftover that the detach and its job clean up.
-    return false;
+    return "refused";
   }
+  const current = await domainRow(dbs.global, row.hostname);
+  if (
+    current?.state === "active" &&
+    current.ownerId === row.ownerId &&
+    current.artifactId === row.artifactId &&
+    current.token === row.token
+  ) {
+    return "bound";
+  }
+  await clearHost(regional, row.artifactId, row.hostname);
+  return "left";
 }
 
 /**
@@ -701,7 +725,8 @@ async function activate(dbs: DomainDbs, row: DomainRow, now: number) {
     )
     .returning({ hostname: c.hostname });
   if (activated.length === 0) return;
-  if (!(await bindHost(dbs.regional(row.region), row))) {
+  // A row that left meanwhile is someone else's to finish; only a refusal detaches it.
+  if ((await bindHost(dbs, row)) === "refused") {
     await detachDomain(dbs, row.hostname, "artifact_unavailable", now);
   }
 }
@@ -709,8 +734,12 @@ async function activate(dbs: DomainDbs, row: DomainRow, now: number) {
 /**
  * Stops serving on a hostname and schedules its Cloudflare hostname's deletion. Regional first,
  * so the host stops at the next request; then one global batch writes the outbox job and the
- * state change on the same old state, so a retried or concurrent detach writes the job once.
- * `expect` limits it to a row still bound to that owner or artifact. True when this call
+ * state change on the same old state, so a retried or concurrent detach writes the job once;
+ * then the regional column is cleared once more. That last clear is for an activation that read
+ * the row as `provisioning` before this call did and binds the artifact after the first clear:
+ * no condition can span the global and regional databases (decision 0005), so the detach cannot
+ * refuse that binding, it takes it back, and `bindHost` takes back one that lands after this
+ * batch. `expect` limits it to a row still bound to that owner or artifact. True when this call
  * detached it.
  */
 export async function detachDomain(
@@ -755,7 +784,9 @@ export async function detachDomain(
       .where(same)
       .returning({ hostname: c.hostname }),
   ]);
-  return detached.length > 0;
+  if (detached.length === 0) return false;
+  await clearHost(dbs.regional(row.region), row.artifactId, hostname);
+  return true;
 }
 
 /**
@@ -1120,10 +1151,12 @@ async function recheck(dbs: DomainDbs, deps: DomainDeps, row: DomainRow, now: nu
     artifact &&
     artifact.customHost === null &&
     artifact.ownerId === row.ownerId &&
-    artifact.state === "active" &&
-    (await bindHost(dbs.regional(row.region), row))
+    artifact.state === "active"
   ) {
-    artifact.customHost = row.hostname;
+    const binding = await bindHost(dbs, row);
+    // The row was detached or proven again meanwhile: nothing of this check applies to it.
+    if (binding === "left") return false;
+    if (binding === "bound") artifact.customHost = row.hostname;
   }
   // An archived artifact keeps its domain (restoring it serves it again); anything else that
   // stopped holding the host gives the name up.
