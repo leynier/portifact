@@ -198,7 +198,7 @@
     },
     "packages/cli": {
       "name": "@portifact/cli",
-      "version": "0.53.0",
+      "version": "0.53.1",
       "dependencies": {
         "@portifact/contracts": "workspace:*",
         "@portifact/domain": "workspace:*",
