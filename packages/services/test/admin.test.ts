@@ -15,6 +15,11 @@ import { decodeCursor, encodeCursor } from "@portifact/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type AdminPage,
+  adminArtifactNoticeFacts,
+  adminOwnerSlug,
+  adminRightsRequestFacts,
+  beginAdminAction,
+  finishAdminAction,
   getAdminArtifact,
   getAdminBudget,
   getAdminHome,
@@ -819,4 +824,118 @@ it("is pruned by the maintenance scan", async () => {
   });
   const result = await runMaintenance(regions().get("default").db, env.ARTIFACTS, NOW);
   expect(result.prunedAdminEvents).toBeGreaterThanOrEqual(1);
+});
+
+describe("an action's admin log event", () => {
+  const start = (key: string, targetId: string | null = "abcdefghij") =>
+    beginAdminAction(global(), {
+      actorEmail: "ops@example.com",
+      kind: "action.suspend-artifact",
+      targetId,
+      reason: "Report checked.",
+      key,
+      requestHash: "f".repeat(64),
+      now: NOW,
+    });
+
+  it("is pending until finished, answers the first record for a reused key, and keeps its outcome", async () => {
+    const key = `k_${crypto.randomUUID()}`;
+    const first = await start(key);
+    if (!first.started) throw new Error("not started");
+    const again = await start(key, "other");
+    expect(again).toEqual({
+      started: false,
+      existing: {
+        id: first.id,
+        kind: "action.suspend-artifact",
+        targetId: "abcdefghij",
+        outcome: "pending",
+        actorEmail: "ops@example.com",
+        requestHash: "f".repeat(64),
+        output: null,
+      },
+    });
+    await finishAdminAction(global(), first.id, "done", "Suspended.");
+    // An outcome is never rewritten.
+    await finishAdminAction(global(), first.id, "failed", "Other.");
+    const replay = await start(key);
+    expect(replay).toMatchObject({
+      started: false,
+      existing: { outcome: "done", output: "Suspended." },
+    });
+    const listed = await everything((cursor) => listAdminEvents(global(), cursor));
+    const item = listed.find((event) => event.id === first.id);
+    expect(item).toEqual({
+      id: first.id,
+      at: NOW,
+      actorEmail: "ops@example.com",
+      kind: "action.suspend-artifact",
+      targetId: "abcdefghij",
+      reason: "Report checked.",
+      outcome: "done",
+    });
+  });
+
+  it("refuses an outcome the table does not know", async () => {
+    await expect(
+      global()
+        .insert(schema.adminEvents)
+        .values({
+          id: `ae_${crypto.randomUUID()}`,
+          at: NOW,
+          actorEmail: "x@example.com",
+          kind: "action.release-hold",
+          outcome: "maybe" as "done",
+        }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("what a notice preview reads", () => {
+  it("names an artifact's region, name, owner and the owner's workspace slug", async () => {
+    const owner = await user();
+    const { artifactId } = await publishSite(owner.id);
+    const facts = await adminArtifactNoticeFacts(regions(), artifactId);
+    expect(facts).toMatchObject({
+      region: "default",
+      ownerId: owner.id,
+      workspaceSlug: null,
+      suspensionReason: null,
+    });
+    expect(await adminArtifactNoticeFacts(regions(), "zzzzzzzzzz")).toBeNull();
+    expect(await adminOwnerSlug(global(), owner.id)).toBeNull();
+    expect(await adminOwnerSlug(global(), `ws_${"9".repeat(32)}`)).toBeNull();
+    const created = await createWorkspace(global(), {
+      slug: `preview-${crypto.randomUUID().slice(0, 8)}`,
+      name: "Preview",
+      adminUserId: owner.id,
+      now: NOW,
+      region: "default",
+    });
+    if (!created.ok) throw new Error(created.message);
+    expect(await adminOwnerSlug(global(), created.value.id)).toBe(created.value.slug);
+  });
+
+  it("reads a rights request in its region, and nothing in a region with no such request", async () => {
+    const owner = await user();
+    const { artifactId } = await publishSite(owner.id);
+    const id = `drr_${crypto.randomUUID().slice(0, 8)}`;
+    await regions().get("default").db.insert(schema.dataRightsRequests).values({
+      id,
+      artifactId,
+      visitorId: "v_preview",
+      kind: "erasure",
+      state: "undeliverable",
+      createdAt: NOW,
+    });
+    expect(await adminRightsRequestFacts(regions(), "default", id)).toMatchObject({
+      kind: "erasure",
+      visitorId: "v_preview",
+      artifactId,
+      artifact: { ownerId: owner.id },
+    });
+    expect(await adminRightsRequestFacts(regions(), "eu", id)).toBeNull();
+    const oneRegion = { ...regions(), all: () => [regions().get("default")] };
+    expect(await adminRightsRequestFacts(oneRegion, "eu", id)).toBeNull();
+  });
 });

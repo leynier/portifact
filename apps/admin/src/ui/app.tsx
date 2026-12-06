@@ -1,4 +1,4 @@
-// The admin panel's shell (decision 0030): English only, read only, metadata only. Signing out
+// The admin panel's shell (decision 0030): English only, metadata only; actions run the operator tool's commands. Signing out
 // is Cloudflare Access's own logout.
 import { AdminWhoAmI } from "@portifact/contracts/admin";
 import { AppShell, type AppShellNavItem } from "@portifact/ui";

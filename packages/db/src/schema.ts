@@ -3561,15 +3561,53 @@ export const ADMIN_EVENT_KINDS = [
   "search.users",
   "search.workspaces",
   "search.artifacts",
+  "preview.notice",
+  "action.set-plan",
+  "action.remove-plan",
+  "action.suspend-artifact",
+  "action.reinstate-artifact",
+  "action.suspend-account",
+  "action.reinstate-account",
+  "action.suspend-brand",
+  "action.reinstate-brand",
+  "action.send-statement",
+  "action.withhold-attachment",
+  "action.reinstate-attachment",
+  "action.remove-attachment",
+  "action.hold-artifact",
+  "action.release-hold",
+  "action.resolve-report",
+  "action.workspace-create",
+  "action.workspace-delete",
+  "action.lift-email-suppression",
+  "action.revoke-service-token",
+  "action.revoke-scim-token",
+  "action.detach-domain",
+  "action.block-domain",
+  "action.unblock-domain",
+  "action.budget-override",
+  "action.data-rights-resolve",
 ] as const;
 
+/** How an action of the admin panel ended; null for views, searches and previews. */
+export const ADMIN_EVENT_OUTCOMES = ["pending", "done", "refused", "failed"] as const;
+
+const sqlList = (values: readonly string[]) =>
+  sql.raw(values.map((value) => `'${value}'`).join(", "));
+
 /**
- * The admin panel's own log (decision 0030): every detail page the operator opened and every
- * search, with the Cloudflare Access email that did it. Global, written only by
- * `recordAdminEvent` before the panel reads what it shows, so a view that could not be recorded
- * is never served. It never holds what was searched for (a query may hold an email), only its
- * kind; `target_id` is the opaque ID a detail page named. Kept two years and pruned by the
- * maintenance scan (`pruneAdminEvents`), a bounded batch per run.
+ * The admin panel's own log (decision 0030): every detail page the operator opened, every search
+ * and notice preview, and every action, with the Cloudflare Access email that did it. Global,
+ * written only by `recordAdminEvent` (before the panel reads what it shows, so a view that could
+ * not be recorded is never served) and, for an action, `beginAdminAction` before the operator
+ * command runs and `finishAdminAction` after it, so a failure still leaves a `pending` or
+ * `failed` trace. It never holds what was searched for (a query may hold an email), only its
+ * kind; `target_id` is the opaque ID, slug or hostname an action or detail page named; `reason`
+ * is the operator's reason for an action, with any address masked; `idempotency_key` is the
+ * panel's per-action key, so a retried request never runs the command twice, bound by
+ * `request_hash` to the actor and request it was first used for; `output` is the command's answer
+ * (addresses masked) for a replay. Kept two years and
+ * pruned by the maintenance scan (`pruneAdminEvents`), a bounded batch per run.
  */
 export const adminEvents = sqliteTable(
   "admin_events",
@@ -3579,12 +3617,23 @@ export const adminEvents = sqliteTable(
     actorEmail: text("actor_email").notNull(),
     kind: text("kind", { enum: ADMIN_EVENT_KINDS }).notNull(),
     targetId: text("target_id"),
+    reason: text("reason"),
+    outcome: text("outcome", { enum: ADMIN_EVENT_OUTCOMES }),
+    idempotencyKey: text("idempotency_key"),
+    /** SHA-256 of the actor and the normalized request the key was first used for; never shown. */
+    requestHash: text("request_hash"),
+    /** The operator tool's answer, addresses masked and bounded, so a replay shows it again. */
+    output: text("output"),
   },
   (t) => [
     index("admin_events_at_idx").on(t.at, t.id),
+    uniqueIndex("admin_events_idempotency_idx")
+      .on(t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
+    check("admin_events_kind", sql`${t.kind} in (${sqlList(ADMIN_EVENT_KINDS)})`),
     check(
-      "admin_events_kind",
-      sql`${t.kind} in ('view.user', 'view.workspace', 'view.artifact', 'view.report', 'search.users', 'search.workspaces', 'search.artifacts')`,
+      "admin_events_outcome",
+      sql`${t.outcome} is null or ${t.outcome} in (${sqlList(ADMIN_EVENT_OUTCOMES)})`,
     ),
   ],
 );

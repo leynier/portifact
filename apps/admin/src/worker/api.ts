@@ -1,8 +1,10 @@
-// The admin panel's JSON API (decision 0030): read only, thin over the admin services in
-// @portifact/services. Each detail page and each search records its admin log event first, then
-// reads; an event that cannot be recorded fails the request, so no view goes unrecorded. Lists
-// whose search is free text (accounts, workspaces) take it in a POST body, so it never appears in
-// a URL; nothing records it.
+// The admin panel's JSON API (decision 0030): thin over the admin services in
+// @portifact/services and, for actions, over the operator tool's own command runner. Each detail
+// page and each search records its admin log event first, then reads; an event that cannot be
+// recorded fails the request, so no view goes unrecorded. Lists whose search is free text
+// (accounts, workspaces) take it in a POST body, so it never appears in a URL; nothing records it.
+// Actions (`POST /api/actions`, ./actions.ts) need the panel's exact origin, a recent sign-in, a
+// reason and, when they harm or notify someone, the target typed again.
 import {
   type AdminEventKind,
   AdminSearchBody,
@@ -32,11 +34,17 @@ import {
   listAdminWorkspaces,
   recordAdminEvent,
 } from "@portifact/services";
+import { handleActionRequest } from "./actions.ts";
+import type { NoticeOrigins } from "./notices.ts";
 
 export interface ApiContext {
   regions: Regions;
   /** The verified Access email: who the log names. */
   email: string;
+  /** When Access issued the operator's token: actions need a recent one. */
+  issuedAt: number;
+  /** Where the links of a notice preview point. */
+  origins: NoticeOrigins;
   now: number;
 }
 
@@ -95,6 +103,7 @@ export async function handleApi(request: Request, context: ApiContext): Promise<
   const global = regions.global;
   const method = request.method;
 
+  if (resource === "actions") return handleActionRequest(request, context, id);
   if (
     method === "POST" &&
     id === undefined &&

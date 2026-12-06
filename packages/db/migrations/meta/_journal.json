@@ -694,6 +694,20 @@
       "when": 1796580140660,
       "tag": "0098_admin_events",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "6",
+      "when": 1796584189790,
+      "tag": "0099_admin_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "6",
+      "when": 1796586991515,
+      "tag": "0100_admin_action_fingerprint",
+      "breakpoints": true
     }
   ]
 }

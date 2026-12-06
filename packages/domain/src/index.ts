@@ -4,6 +4,7 @@ export * from "./account-deletion-code.ts";
 export * from "./account-settings.ts";
 export * from "./actor.ts";
 export * from "./admin.ts";
+export * from "./admin-actions.ts";
 export * from "./analytics.ts";
 export * from "./annotations.ts";
 export * from "./approval-reviews.ts";

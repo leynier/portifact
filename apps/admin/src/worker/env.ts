@@ -10,4 +10,8 @@ export interface Env extends RegionEnv {
   ACCESS_AUD?: string;
   /** The emails allowed in, comma-separated. */
   ADMIN_EMAILS?: string;
+  /** The dashboard's origin, for the links a notice preview shows (`https://app.portifact.com`). */
+  APP_ORIGIN?: string;
+  /** The artifacts' domain, for the report outcome preview's artifact origin (`portifact.dev`). */
+  CONTENT_DOMAIN?: string;
 }

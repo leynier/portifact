@@ -10,6 +10,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The error's code, such as `login_required`; empty when the body had none. */
+    readonly code = "",
   ) {
     super(message);
   }
@@ -22,6 +24,7 @@ async function read<T>(response: Response, schema: Schema<T>): Promise<T> {
     throw new ApiError(
       response.status,
       parsed.success ? parsed.data.error.message : "Something went wrong.",
+      parsed.success ? parsed.data.error.code : "",
     );
   }
   return schema.parse(body);

@@ -16,6 +16,7 @@ import {
   type AdminDomainItem,
   type AdminEventItem,
   type AdminEventKind,
+  type AdminEventOutcome,
   type AdminFindingItem,
   type AdminHoldItem,
   type AdminHome,
@@ -137,7 +138,15 @@ export async function listAdminEvents(
   const e = schema.adminEvents;
   const after = decodeCursor(cursor, ["n", "s"]);
   const rows = await global
-    .select()
+    .select({
+      id: e.id,
+      at: e.at,
+      actorEmail: e.actorEmail,
+      kind: e.kind,
+      targetId: e.targetId,
+      reason: e.reason,
+      outcome: e.outcome,
+    })
     .from(e)
     .where(
       after
@@ -150,6 +159,91 @@ export async function listAdminEvents(
     .orderBy(desc(e.at), desc(e.id))
     .limit(PAGE + 1);
   return pageOf(rows, (row) => [row.at, row.id]);
+}
+
+/** An action already recorded under the panel's idempotency key: what it was and how it ended. */
+export interface AdminActionRecord {
+  id: string;
+  kind: AdminEventKind;
+  targetId: string | null;
+  outcome: AdminEventOutcome | null;
+  actorEmail: string;
+  /** The fingerprint the key was first used with; a reuse must match it. */
+  requestHash: string | null;
+  /** The command's answer as logged, for a replay. */
+  output: string | null;
+}
+
+/**
+ * Records an action before the operator command runs, as `pending`, under the panel's
+ * idempotency key: no service exposes its batch to the panel, so the event cannot ride the
+ * change's own batch, and recording it first leaves a trace even when the command then fails.
+ * Answers the existing record instead when the key was used before (a retry, or a concurrent
+ * request that won the unique index), so the command runs at most once per key.
+ */
+export async function beginAdminAction(
+  global: GlobalDb,
+  input: {
+    actorEmail: string;
+    kind: AdminEventKind;
+    targetId: string | null;
+    reason: string;
+    key: string;
+    /** `actionFingerprint`: the actor and the normalized request this key is bound to. */
+    requestHash: string;
+    now: number;
+  },
+): Promise<{ started: true; id: string } | { started: false; existing: AdminActionRecord }> {
+  const e = schema.adminEvents;
+  const id = `ae_${crypto.randomUUID().replaceAll("-", "")}`;
+  const inserted = await global
+    .insert(e)
+    .values({
+      id,
+      at: input.now,
+      actorEmail: input.actorEmail,
+      kind: input.kind,
+      targetId: input.targetId,
+      reason: input.reason,
+      outcome: "pending",
+      idempotencyKey: input.key,
+      requestHash: input.requestHash,
+    })
+    .onConflictDoNothing()
+    .returning({ id: e.id });
+  if (inserted.length > 0) return { started: true, id };
+  const [existing] = await global
+    .select({
+      id: e.id,
+      kind: e.kind,
+      targetId: e.targetId,
+      outcome: e.outcome,
+      actorEmail: e.actorEmail,
+      requestHash: e.requestHash,
+      output: e.output,
+    })
+    .from(e)
+    .where(eq(e.idempotencyKey, input.key))
+    .limit(1);
+  if (!existing) throw new Error("admin action key conflict without a row");
+  return { started: false, existing };
+}
+
+/**
+ * Records how an action ended and the command's answer (`logOutput`: addresses masked, bounded);
+ * only a `pending` event changes, so an outcome is never rewritten.
+ */
+export async function finishAdminAction(
+  global: GlobalDb,
+  id: string,
+  outcome: Exclude<AdminEventOutcome, "pending">,
+  output: string | null = null,
+): Promise<void> {
+  const e = schema.adminEvents;
+  await global
+    .update(e)
+    .set({ outcome, output })
+    .where(and(eq(e.id, id), eq(e.outcome, "pending")));
 }
 
 /** Deletes admin log events older than two years, at most a batch per run. */
@@ -1057,4 +1151,77 @@ export async function listAdminBlocked(
     .orderBy(asc(b.name))
     .limit(PAGE + 1);
   return pageOf(rows, (row) => [row.name]);
+}
+
+/* Notice previews ---------------------------------------------------------------------------- */
+
+/** What a notice about an artifact names: its region, name, owner and the owner's space. */
+export interface AdminArtifactNoticeFacts {
+  region: Region;
+  name: string;
+  ownerId: string;
+  workspaceSlug: string | null;
+  suspensionReason: string | null;
+}
+
+/** The slug of a workspace owner, or null for a personal space or a workspace that is gone. */
+export async function adminOwnerSlug(global: GlobalDb, ownerId: string): Promise<string | null> {
+  if (!isWorkspaceId(ownerId)) return null;
+  const [row] = await global
+    .select({ slug: schema.workspaces.slug })
+    .from(schema.workspaces)
+    .where(eq(schema.workspaces.id, ownerId))
+    .limit(1);
+  return row?.slug ?? null;
+}
+
+/** The facts the admin panel's notice preview needs about an artifact, or null when it is gone. */
+export async function adminArtifactNoticeFacts(
+  regions: Regions,
+  artifactId: string,
+): Promise<AdminArtifactNoticeFacts | null> {
+  // As the operator tool finds an artifact: its region from the directory, else the default one.
+  const handles = (await artifactHandles(regions, artifactId)) ?? regions.get("default");
+  const a = schema.artifacts;
+  const [row] = await handles.db
+    .select({ name: a.name, ownerId: a.ownerId, suspensionReason: a.suspensionReason })
+    .from(a)
+    .where(eq(a.id, artifactId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    region: handles.region,
+    name: row.name,
+    ownerId: row.ownerId,
+    workspaceSlug: await adminOwnerSlug(regions.global, row.ownerId),
+    suspensionReason: row.suspensionReason,
+  };
+}
+
+/** A data rights request as its notice names it: the kind, the visitor and the artifact. */
+export async function adminRightsRequestFacts(
+  regions: Regions,
+  region: Region,
+  requestId: string,
+): Promise<{
+  kind: "access" | "erasure";
+  visitorId: string;
+  artifact: AdminArtifactNoticeFacts | null;
+  artifactId: string;
+} | null> {
+  if (!regions.all().some((handles) => handles.region === region)) return null;
+  const r = schema.dataRightsRequests;
+  const [row] = await regions
+    .get(region)
+    .db.select({ kind: r.kind, visitorId: r.visitorId, artifactId: r.artifactId })
+    .from(r)
+    .where(eq(r.id, requestId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    kind: row.kind as "access" | "erasure",
+    visitorId: row.visitorId,
+    artifactId: row.artifactId,
+    artifact: await adminArtifactNoticeFacts(regions, row.artifactId),
+  };
 }

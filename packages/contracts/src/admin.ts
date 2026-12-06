@@ -5,7 +5,10 @@
 // reporter's own text, as the operator tool prints it. `@portifact/contracts/admin`.
 import { z } from "zod";
 import { AccessMode, ArtifactState, ArtifactType } from "./core.ts";
+import { AbuseReason, DecisionSource } from "./moderation-core.ts";
 import { PlanName } from "./plans.ts";
+import { ScimTokenId } from "./scim.ts";
+import { ServiceTokenId } from "./service-tokens.ts";
 import { Region } from "./workspaces.ts";
 
 /** What the admin log records; equal to `ADMIN_EVENT_KINDS` in packages/db (a test checks). */
@@ -17,6 +20,33 @@ export const ADMIN_EVENT_KINDS = [
   "search.users",
   "search.workspaces",
   "search.artifacts",
+  /** The panel rendered the notice an action would send, before the operator confirmed it. */
+  "preview.notice",
+  "action.set-plan",
+  "action.remove-plan",
+  "action.suspend-artifact",
+  "action.reinstate-artifact",
+  "action.suspend-account",
+  "action.reinstate-account",
+  "action.suspend-brand",
+  "action.reinstate-brand",
+  "action.send-statement",
+  "action.withhold-attachment",
+  "action.reinstate-attachment",
+  "action.remove-attachment",
+  "action.hold-artifact",
+  "action.release-hold",
+  "action.resolve-report",
+  "action.workspace-create",
+  "action.workspace-delete",
+  "action.lift-email-suppression",
+  "action.revoke-service-token",
+  "action.revoke-scim-token",
+  "action.detach-domain",
+  "action.block-domain",
+  "action.unblock-domain",
+  "action.budget-override",
+  "action.data-rights-resolve",
 ] as const;
 export const AdminEventKind = z.enum(ADMIN_EVENT_KINDS);
 export type AdminEventKind = z.infer<typeof AdminEventKind>;
@@ -38,7 +68,21 @@ export const ADMIN_LIMITS = {
   logRetentionDays: 730,
   /** Events the maintenance scan deletes per run. */
   logPruneBatch: 500,
+  /**
+   * An action needs a Cloudflare Access token issued at most this long ago (its `iat`); reading
+   * keeps the whole 8-hour Access session. An older one is refused with `login_required`.
+   */
+  actionLoginMaxAgeMs: 60 * 60_000,
+  /** Characters of an action's reason, kept in the admin log. */
+  reasonMax: 500,
+  /** Characters of an action's operator output kept in the admin log, for a replay. */
+  outputMax: 4_000,
 } as const;
+
+/** How an action ended: `pending` while it runs, or when it never reported back. */
+export const ADMIN_EVENT_OUTCOMES = ["pending", "done", "refused", "failed"] as const;
+export const AdminEventOutcome = z.enum(ADMIN_EVENT_OUTCOMES);
+export type AdminEventOutcome = z.infer<typeof AdminEventOutcome>;
 
 /** An opaque position in a list, from `next`; the server validates what it decodes. */
 export const AdminCursor = z.string().min(1).max(512);
@@ -286,6 +330,10 @@ export const AdminEventItem = z.object({
   actorEmail: z.string(),
   kind: AdminEventKind,
   targetId: z.string().nullable(),
+  /** An action's reason as the operator wrote it, any address masked; null otherwise. */
+  reason: z.string().nullable(),
+  /** An action's outcome; null for views, searches and previews. */
+  outcome: AdminEventOutcome.nullable(),
 });
 export type AdminEventItem = z.infer<typeof AdminEventItem>;
 export const AdminEventPage = page(AdminEventItem);
@@ -351,3 +399,155 @@ export const AdminWhoAmI = z.object({ email: z.string() });
 
 /** The one body every refusal and failure of the panel answers with. */
 export const AdminError = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+
+/* Actions (decision 0030, second delivery) ---------------------------------------------------- */
+
+/** An ID in an action: never an address, so the log never stores one. */
+const Id = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
+/** A domain name, as the operator tool takes it. */
+const HostName = z
+  .string()
+  .regex(/^[A-Za-z0-9.-]{1,253}$/)
+  .refine((value) => value.includes("."));
+/** The operator's own text: one bounded field, checked again by the operator tool. */
+const Text = (max: number) => z.string().trim().min(1).max(max);
+const Facts = Text(2_000);
+const Ground = Text(500);
+/** A UTC date or timestamp, as the operator tool's `--until` reads it. */
+const UtcDate = z.string().regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/);
+/** Data authors by visitor or account ID; emails are left to the operator tool. */
+const DataAuthors = z.array(Id).max(50).optional();
+
+/** What every action carries besides its own fields. */
+const common = {
+  /** The panel's key for this attempt: a retry with the same key never runs it again. */
+  key: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/),
+  /** Why, for the admin log. Any address in it is masked before it is stored. */
+  reason: Text(ADMIN_LIMITS.reasonMax),
+  /** What the operator typed to confirm: the target's ID, slug or name, exactly. */
+  confirm: z.string().max(253).optional(),
+};
+
+const action = <A extends string, S extends z.ZodRawShape>(name: A, shape: S) =>
+  z.strictObject({ action: z.literal(name), ...common, ...shape });
+
+const restriction = {
+  abuseReason: AbuseReason,
+  facts: Facts,
+  ground: Ground,
+  source: DecisionSource.optional(),
+  reportId: Id.optional(),
+  withholdNotice: z.boolean().optional(),
+};
+const lifting = {
+  facts: Facts,
+  source: DecisionSource.optional(),
+  withholdNotice: z.boolean().optional(),
+};
+
+export const AdminAction = z.discriminatedUnion("action", [
+  action("set-plan", {
+    owner: Id,
+    plan: PlanName,
+    seats: z.number().int().min(1).max(100_000).optional(),
+    until: UtcDate.optional(),
+    note: Text(500).optional(),
+    /** `{"limits":{...},"features":{...}}`, as the operator tool's `--overrides`. */
+    overrides: z.string().max(4_000).optional(),
+    noGrace: z.boolean().optional(),
+  }),
+  action("remove-plan", { owner: Id, noGrace: z.boolean().optional() }),
+  action("suspend-artifact", {
+    artifactId: Id,
+    ...restriction,
+    note: Text(500).optional(),
+    dataAuthors: DataAuthors,
+  }),
+  action("reinstate-artifact", { artifactId: Id, ...lifting, dataAuthors: DataAuthors }),
+  action("suspend-account", { userId: Id, ...restriction, note: Text(500).optional() }),
+  action("reinstate-account", { userId: Id, ...lifting }),
+  action("suspend-brand", { ownerId: Id, ...restriction }),
+  action("reinstate-brand", { ownerId: Id, ...lifting }),
+  action("send-statement", {
+    targetKind: z.enum(["artifact", "account", "brand"]),
+    targetId: Id,
+    /** A new statement; without it, the withheld one of the open suspension is sent. */
+    statement: z
+      .strictObject({ facts: Facts, ground: Ground, source: DecisionSource.optional() })
+      .optional(),
+    dataAuthors: DataAuthors,
+  }),
+  action("withhold-attachment", { artifactId: Id, attachmentId: Id, ...restriction }),
+  action("reinstate-attachment", { artifactId: Id, attachmentId: Id, ...lifting }),
+  action("remove-attachment", { artifactId: Id, attachmentId: Id }),
+  action("hold-artifact", { artifactId: Id, ground: Ground, until: UtcDate.optional() }),
+  action("release-hold", { artifactId: Id }),
+  action("resolve-report", {
+    reportId: Id,
+    status: z.enum(["actioned", "dismissed"]),
+    withholdNotice: z.boolean().optional(),
+  }),
+  action("workspace-create", {
+    slug: Id,
+    name: Text(100),
+    adminUserId: Id,
+    region: Region.optional(),
+    plan: z.enum(["team", "enterprise"]).optional(),
+    seats: z.number().int().min(1).max(100_000).optional(),
+    until: UtcDate.optional(),
+    note: Text(500).optional(),
+  }),
+  action("workspace-delete", { slug: Id }),
+  action("lift-email-suppression", { email: z.string().trim().min(3).max(254).includes("@") }),
+  // The token's ID, never its secret: a pasted secret fails here, before the admin log stores it.
+  action("revoke-service-token", { tokenId: ServiceTokenId }),
+  action("revoke-scim-token", { tokenId: ScimTokenId }),
+  action("detach-domain", { hostname: HostName }),
+  action("block-domain", { name: HostName }),
+  action("unblock-domain", { name: HostName }),
+  action("budget-override", {
+    /** A budget level, or `clear` to end the override. */
+    level: z.string().regex(/^[a-z0-9]{1,20}$/),
+    steps: z.number().int().min(1).max(10).optional(),
+    hours: z.number().positive().max(744).optional(),
+  }),
+  action("data-rights-resolve", {
+    requestId: Id,
+    region: Region,
+    retry: z.boolean().optional(),
+  }),
+]);
+export type AdminAction = z.infer<typeof AdminAction>;
+export type AdminActionName = AdminAction["action"];
+
+/** What an action answers: how it ended and the operator tool's own output. */
+export const AdminActionResult = z.object({
+  outcome: AdminEventOutcome,
+  /** The operator tool's text, as `bun run --cwd apps/jobs operator` prints it; empty on a replay. */
+  output: z.string(),
+  /** True when this key already ran: the command was not run again. */
+  replayed: z.boolean(),
+});
+export type AdminActionResult = z.infer<typeof AdminActionResult>;
+
+/** One email an action would send, rendered from the same template the jobs Worker uses. */
+export const AdminNotice = z.object({
+  /**
+   * Who gets it: the people who manage the target (and, for a comment attachment, the person who
+   * attached it, never named by address), the data authors the decision names, or the reporter.
+   */
+  audience: z.enum(["managers", "managers_and_uploader", "data_authors", "reporter"]),
+  subject: z.string(),
+  text: z.string(),
+});
+export type AdminNotice = z.infer<typeof AdminNotice>;
+
+/**
+ * `/api/actions/preview`: the notices an action would send (empty when it sends none) and what
+ * the operator must type to confirm it (null when it needs no typed confirmation).
+ */
+export const AdminNoticePreview = z.object({
+  notices: z.array(AdminNotice),
+  confirm: z.string().nullable(),
+});
+export type AdminNoticePreview = z.infer<typeof AdminNoticePreview>;

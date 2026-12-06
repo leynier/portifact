@@ -1,0 +1,444 @@
+// What each page offers to change (decision 0030, second delivery): the forms of the operator
+// tool's commands that change state, with the values the page already knows filled in. Backup
+// and restore commands are not here and never will be: they stay in the CLI.
+import { AbuseReason } from "@portifact/contracts";
+import type { SelectOption } from "@portifact/ui";
+import type { ActionSpec, FieldSpec } from "./actions.tsx";
+
+const REASONS: SelectOption[] = AbuseReason.options.map((value) => ({ value, label: value }));
+const SOURCES: SelectOption[] = [
+  { value: "", label: "Decided from the report, if any, else own review" },
+  { value: "notice", label: "A notice" },
+  { value: "review", label: "Our own review" },
+];
+const PLANS: SelectOption[] = ["free", "pro", "team", "enterprise"].map((value) => ({
+  value,
+  label: value,
+}));
+
+const abuseReason: FieldSpec = {
+  name: "abuseReason",
+  label: "Category",
+  kind: "select",
+  options: REASONS,
+};
+const facts: FieldSpec = {
+  name: "facts",
+  label: "Facts",
+  kind: "textarea",
+  required: true,
+  description: "What you relied on, as the person will read it (up to 2,000 characters).",
+};
+const ground: FieldSpec = {
+  name: "ground",
+  label: "Ground",
+  kind: "textarea",
+  required: true,
+  description: "The law or the rule of the terms (up to 500 characters).",
+};
+const source: FieldSpec = { name: "source", label: "Source", kind: "select", options: SOURCES };
+const reportId: FieldSpec = { name: "reportId", label: "Report ID (optional)", kind: "text" };
+const withhold: FieldSpec = {
+  name: "withholdNotice",
+  label: "Withhold the notice",
+  kind: "checkbox",
+  description: "Record the statement without emailing anyone, only where the law requires it.",
+};
+const dataAuthors: FieldSpec = {
+  name: "dataAuthors",
+  label: "Data authors (optional)",
+  kind: "text",
+  description: "Visitor or account IDs, separated by commas, whose artifact data caused it.",
+};
+const noGrace: FieldSpec = {
+  name: "noGrace",
+  label: "End every grace hold at once",
+  kind: "checkbox",
+  description: "For abuse only: what the old plan kept is not held for 60 days.",
+};
+
+const restriction = [abuseReason, facts, ground, source, reportId, withhold];
+const lifting = [facts, source, withhold];
+
+/** Text fields as given, empty ones left out, with an optional comma-separated list. */
+function shaped(values: Record<string, string | boolean>, list?: string) {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values)) {
+    if (value === false || (typeof value === "string" && value.trim() === "")) continue;
+    if (name === list && typeof value === "string") {
+      out[name] = value
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item !== "");
+    } else if ((name === "seats" || name === "steps" || name === "hours") && value !== true) {
+      out[name] = Number(value);
+    } else {
+      out[name] = typeof value === "string" ? value.trim() : value;
+    }
+  }
+  return out;
+}
+
+function planSpecs(owner: string): ActionSpec[] {
+  return [
+    {
+      action: "set-plan",
+      label: "Set plan",
+      description:
+        "Grants or changes the plan. A lower plan holds what the old one kept for 60 days unless you end the holds.",
+      fields: [
+        { name: "plan", label: "Plan", kind: "select", options: PLANS },
+        { name: "seats", label: "Seats", kind: "number" },
+        { name: "until", label: "Valid until (UTC date, optional)", kind: "text" },
+        { name: "note", label: "Note on the plan (optional)", kind: "text" },
+        {
+          name: "overrides",
+          label: "Overrides (JSON, optional)",
+          kind: "textarea",
+          description: '{"limits":{...},"features":{...}}, totals after seats.',
+        },
+        noGrace,
+      ],
+      fixed: { owner },
+      shape: (values) => ({ plan: "pro", ...shaped(values) }),
+    },
+    {
+      action: "remove-plan",
+      label: "Remove plan",
+      danger: true,
+      description: "Puts the owner on free. What the plan kept is held for 60 days.",
+      fields: [noGrace],
+      fixed: { owner },
+    },
+  ];
+}
+
+function brandSpecs(ownerId: string): ActionSpec[] {
+  return [
+    {
+      action: "suspend-brand",
+      label: "Suspend brand",
+      danger: true,
+      description: "The viewer shows the default bar instead of the brand.",
+      fields: restriction,
+      fixed: { ownerId },
+      shape: (values) => ({ abuseReason: "spam", ...shaped(values) }),
+    },
+    {
+      action: "reinstate-brand",
+      label: "Reinstate brand",
+      description: "Shows the brand again.",
+      fields: lifting,
+      fixed: { ownerId },
+      shape: (values) => shaped(values),
+    },
+    statementSpec("brand", ownerId),
+  ];
+}
+
+function statementSpec(targetKind: "artifact" | "account" | "brand", targetId: string): ActionSpec {
+  return {
+    action: "send-statement",
+    label: "Send statement",
+    description:
+      "Sends the withheld statement of the open suspension, or, with facts and a ground, records and sends a new one.",
+    fields: [
+      { ...facts, required: false },
+      { ...ground, required: false },
+      source,
+      ...(targetKind === "artifact" ? [dataAuthors] : []),
+    ],
+    fixed: { targetKind, targetId },
+    shape: (values) => {
+      const given = shaped(values, "dataAuthors");
+      const { facts: f, ground: g, source: s, ...rest } = given;
+      return f === undefined && g === undefined
+        ? rest
+        : { ...rest, statement: { facts: f, ground: g, ...(s ? { source: s } : {}) } };
+    },
+  };
+}
+
+export function userSpecs(userId: string): ActionSpec[] {
+  return [
+    {
+      action: "suspend-account",
+      label: "Suspend account",
+      danger: true,
+      description:
+        "The account can no longer publish and its artifacts are suspended with it. It can still sign in, export and delete.",
+      fields: [...restriction, { name: "note", label: "Internal note (optional)", kind: "text" }],
+      fixed: { userId },
+      shape: (values) => ({ abuseReason: "spam", ...shaped(values) }),
+    },
+    {
+      action: "reinstate-account",
+      label: "Reinstate account",
+      description: "Lifts the suspension; artifacts with a legal hold stay suspended.",
+      fields: lifting,
+      fixed: { userId },
+      shape: (values) => shaped(values),
+    },
+    statementSpec("account", userId),
+    ...planSpecs(userId),
+    ...brandSpecs(userId),
+  ];
+}
+
+const tokenSpecs = (fixed: Record<string, unknown> = {}): ActionSpec[] => [
+  {
+    action: "revoke-service-token",
+    label: "Revoke service token",
+    danger: true,
+    description: "By its ID (st_…), never its secret. Its next request is refused.",
+    fields: [{ name: "tokenId", label: "Service token ID", kind: "text", required: true }],
+    fixed,
+  },
+  {
+    action: "revoke-scim-token",
+    label: "Revoke SCIM token",
+    danger: true,
+    description: "By its ID (sc_…), never its secret. The directory's next request is refused.",
+    fields: [{ name: "tokenId", label: "SCIM token ID", kind: "text", required: true }],
+    fixed,
+  },
+];
+
+export function workspaceSpecs(workspaceId: string, slug: string): ActionSpec[] {
+  return [
+    ...planSpecs(workspaceId),
+    ...brandSpecs(workspaceId),
+    ...tokenSpecs(),
+    {
+      action: "workspace-delete",
+      label: "Delete workspace",
+      danger: true,
+      description:
+        "Removes its memberships and invitations and claims its artifacts for purging. It cannot be undone.",
+      fields: [],
+      fixed: { slug },
+    },
+  ];
+}
+
+export const createWorkspaceSpec: ActionSpec = {
+  action: "workspace-create",
+  label: "Create workspace",
+  description: "Creates a workspace with its first admin and, optionally, its plan.",
+  fields: [
+    { name: "slug", label: "Slug", kind: "text", required: true },
+    { name: "name", label: "Name", kind: "text", required: true },
+    { name: "adminUserId", label: "First admin's account ID", kind: "text", required: true },
+    {
+      name: "region",
+      label: "Region",
+      kind: "select",
+      options: [
+        { value: "", label: "default" },
+        { value: "eu", label: "eu (Enterprise customers only)" },
+      ],
+    },
+    {
+      name: "plan",
+      label: "Plan",
+      kind: "select",
+      options: [
+        { value: "", label: "None (free)" },
+        { value: "team", label: "team" },
+        { value: "enterprise", label: "enterprise" },
+      ],
+    },
+    { name: "seats", label: "Seats", kind: "number" },
+    { name: "until", label: "Valid until (UTC date, optional)", kind: "text" },
+    { name: "note", label: "Note on the plan (optional)", kind: "text" },
+  ],
+  fixed: {},
+  shape: (values) => shaped(values),
+};
+
+export function artifactSpecs(artifactId: string): ActionSpec[] {
+  const file: FieldSpec = {
+    name: "attachmentId",
+    label: "Attachment ID",
+    kind: "text",
+    required: true,
+  };
+  return [
+    {
+      action: "suspend-artifact",
+      label: "Suspend artifact",
+      danger: true,
+      description: "It stops being served, and every share link to it ends.",
+      fields: [
+        ...restriction,
+        { name: "note", label: "Internal note (optional)", kind: "text" },
+        dataAuthors,
+      ],
+      fixed: { artifactId },
+      shape: (values) => ({ abuseReason: "spam", ...shaped(values, "dataAuthors") }),
+    },
+    {
+      action: "reinstate-artifact",
+      label: "Reinstate artifact",
+      description: "Serves it again; the data authors the suspension named are told too.",
+      fields: [...lifting, dataAuthors],
+      fixed: { artifactId },
+      shape: (values) => shaped(values, "dataAuthors"),
+    },
+    statementSpec("artifact", artifactId),
+    {
+      action: "hold-artifact",
+      label: "Place legal hold",
+      danger: true,
+      description:
+        "A suspended artifact only. Nothing deletes, moves or serves it until the hold is released; with a hold already open, a new date only moves its release.",
+      fields: [
+        {
+          name: "ground",
+          label: "Ground",
+          kind: "textarea",
+          required: true,
+          description: "The authority's order or the law. Never shown in the panel afterwards.",
+        },
+        { name: "until", label: "Release on (UTC date, optional)", kind: "text" },
+      ],
+      fixed: { artifactId },
+    },
+    {
+      action: "release-hold",
+      label: "Release legal hold",
+      danger: true,
+      description: "It stays suspended; a deletion that waited goes on at its next run.",
+      fields: [],
+      fixed: { artifactId },
+    },
+    {
+      action: "withhold-attachment",
+      label: "Withhold attachment",
+      danger: true,
+      description: "Nobody views or downloads the file; its uploader and the managers are told.",
+      fields: [file, ...restriction],
+      fixed: { artifactId },
+      shape: (values) => ({ abuseReason: "spam", ...shaped(values) }),
+    },
+    {
+      action: "reinstate-attachment",
+      label: "Reinstate attachment",
+      description: "Shows the withheld file again.",
+      fields: [file, ...lifting],
+      fixed: { artifactId },
+      shape: (values) => shaped(values),
+    },
+    {
+      action: "remove-attachment",
+      label: "Remove attachment",
+      danger: true,
+      description: "Deletes a withheld file for good once its 14 days are over.",
+      fields: [file],
+      fixed: { artifactId },
+    },
+  ];
+}
+
+export function reportSpecs(reportId: string): ActionSpec[] {
+  return [
+    {
+      action: "resolve-report",
+      label: "Resolve report",
+      description: "Marks it actioned or dismissed; a reporter who left an email is told.",
+      fields: [
+        {
+          name: "status",
+          label: "Outcome",
+          kind: "select",
+          options: [
+            { value: "actioned", label: "Actioned" },
+            { value: "dismissed", label: "Dismissed" },
+          ],
+        },
+        withhold,
+      ],
+      fixed: { reportId },
+      shape: (values) => ({ status: "actioned", ...shaped(values) }),
+    },
+  ];
+}
+
+export const operationSpecs: ActionSpec[] = [
+  {
+    action: "budget-override",
+    label: "Override budget protection",
+    danger: true,
+    description:
+      "Sets the protection level by hand, or clear to go back to the automatic one. The reason is the override's note.",
+    fields: [
+      {
+        name: "level",
+        label: "Level",
+        kind: "select",
+        options: ["none", "alert25", "alert50", "slow75", "protect100", "clear"].map((value) => ({
+          value,
+          label: value,
+        })),
+      },
+      { name: "steps", label: "Steps (protect100 only)", kind: "number" },
+      { name: "hours", label: "Hours (optional)", kind: "number" },
+    ],
+    fixed: {},
+    shape: (values) => ({ level: "none", ...shaped(values) }),
+  },
+  {
+    action: "lift-email-suppression",
+    label: "Lift email suppression",
+    description:
+      "Type the address the person gave you. The admin log never stores it; the list shows only its hint.",
+    fields: [{ name: "email", label: "Email address", kind: "text", required: true }],
+    fixed: {},
+  },
+  {
+    action: "detach-domain",
+    label: "Detach custom domain",
+    danger: true,
+    description: "It stops serving, and the queue deletes its Cloudflare hostname.",
+    fields: [{ name: "hostname", label: "Hostname", kind: "text", required: true }],
+    fixed: {},
+  },
+  {
+    action: "block-domain",
+    label: "Block domain",
+    danger: true,
+    description:
+      "Blocks the name and every name under it, detaching the domains it covers. The reason is the block's note.",
+    fields: [{ name: "name", label: "Name", kind: "text", required: true }],
+    fixed: {},
+  },
+  {
+    action: "unblock-domain",
+    label: "Unblock domain",
+    description: "Detached domains stay detached.",
+    fields: [{ name: "name", label: "Name", kind: "text", required: true }],
+    fixed: {},
+  },
+  {
+    action: "data-rights-resolve",
+    label: "Resolve rights request",
+    description:
+      "Marks a rights request handled another way, or with retry emails the managers again once a suppression is lifted.",
+    fields: [
+      { name: "requestId", label: "Request ID", kind: "text", required: true },
+      {
+        name: "region",
+        label: "Region",
+        kind: "select",
+        options: [
+          { value: "default", label: "default" },
+          { value: "eu", label: "eu" },
+        ],
+      },
+      { name: "retry", label: "Email the managers again", kind: "checkbox" },
+    ],
+    fixed: {},
+    shape: (values) => ({ region: "default", ...shaped(values) }),
+  },
+  ...tokenSpecs(),
+];

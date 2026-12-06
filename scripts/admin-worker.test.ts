@@ -83,6 +83,8 @@ describe("the admin Worker's configuration", () => {
       ACCESS_TEAM_DOMAIN: "https://leynier.cloudflareaccess.com",
       ACCESS_AUD: "78661118f0d376bb76a195d39c9eee0e90b54f77a9dde2d9ae6fd3f8637886d6",
       ADMIN_EMAILS: "leynier41@gmail.com",
+      APP_ORIGIN: "https://app.portifact.com",
+      CONTENT_DOMAIN: "portifact.dev",
     });
   });
 
