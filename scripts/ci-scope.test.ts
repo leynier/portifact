@@ -50,6 +50,8 @@ describe("CI scope", () => {
     for (const file of [
       "packages/cli/src/main.ts",
       "apps/jobs/src/index.ts",
+      // The admin panel (decision 0030) is no part of the end-to-end stack.
+      "apps/admin/src/worker/index.ts",
       "scripts/install.sh",
       "skills/portifact/SKILL.md",
       "spikes/review-cookies/src/server.ts",
@@ -59,6 +61,15 @@ describe("CI scope", () => {
     ]) {
       expect(scopeOf([file]).e2e, file).toBe(false);
     }
+  });
+
+  it("runs the quality checks, but not the CLI jobs, for the admin panel", () => {
+    expect(scopeOf(["apps/admin/src/ui/app.tsx"])).toEqual({
+      quality: true,
+      cli: false,
+      e2e: false,
+      secretsHistory: false,
+    });
   });
 
   it("runs the CLI jobs for the CLI, its build and installer scripts", () => {

@@ -3,6 +3,7 @@
 export * from "./access-log.ts";
 export * from "./account.ts";
 export * from "./account-export.ts";
+export * from "./admin.ts";
 export * from "./analytics.ts";
 export * from "./anchors.ts";
 export * from "./annotation-tools.ts";

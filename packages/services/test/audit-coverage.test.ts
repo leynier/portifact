@@ -594,6 +594,9 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "recordEmailEvent",
   "recordEmailsSent",
   "pruneAccessEvents",
+  // The admin panel's own log (decision 0030): the operator's views, nothing an owner has.
+  "recordAdminEvent",
+  "pruneAdminEvents",
   "pruneArtifactViews",
   "pruneAuditEvents",
   "pruneEmailCounters",

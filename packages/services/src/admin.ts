@@ -1,0 +1,1025 @@
+// The operator's admin panel (decision 0030): its reads and its own log. A second door to what
+// the operator tool (apps/jobs/src/operator.ts) reads, never a second implementation of a rule:
+// plans come from `getOwnerPlan` (`entitlements`), the budget from `getBudgetState`, suspensions
+// and holds from their own readers. Metadata only: nothing here selects an artifact's files, a
+// comment's text, an attachment, an artifact data document, a reader's address or who opened an
+// artifact (the access log is counted, never listed). Every list is paged by a cursor of the last
+// key it examined and reads a bounded window per page (`ADMIN_LIMITS`); global tables are read
+// only through the global handle and an owner's data only in its region (decision 0005), never
+// joined across them.
+import {
+  ADMIN_LIMITS,
+  type AdminArtifactDetail,
+  type AdminArtifactItem,
+  type AdminBlockedItem,
+  type AdminBudget,
+  type AdminDomainItem,
+  type AdminEventItem,
+  type AdminEventKind,
+  type AdminFindingItem,
+  type AdminHoldItem,
+  type AdminHome,
+  type AdminPlan,
+  type AdminReportDetail,
+  type AdminReportItem,
+  type AdminSuppressionItem,
+  type AdminSuspensionItem,
+  type AdminUserDetail,
+  type AdminUserItem,
+  type AdminWorkspaceDetail,
+  type AdminWorkspaceItem,
+  isWorkspaceId,
+} from "@portifact/contracts";
+import {
+  type AccessDb,
+  accessSchema,
+  type GlobalDb,
+  isRegion,
+  type Region,
+  type RegionHandles,
+  type Regions,
+  schema,
+} from "@portifact/db";
+import {
+  adminEventCutoff,
+  budgetCycle,
+  type CursorKeys,
+  decodeCursor,
+  encodeCursor,
+  trafficCycle,
+} from "@portifact/domain";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { artifactHandles } from "./actors.ts";
+import { getBudgetState, listBudgetAlerts } from "./budget.ts";
+import { openHold } from "./legal-holds.ts";
+import { accountSuspension } from "./moderation.ts";
+import { getOwnerPlan, type OwnerPlanState } from "./plans.ts";
+
+export interface AdminPage<T> {
+  items: T[];
+  next: string | null;
+}
+
+const PAGE = ADMIN_LIMITS.pageSize;
+const WINDOW = ADMIN_LIMITS.scanWindow;
+
+const num = (value: unknown) => Number(value ?? 0);
+
+/** Where a page ends: after its last item when it is full, otherwise nowhere. */
+function pageOf<T>(rows: T[], keys: (row: T) => CursorKeys): AdminPage<T> {
+  const items = rows.slice(0, PAGE);
+  const last = items.at(-1);
+  return {
+    items,
+    next: rows.length > PAGE && last !== undefined ? encodeCursor(keys(last)) : null,
+  };
+}
+
+/**
+ * A searched page over a window read in key order: at most `WINDOW` rows examined, the matches
+ * kept up to a page. The cursor is the key of the last row examined, so the next page resumes
+ * there even when this one found nothing; the list ends when a window comes back short.
+ */
+function windowPage<T>(
+  window: T[],
+  matches: (row: T) => boolean,
+  keys: (row: T) => CursorKeys,
+): AdminPage<T> {
+  const items: T[] = [];
+  let examined: T | undefined;
+  for (const row of window) {
+    examined = row;
+    if (!matches(row)) continue;
+    items.push(row);
+    if (items.length === PAGE) break;
+  }
+  const more =
+    items.length === PAGE
+      ? examined !== window.at(-1) || window.length === WINDOW
+      : window.length === WINDOW;
+  return { items, next: more && examined !== undefined ? encodeCursor(keys(examined)) : null };
+}
+
+const contains = (value: string, query: string) =>
+  value.toLowerCase().includes(query.toLowerCase());
+
+/* The admin log ------------------------------------------------------------------------------ */
+
+/**
+ * Records one of the operator's views or searches, before the panel reads what it shows: a view
+ * that cannot be recorded is not served. The search's text is never stored, only its kind.
+ */
+export async function recordAdminEvent(
+  global: GlobalDb,
+  input: { actorEmail: string; kind: AdminEventKind; targetId: string | null; now: number },
+): Promise<void> {
+  await global.insert(schema.adminEvents).values({
+    id: `ae_${crypto.randomUUID().replaceAll("-", "")}`,
+    at: input.now,
+    actorEmail: input.actorEmail,
+    kind: input.kind,
+    targetId: input.targetId,
+  });
+}
+
+/** The admin log, newest first. */
+export async function listAdminEvents(
+  global: GlobalDb,
+  cursor: string | null,
+): Promise<AdminPage<AdminEventItem>> {
+  const e = schema.adminEvents;
+  const after = decodeCursor(cursor, ["n", "s"]);
+  const rows = await global
+    .select()
+    .from(e)
+    .where(
+      after
+        ? or(
+            lt(e.at, after[0] as number),
+            and(eq(e.at, after[0] as number), lt(e.id, after[1] as string)),
+          )
+        : undefined,
+    )
+    .orderBy(desc(e.at), desc(e.id))
+    .limit(PAGE + 1);
+  return pageOf(rows, (row) => [row.at, row.id]);
+}
+
+/** Deletes admin log events older than two years, at most a batch per run. */
+export async function pruneAdminEvents(
+  global: GlobalDb,
+  now: number,
+  limit: number = ADMIN_LIMITS.logPruneBatch,
+): Promise<number> {
+  const e = schema.adminEvents;
+  const rows = await global
+    .delete(e)
+    .where(
+      sql`${e.id} in (select ${e.id} from ${e} where ${e.at} < ${adminEventCutoff(now)} order by ${e.at} limit ${limit})`,
+    )
+    .returning({ id: e.id });
+  return rows.length;
+}
+
+/* Home --------------------------------------------------------------------------------------- */
+
+function budgetView(
+  state: NonNullable<Awaited<ReturnType<typeof getBudgetState>>>,
+  alerts: Awaited<ReturnType<typeof listBudgetAlerts>>,
+): AdminBudget {
+  return {
+    cycleStart: state.cycleStart,
+    measuredAt: state.measuredAt,
+    projectedUsd: state.projectedUsd,
+    automatic: state.automatic.level,
+    effective: state.effective.level,
+    actions: [...state.effective.actions],
+    overridden: state.effective.overridden,
+    override: state.override
+      ? { level: state.override.level, until: state.override.until, note: state.override.note }
+      : null,
+    alerts: alerts.map((alert) => ({
+      createdAt: alert.createdAt,
+      kind: alert.kind,
+      projectedUsd: alert.projectedUsd,
+      notified: alert.notifiedAt !== null,
+    })),
+  };
+}
+
+/** The budget as the operator tool's `budget` shows it: the state and this cycle's alerts. */
+export async function getAdminBudget(global: GlobalDb, now: number): Promise<AdminBudget | null> {
+  const state = await getBudgetState(global, now);
+  if (!state) return null;
+  const alerts = await listBudgetAlerts(global, { cycleStart: budgetCycle(now).start, limit: 20 });
+  return budgetView(state, alerts);
+}
+
+/** Totals for the home page: one aggregate per table and region. */
+export async function getAdminHome(regions: Regions, now: number): Promise<AdminHome> {
+  const global = regions.global;
+  const [accounts] = await global.select({ count: sql<number>`count(*)` }).from(schema.users);
+  const [workspaces] = await global
+    .select({ count: sql<number>`count(*)` })
+    .from(schema.workspaces);
+  const cycleStart = trafficCycle(now).start;
+  const perRegion: AdminHome["regions"] = [];
+  for (const handles of regions.all()) {
+    const db = handles.db;
+    const [active] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(schema.artifacts)
+      .where(eq(schema.artifacts.state, "active"));
+    const [stored] = await db
+      .select({ bytes: sql<number>`coalesce(sum(${schema.accountUsage.storedBytes}), 0)` })
+      .from(schema.accountUsage);
+    const [traffic] = await db
+      .select({
+        requests: sql<number>`coalesce(sum(${schema.trafficCounters.requests}), 0)`,
+        bytes: sql<number>`coalesce(sum(${schema.trafficCounters.bytes}), 0)`,
+      })
+      .from(schema.trafficCounters)
+      .where(eq(schema.trafficCounters.cycleStart, cycleStart));
+    perRegion.push({
+      region: handles.region,
+      activeArtifacts: num(active?.count),
+      storedBytes: num(stored?.bytes),
+      requests: num(traffic?.requests),
+      bytes: num(traffic?.bytes),
+    });
+  }
+  const sum = (key: "activeArtifacts" | "storedBytes" | "requests" | "bytes") =>
+    perRegion.reduce((total, region) => total + region[key], 0);
+  return {
+    accounts: num(accounts?.count),
+    workspaces: num(workspaces?.count),
+    activeArtifacts: sum("activeArtifacts"),
+    storedBytes: sum("storedBytes"),
+    traffic: { cycleStart, requests: sum("requests"), bytes: sum("bytes") },
+    regions: perRegion,
+    budget: await getAdminBudget(global, now),
+  };
+}
+
+/* Plans -------------------------------------------------------------------------------------- */
+
+function planView(state: OwnerPlanState): AdminPlan {
+  const { row, entitlements: e, account, annotations } = state;
+  return {
+    row: row?.plan ?? null,
+    plan: e.plan,
+    seats: e.seats,
+    validUntil: e.validUntil,
+    grantedBy: row?.grantedBy ?? null,
+    features: [...e.features],
+    graceUntil: e.grace?.until ?? null,
+    usage: {
+      activeArtifacts: account?.activeArtifacts ?? 0,
+      activeLimit: e.limits.activeArtifacts,
+      storedBytes: (account?.storedBytes ?? 0) + (account?.reservedBytes ?? 0),
+      bytesLimit: e.limits.accountBytes,
+      comments: annotations?.messages ?? 0,
+      commentsLimit: e.limits.annotationMessages,
+    },
+  };
+}
+
+/* Users -------------------------------------------------------------------------------------- */
+
+const userColumns = {
+  id: schema.users.id,
+  name: schema.users.name,
+  email: schema.users.email,
+  createdAt: sql<number>`${schema.users.createdAt}`,
+};
+
+function userItem(row: { id: string; name: string; email: string; createdAt: unknown }) {
+  return { id: row.id, name: row.name, email: row.email, createdAt: num(row.createdAt) };
+}
+
+/**
+ * Accounts in ID order, or those whose ID, email or name contains `query`. A search's first page
+ * starts with the exact match by ID or email, found by index wherever it is.
+ */
+export async function listAdminUsers(
+  global: GlobalDb,
+  input: { query: string | null; cursor: string | null },
+): Promise<AdminPage<AdminUserItem>> {
+  const u = schema.users;
+  const after = decodeCursor(input.cursor, ["s"])?.[0] as string | undefined;
+  const from = after === undefined ? undefined : gt(u.id, after);
+  if (input.query === null) {
+    const rows = await global
+      .select(userColumns)
+      .from(u)
+      .where(from)
+      .orderBy(asc(u.id))
+      .limit(PAGE + 1);
+    return pageOf(rows.map(userItem), (row) => [row.id]);
+  }
+  const query = input.query;
+  const window = (
+    await global.select(userColumns).from(u).where(from).orderBy(asc(u.id)).limit(WINDOW)
+  ).map(userItem);
+  const page = windowPage(
+    window,
+    (row) => contains(row.id, query) || contains(row.email, query) || contains(row.name, query),
+    (row) => [row.id],
+  );
+  if (after !== undefined) return page;
+  const [exact] = await global
+    .select(userColumns)
+    .from(u)
+    .where(or(eq(u.id, query), eq(u.email, query.toLowerCase())))
+    .limit(1);
+  if (exact && !page.items.some((item) => item.id === exact.id))
+    page.items.unshift(userItem(exact));
+  return page;
+}
+
+/** One account's metadata, plan, usage, workspaces, personal artifacts and live session count. */
+export async function getAdminUser(
+  regions: Regions,
+  userId: string,
+  now: number,
+): Promise<AdminUserDetail | null> {
+  const global = regions.global;
+  const [row] = await global
+    .select({
+      ...userColumns,
+      emailVerified: schema.users.emailVerified,
+      termsVersion: schema.users.termsVersion,
+    })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .limit(1);
+  if (!row) return null;
+  const [sessions] = await global
+    .select({ count: sql<number>`count(*)` })
+    .from(schema.sessions)
+    .where(and(eq(schema.sessions.userId, userId), gt(schema.sessions.expiresAt, new Date(now))));
+  const m = schema.workspaceMembers;
+  const w = schema.workspaces;
+  const workspaces = await global
+    .select({ id: w.id, slug: w.slug, name: w.name, region: w.region, role: m.role })
+    .from(m)
+    .innerJoin(w, eq(w.id, m.workspaceId))
+    .where(eq(m.userId, userId))
+    .orderBy(asc(w.slug))
+    .limit(ADMIN_LIMITS.detailItems);
+  // A personal space lives in the default region (decision 0005).
+  const personal = regions.get("default");
+  const suspension = await accountSuspension(personal.db, userId);
+  const artifacts = await listAdminArtifacts(regions, {
+    ownerId: userId,
+    state: null,
+    region: "default",
+    cursor: null,
+  });
+  return {
+    ...userItem(row),
+    emailVerified: row.emailVerified,
+    termsVersion: row.termsVersion,
+    activeSessions: num(sessions?.count),
+    suspension: suspension ? { reason: suspension.reason, since: suspension.createdAt } : null,
+    plan: planView(await getOwnerPlan(personal.db, userId, now)),
+    workspaces: workspaces.map((ws) => ({ ...ws, region: regionOf(ws.region) })),
+    artifacts: artifacts.items,
+    artifactsNext: artifacts.next,
+  };
+}
+
+/* Workspaces --------------------------------------------------------------------------------- */
+
+const regionOf = (value: string): Region => (isRegion(value) ? value : "default");
+
+function workspaceColumns() {
+  const w = schema.workspaces;
+  return {
+    id: w.id,
+    slug: w.slug,
+    name: w.name,
+    region: w.region,
+    createdAt: w.createdAt,
+    members: sql<number>`(select count(*) from ${schema.workspaceMembers} where ${schema.workspaceMembers.workspaceId} = ${w.id})`,
+  };
+}
+
+function workspaceItem(row: {
+  id: string;
+  slug: string;
+  name: string;
+  region: string;
+  createdAt: number;
+  members: number;
+}): AdminWorkspaceItem {
+  return { ...row, region: regionOf(row.region), members: num(row.members) };
+}
+
+/** Workspaces in ID order, or those whose ID, slug or name contains `query`. */
+export async function listAdminWorkspaces(
+  global: GlobalDb,
+  input: { query: string | null; cursor: string | null },
+): Promise<AdminPage<AdminWorkspaceItem>> {
+  const w = schema.workspaces;
+  const after = decodeCursor(input.cursor, ["s"])?.[0] as string | undefined;
+  const from = after === undefined ? undefined : gt(w.id, after);
+  if (input.query === null) {
+    const rows = await global
+      .select(workspaceColumns())
+      .from(w)
+      .where(from)
+      .orderBy(asc(w.id))
+      .limit(PAGE + 1);
+    return pageOf(rows.map(workspaceItem), (row) => [row.id]);
+  }
+  const query = input.query;
+  // Members are counted for the matches only, after the window is filtered.
+  const window = await global
+    .select({ id: w.id, slug: w.slug, name: w.name })
+    .from(w)
+    .where(from)
+    .orderBy(asc(w.id))
+    .limit(WINDOW);
+  const page = windowPage(
+    window,
+    (row) => contains(row.id, query) || contains(row.slug, query) || contains(row.name, query),
+    (row) => [row.id],
+  );
+  const ids = page.items.map((row) => row.id);
+  if (after === undefined) {
+    const [exact] = await global
+      .select({ id: w.id })
+      .from(w)
+      .where(or(eq(w.id, query), eq(w.slug, query.toLowerCase())))
+      .limit(1);
+    if (exact && !ids.includes(exact.id)) ids.unshift(exact.id);
+  }
+  if (ids.length === 0) return { items: [], next: page.next };
+  const rows = await global.select(workspaceColumns()).from(w).where(inArray(w.id, ids));
+  const byId = new Map(rows.map((row) => [row.id, workspaceItem(row)]));
+  return {
+    items: ids.flatMap((id) => {
+      const item = byId.get(id);
+      return item ? [item] : [];
+    }),
+    next: page.next,
+  };
+}
+
+/** One workspace by ID or slug: members (first page), counts and plan; never invited addresses. */
+export async function getAdminWorkspace(
+  regions: Regions,
+  key: string,
+  now: number,
+): Promise<AdminWorkspaceDetail | null> {
+  const global = regions.global;
+  const w = schema.workspaces;
+  const [row] = await global
+    .select({ ...workspaceColumns(), createdBy: w.createdBy })
+    .from(w)
+    .where(isWorkspaceId(key) ? eq(w.id, key) : eq(w.slug, key))
+    .limit(1);
+  if (!row) return null;
+  const m = schema.workspaceMembers;
+  const u = schema.users;
+  const members = await global
+    .select({ userId: m.userId, name: u.name, email: u.email, role: m.role })
+    .from(m)
+    .innerJoin(u, eq(u.id, m.userId))
+    .where(eq(m.workspaceId, row.id))
+    .orderBy(asc(m.role), asc(m.userId))
+    .limit(ADMIN_LIMITS.detailItems + 1);
+  const inv = schema.workspaceInvitations;
+  const [invitations] = await global
+    .select({ count: sql<number>`count(*)` })
+    .from(inv)
+    .where(and(eq(inv.workspaceId, row.id), gt(inv.expiresAt, now)));
+  const region = regionOf(row.region);
+  const db = regions.get(region).db;
+  const [artifacts] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(schema.artifacts)
+    .where(eq(schema.artifacts.ownerId, row.id));
+  return {
+    ...workspaceItem(row),
+    createdBy: row.createdBy,
+    memberList: members.slice(0, ADMIN_LIMITS.detailItems),
+    membersMore: members.length > ADMIN_LIMITS.detailItems,
+    invitations: num(invitations?.count),
+    artifacts: num(artifacts?.count),
+    plan: planView(await getOwnerPlan(db, row.id, now)),
+  };
+}
+
+/* Artifacts ---------------------------------------------------------------------------------- */
+
+type ArtifactState = AdminArtifactItem["state"];
+
+const artifactColumns = {
+  id: schema.artifacts.id,
+  name: schema.artifacts.name,
+  type: schema.artifacts.type,
+  state: schema.artifacts.state,
+  ownerId: schema.artifacts.ownerId,
+  accessMode: schema.artifacts.accessMode,
+  currentVersionId: schema.artifacts.currentVersionId,
+  createdAt: schema.artifacts.createdAt,
+  updatedAt: schema.artifacts.updatedAt,
+  expiresAt: schema.artifacts.expiresAt,
+};
+type ArtifactRow = {
+  id: string;
+  name: string;
+  type: AdminArtifactItem["type"];
+  state: ArtifactState;
+  ownerId: string;
+  accessMode: AdminArtifactItem["accessMode"];
+  currentVersionId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+};
+
+/** The page's rows as items, with each current version's size from one bounded read. */
+async function artifactItems(
+  handles: RegionHandles,
+  rows: ArtifactRow[],
+): Promise<AdminArtifactItem[]> {
+  const versionIds = rows.flatMap((row) => (row.currentVersionId ? [row.currentVersionId] : []));
+  const sizes = new Map<string, number>();
+  if (versionIds.length > 0) {
+    const v = schema.versions;
+    for (const version of await handles.db
+      .select({ id: v.id, bytes: v.publishedBytes })
+      .from(v)
+      .where(inArray(v.id, versionIds))) {
+      sizes.set(version.id, version.bytes);
+    }
+  }
+  return rows.map(({ currentVersionId, ...row }) => ({
+    ...row,
+    region: handles.region,
+    bytes: currentVersionId ? (sizes.get(currentVersionId) ?? null) : null,
+  }));
+}
+
+/**
+ * Artifacts in each region in ID order, the regions one after the other, filtered by state, owner
+ * and region. With an owner the owner's index bounds the read; a state alone filters a window.
+ */
+export async function listAdminArtifacts(
+  regions: Regions,
+  input: {
+    state: ArtifactState | null;
+    ownerId: string | null;
+    region: Region | null;
+    cursor: string | null;
+  },
+): Promise<AdminPage<AdminArtifactItem>> {
+  const all = regions.all();
+  const after = decodeCursor(input.cursor, ["n", "s"]);
+  const startRegion = after ? (after[0] as number) : 0;
+  if (startRegion < 0 || startRegion >= all.length) return { items: [], next: null };
+  const a = schema.artifacts;
+  for (let index = startRegion; index < all.length; index += 1) {
+    const handles = all[index] as RegionHandles;
+    if (input.region !== null && handles.region !== input.region) continue;
+    const from = after && index === startRegion ? gt(a.id, after[1] as string) : undefined;
+    const keys = (row: { id: string }): CursorKeys => [index, row.id];
+    let page: AdminPage<ArtifactRow>;
+    if (input.ownerId !== null) {
+      const rows = await handles.db
+        .select(artifactColumns)
+        .from(a)
+        .where(
+          and(
+            eq(a.ownerId, input.ownerId),
+            input.state === null ? undefined : eq(a.state, input.state),
+            from,
+          ),
+        )
+        .orderBy(asc(a.id))
+        .limit(PAGE + 1);
+      page = pageOf(rows, keys);
+    } else if (input.state === null) {
+      page = pageOf(
+        await handles.db
+          .select(artifactColumns)
+          .from(a)
+          .where(from)
+          .orderBy(asc(a.id))
+          .limit(PAGE + 1),
+        keys,
+      );
+    } else {
+      const state = input.state;
+      const window = await handles.db
+        .select(artifactColumns)
+        .from(a)
+        .where(from)
+        .orderBy(asc(a.id))
+        .limit(WINDOW);
+      page = windowPage(window, (row) => row.state === state, keys);
+    }
+    const items = await artifactItems(handles, page.items);
+    // A region that ended hands over to the next one the filter allows.
+    const nextRegion = all.findIndex(
+      (other, i) => i > index && (input.region === null || other.region === input.region),
+    );
+    const next = page.next ?? (nextRegion === -1 ? null : encodeCursor([nextRegion, ""]));
+    if (items.length > 0 || page.next !== null || nextRegion === -1) return { items, next };
+  }
+  return { items: [], next: null };
+}
+
+/** One artifact's metadata and counts, in the region the directory names. */
+export async function getAdminArtifact(
+  regions: Regions,
+  artifactId: string,
+  now: number,
+): Promise<AdminArtifactDetail | null> {
+  const handles = await artifactHandles(regions, artifactId);
+  if (!handles) return null;
+  const db = handles.db;
+  const a = schema.artifacts;
+  const [row] = await db
+    .select({
+      ...artifactColumns,
+      annotations: a.annotations,
+      bar: a.bar,
+      pinned: a.pinned,
+      customHost: a.customHost,
+      suspensionReason: a.suspensionReason,
+      archivedAt: a.archivedAt,
+      purgeAt: a.purgeAt,
+    })
+    .from(a)
+    .where(eq(a.id, artifactId))
+    .limit(1);
+  if (!row) return null;
+  const [item] = await artifactItems(handles, [row]);
+  const v = schema.versions;
+  const [current] = row.currentVersionId
+    ? await db
+        .select({
+          number: v.number,
+          publishedBytes: v.publishedBytes,
+          sourceBytes: v.sourceBytes,
+          committedAt: v.committedAt,
+        })
+        .from(v)
+        .where(eq(v.id, row.currentVersionId))
+        .limit(1)
+    : [];
+  const count = async (query: Promise<{ count: number }[]>) => num((await query)[0]?.count);
+  const counted = sql<number>`count(*)`;
+  const t = schema.annotationThreads;
+  const data = await db
+    .select({ bytes: schema.artifactData.documentsBytes, writers: schema.artifactData.writers })
+    .from(schema.artifactData)
+    .where(eq(schema.artifactData.artifactId, artifactId))
+    .limit(1);
+  const hold = await openHold(db, artifactId);
+  return {
+    ...(item as AdminArtifactItem),
+    owner: await ownerLabel(regions.global, row.ownerId),
+    annotations: row.annotations,
+    bar: row.bar,
+    pinned: row.pinned,
+    customHost: row.customHost,
+    suspensionReason: row.suspensionReason,
+    archivedAt: row.archivedAt,
+    purgeAt: row.purgeAt,
+    hold: hold ? { since: hold.createdAt, until: hold.releaseAt } : null,
+    currentVersion: current ?? null,
+    versions: await count(
+      db
+        .select({ count: counted })
+        .from(v)
+        .where(and(eq(v.artifactId, artifactId), eq(v.state, "committed"))),
+    ),
+    counts: {
+      readers: await count(
+        db
+          .select({ count: counted })
+          .from(schema.artifactReaders)
+          .where(eq(schema.artifactReaders.artifactId, artifactId)),
+      ),
+      shareLinks: await count(
+        db
+          .select({ count: counted })
+          .from(schema.shareLinks)
+          .where(eq(schema.shareLinks.artifactId, artifactId)),
+      ),
+      threads: await count(
+        db.select({ count: counted }).from(t).where(eq(t.artifactId, artifactId)),
+      ),
+      messages: await count(
+        db
+          .select({ count: counted })
+          .from(schema.annotationMessages)
+          .innerJoin(t, eq(t.id, schema.annotationMessages.threadId))
+          .where(eq(t.artifactId, artifactId)),
+      ),
+      ...(await accessCounts(handles.accessDb, artifactId, now)),
+    },
+    data: data[0] ? { bytes: data[0].bytes, writers: data[0].writers } : null,
+  };
+}
+
+/** How many openings and page views the access database keeps for an artifact: counts only. */
+async function accessCounts(
+  accessDb: AccessDb | undefined,
+  artifactId: string,
+  now: number,
+): Promise<{ openings: number | null; views: number | null }> {
+  if (!accessDb) return { openings: null, views: null };
+  const e = accessSchema.accessEvents;
+  const [openings] = await accessDb
+    .select({ count: sql<number>`count(*)` })
+    .from(e)
+    .where(and(eq(e.artifactId, artifactId), or(isNull(e.expiresAt), gt(e.expiresAt, now))));
+  const views = accessSchema.artifactViews;
+  const [viewed] = await accessDb
+    .select({ count: sql<number>`coalesce(sum(${views.views}), 0)` })
+    .from(views)
+    .where(and(eq(views.artifactId, artifactId), gt(views.expiresAt, now)));
+  return { openings: num(openings?.count), views: num(viewed?.count) };
+}
+
+/** An owner as the panel names it: the account's email or the workspace's slug, and its name. */
+async function ownerLabel(
+  global: GlobalDb,
+  ownerId: string,
+): Promise<AdminArtifactDetail["owner"]> {
+  if (isWorkspaceId(ownerId)) {
+    const [ws] = await global
+      .select({ label: schema.workspaces.slug, name: schema.workspaces.name })
+      .from(schema.workspaces)
+      .where(eq(schema.workspaces.id, ownerId))
+      .limit(1);
+    return { kind: "workspace", label: ws?.label ?? null, name: ws?.name ?? null };
+  }
+  const [user] = await global
+    .select({ label: schema.users.email, name: schema.users.name })
+    .from(schema.users)
+    .where(eq(schema.users.id, ownerId))
+    .limit(1);
+  return { kind: "account", label: user?.label ?? null, name: user?.name ?? null };
+}
+
+/* Moderation --------------------------------------------------------------------------------- */
+
+type ReportRow = typeof schema.abuseReports.$inferSelect;
+
+function reportItem(row: ReportRow): AdminReportItem {
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    status: row.status,
+    artifactId: row.artifactId,
+    reason: row.reason,
+    confirmed: row.confirmed,
+    hasEmail: row.reporterEmail !== null,
+  };
+}
+
+/** Abuse reports, newest first, of one status or all. */
+export async function listAdminReports(
+  global: GlobalDb,
+  input: { status: AdminReportItem["status"] | null; cursor: string | null },
+): Promise<AdminPage<AdminReportItem>> {
+  const r = schema.abuseReports;
+  const after = decodeCursor(input.cursor, ["n", "s"]);
+  const rows = await global
+    .select()
+    .from(r)
+    .where(
+      and(
+        input.status === null ? undefined : eq(r.status, input.status),
+        after
+          ? or(
+              lt(r.createdAt, after[0] as number),
+              and(eq(r.createdAt, after[0] as number), lt(r.id, after[1] as string)),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(r.createdAt), desc(r.id))
+    .limit(PAGE + 1);
+  return pageOf(rows.map(reportItem), (row) => [row.createdAt, row.id]);
+}
+
+/**
+ * One report with the reporter's own text, as the operator tool's `report` prints it; the
+ * reporter's email is never shown, only whether there is one.
+ */
+export async function getAdminReport(
+  global: GlobalDb,
+  reportId: string,
+): Promise<AdminReportDetail | null> {
+  const [row] = await global
+    .select()
+    .from(schema.abuseReports)
+    .where(eq(schema.abuseReports.id, reportId))
+    .limit(1);
+  if (!row) return null;
+  return {
+    ...reportItem(row),
+    address: row.address,
+    reporterName: row.reporterName,
+    details: row.details,
+    locale: row.locale,
+    resolvedAt: row.resolvedAt,
+    outcomeNotice: row.outcomeNotice,
+  };
+}
+
+/**
+ * A list over every region in turn, each read in key order from the region's own database: the
+ * cursor holds the region's place and the keys of the last row.
+ */
+async function regionalPage<T>(
+  regions: Regions,
+  cursor: string | null,
+  shape: readonly ("s" | "n")[],
+  read: (handles: RegionHandles, after: (string | number)[] | null) => Promise<T[]>,
+  keys: (row: T) => (string | number)[],
+): Promise<AdminPage<T & { region: Region }>> {
+  const all = regions.all();
+  const after = decodeCursor(cursor, ["n", ...shape]);
+  const start = after ? (after[0] as number) : 0;
+  if (start < 0 || start >= all.length) return { items: [], next: null };
+  for (let index = start; index < all.length; index += 1) {
+    const handles = all[index] as RegionHandles;
+    const rows = await read(handles, after && index === start ? after.slice(1) : null);
+    const page = pageOf(rows, (row) => [index, ...keys(row)]);
+    const items = page.items.map((row) => ({ ...row, region: handles.region }));
+    const next =
+      page.next ??
+      (index + 1 < all.length
+        ? encodeCursor([index + 1, ...shape.map((k) => (k === "n" ? 0 : ""))])
+        : null);
+    if (items.length > 0 || page.next !== null || index + 1 === all.length) return { items, next };
+  }
+  return { items: [], next: null };
+}
+
+/** Open suspensions of artifacts and accounts, region by region. */
+export async function listAdminSuspensions(
+  regions: Regions,
+  cursor: string | null,
+): Promise<AdminPage<AdminSuspensionItem>> {
+  const s = schema.suspensions;
+  return regionalPage(
+    regions,
+    cursor,
+    ["s"],
+    (handles, after) =>
+      handles.db
+        .select({
+          id: s.id,
+          kind: s.kind,
+          targetId: s.targetId,
+          reason: s.reason,
+          reportId: s.reportId,
+          parentId: s.parentId,
+          createdAt: s.createdAt,
+        })
+        .from(s)
+        .where(and(isNull(s.liftedAt), after ? gt(s.id, after[0] as string) : undefined))
+        .orderBy(asc(s.id))
+        .limit(PAGE + 1),
+    (row) => [row.id],
+  );
+}
+
+/** Legal holds, open ones or all, region by region; the ground and addresses stay out. */
+export async function listAdminHolds(
+  regions: Regions,
+  input: { all: boolean; cursor: string | null },
+): Promise<AdminPage<AdminHoldItem>> {
+  const h = schema.legalHolds;
+  return regionalPage(
+    regions,
+    input.cursor,
+    ["s"],
+    (handles, after) =>
+      handles.db
+        .select({
+          id: h.id,
+          artifactId: h.artifactId,
+          ownerId: h.ownerId,
+          reason: h.reason,
+          createdAt: h.createdAt,
+          releaseAt: h.releaseAt,
+          releasedAt: h.releasedAt,
+        })
+        .from(h)
+        .where(
+          and(
+            input.all ? undefined : isNull(h.releasedAt),
+            after ? gt(h.id, after[0] as string) : undefined,
+          ),
+        )
+        .orderBy(asc(h.id))
+        .limit(PAGE + 1),
+    (row) => [row.id],
+  );
+}
+
+/* Operations --------------------------------------------------------------------------------- */
+
+/** The storage reconciliation's findings, region by region. */
+export async function listAdminFindings(
+  regions: Regions,
+  cursor: string | null,
+): Promise<AdminPage<AdminFindingItem>> {
+  const f = schema.storageFindings;
+  return regionalPage(
+    regions,
+    cursor,
+    ["s", "s"],
+    (handles, after) =>
+      handles.db
+        .select()
+        .from(f)
+        .where(
+          after
+            ? or(
+                // The kinds are an enum; a cursor's text only ever compares with them.
+                gt(f.kind, after[0] as "orphan"),
+                and(eq(f.kind, after[0] as "orphan"), gt(f.r2Key, after[1] as string)),
+              )
+            : undefined,
+        )
+        .orderBy(asc(f.kind), asc(f.r2Key))
+        .limit(PAGE + 1),
+    (row) => [row.kind, row.r2Key],
+  );
+}
+
+/**
+ * Suppressions in effect, oldest first, by the masked hint the table keeps: the address is
+ * stored only as a hash, and the cursor and the ID carry only the hash's first 12 characters, as
+ * the operator tool shows it.
+ */
+export async function listAdminSuppressions(
+  global: GlobalDb,
+  input: { now: number; cursor: string | null },
+): Promise<AdminPage<AdminSuppressionItem>> {
+  const s = schema.emailSuppressions;
+  const after = decodeCursor(input.cursor, ["n", "s"]);
+  const prefix = sql`substr(${s.emailHash}, 1, 12)`;
+  const rows = await global
+    .select()
+    .from(s)
+    .where(
+      and(
+        gt(s.expiresAt, input.now),
+        after
+          ? or(
+              gt(s.createdAt, after[0] as number),
+              and(eq(s.createdAt, after[0] as number), sql`${prefix} > ${after[1] as string}`),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(s.createdAt), asc(s.emailHash))
+    .limit(PAGE + 1);
+  const items = rows.map((row) => ({
+    id: row.emailHash.slice(0, 12),
+    hint: row.hint,
+    reason: row.reason,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    expiresAt: row.expiresAt,
+  }));
+  return pageOf(items, (row) => [row.createdAt, row.id]);
+}
+
+/** Custom domains by hostname, every state; the TXT token stays out. */
+export async function listAdminDomains(
+  global: GlobalDb,
+  cursor: string | null,
+): Promise<AdminPage<AdminDomainItem>> {
+  const d = schema.customDomains;
+  const after = decodeCursor(cursor, ["s"]);
+  const rows = await global
+    .select({
+      hostname: d.hostname,
+      ownerId: d.ownerId,
+      artifactId: d.artifactId,
+      region: d.region,
+      state: d.state,
+      problem: d.problem,
+      verifiedAt: d.verifiedAt,
+      checkedAt: d.checkedAt,
+      missedChecks: d.missedChecks,
+    })
+    .from(d)
+    .where(after ? gt(d.hostname, after[0] as string) : undefined)
+    .orderBy(asc(d.hostname))
+    .limit(PAGE + 1);
+  return pageOf(
+    rows.map((row) => ({ ...row, region: regionOf(row.region) })),
+    (row) => [row.hostname],
+  );
+}
+
+/** The operator's block list of custom domain names, by name. */
+export async function listAdminBlocked(
+  global: GlobalDb,
+  cursor: string | null,
+): Promise<AdminPage<AdminBlockedItem>> {
+  const b = schema.blockedHostnames;
+  const after = decodeCursor(cursor, ["s"]);
+  const rows = await global
+    .select()
+    .from(b)
+    .where(after ? gt(b.name, after[0] as string) : undefined)
+    .orderBy(asc(b.name))
+    .limit(PAGE + 1);
+  return pageOf(rows, (row) => [row.name]);
+}

@@ -138,6 +138,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The operator's admin panel (decision 0030), behind Cloudflare Access at admin.portifact.com.
+      - name: Deploy the admin Worker
+        working-directory: apps/admin
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Check the deployed site
         run: |
           for attempt in 1 2 3 4 5 6; do
@@ -157,3 +164,15 @@ jobs:
             sleep 10
           done
           test "$(curl -s -o /dev/null -w '%{http_code}' https://app.portifact.com/login)" = 200
+      - name: Check that the admin panel needs Cloudflare Access
+        run: |
+          # Without an Access session the panel must never answer: Access redirects to its sign-in
+          # (302), and the Worker itself refuses anything that passed without a valid token (403).
+          # The first deploy creates the custom domain; its certificate can take a few minutes.
+          for attempt in $(seq 1 18); do
+            status="$(curl -s -o /dev/null -w '%{http_code}' https://admin.portifact.com/api/me || true)"
+            if [ "$status" = 302 ] || [ "$status" = 403 ]; then break; fi
+            if [ "$status" = 200 ]; then echo "admin.portifact.com answered without Access" >&2; exit 1; fi
+            if [ "$attempt" = 18 ]; then echo "admin.portifact.com answered $status" >&2; exit 1; fi
+            sleep 10
+          done

@@ -57,6 +57,8 @@ export const TABLE_HOMES = {
   domain_claims: "global",
   custom_domains: "global",
   blocked_hostnames: "global",
+  // The admin panel's log of the operator's views and searches (decision 0030).
+  admin_events: "global",
   // One per database.
   outbox: "every",
   maintenance_cursors: "every",

@@ -114,6 +114,12 @@ const CLASSIFIED: Record<string, { file: string; pattern: RegExp } | { noDatabas
     file: "apps/jobs/src/index.ts",
     pattern: /queue: \(batch, env\) => runQueue\(batch, background\(env\)/,
   },
+  // The operator's admin panel (decision 0030) answers no client of a workspace, like the
+  // operator tool: request policies never bind it.
+  "apps/admin/wrangler.jsonc#fetch": {
+    file: "apps/admin/src/worker/index.ts",
+    pattern: /regionsFromEnv\(withRequestContext\(env, BACKGROUND\)\)/,
+  },
   // The test stack hands every request to the app and content Workers' own entries.
   "e2e/wrangler.jsonc#fetch": {
     file: "e2e/worker/index.ts",

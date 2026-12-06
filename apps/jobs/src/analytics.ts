@@ -35,8 +35,15 @@ export const PORTIFACT_RESOURCES = {
   /**
    * The Workers. `portifact-data` (decision 0026) exports the documents objects; their own
    * requests, duration, rows and storage are Durable Object metrics, read for `dataScripts`.
+   * `portifact-admin` is the operator's admin panel (decision 0030).
    */
-  scripts: ["portifact-app", "portifact-content", "portifact-jobs", "portifact-data"],
+  scripts: [
+    "portifact-app",
+    "portifact-content",
+    "portifact-jobs",
+    "portifact-data",
+    "portifact-admin",
+  ],
   /**
    * The Workers whose Durable Objects are artifact data's: the namespaces (one per jurisdiction)
    * their objects ran in this cycle are found from their invocations.
