@@ -474,7 +474,7 @@ Comment attachments ship switched off ([decision 0029](decisions/0029-comment-at
 
 ### MCP code mode
 
-MCP code mode (`/mcp/code`, docs/mcp-compatibility.md, "Code mode") ships switched off. The app Worker's `wrangler.jsonc` binds Dynamic Workers as `LOADER` (`worker_loaders`), which needs only the Workers Paid plan the account has (checked on 2026-11-28; no sign-up or dashboard switch). The binding serves nothing by itself: without `MCP_CODE_MODE_ENABLED="true"` the path answers 404, and nothing loads a Dynamic Worker.
+MCP code mode (`/mcp/code`, docs/mcp-compatibility.md, "Code mode") ships switched off, and is on in production since 2026-11-29 (steps 1 and 2 below done; step 3's real client still to run). The app Worker's `wrangler.jsonc` binds Dynamic Workers as `LOADER` (`worker_loaders`), which needs only the Workers Paid plan the account has (checked on 2026-11-28; no sign-up or dashboard switch). The binding serves nothing by itself: without `MCP_CODE_MODE_ENABLED="true"` the path answers 404, and nothing loads a Dynamic Worker.
 
 Cost ([Dynamic Workers pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): 1,000 unique Dynamic Workers created per month are included, then $0.002 each per day; their requests and CPU time count in the ordinary Workers bill. `@cloudflare/codemode`'s executor calls `loader.load()` without an ID, so every `run_code` call is one Dynamic Worker. A Worker request may have at most four Dynamic Workers in flight, and a `run_code` call has one. The dashboard's **Workers & Pages** > **Overview** shows the month's count.
 
