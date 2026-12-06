@@ -12,10 +12,15 @@ import type { DomainDeps } from "../src/cloudflare-hostnames.ts";
 import {
   addCustomDomain,
   checkCustomDomains,
+  clearStrayBindings,
   type DomainDbs,
   detachDomain,
   domainDbs,
   provision,
+  reconcileCustomDomains,
+  releaseArtifactDomains,
+  releaseMovedArtifactDomains,
+  releaseOwnerDomains,
   removeCustomDomain,
   runDeleteHostname,
   verifyCustomDomain,
@@ -597,5 +602,300 @@ describe.each<[RegionName, RegionName]>([
     expect(proven.state).toBe("active");
     expect(await customHost(from, old.artifactId)).toBeNull();
     expect(await customHost(to, artifactId)).toBe(hostname);
+  });
+});
+
+// The detach's own read of the row, never a scan's select of the same table.
+const DETACH_READ = /^select .* from "custom_domains" where "custom_domains"\."hostname" = \?/;
+
+/** An artifact of `t` in `region` bound to `hostname` with no live row of its own. */
+async function strayHolder(
+  t: { id: string; admin: { id: string } },
+  region: RegionName,
+  hostname: string,
+  token: string | null,
+) {
+  const { artifactId } = await publishIn(t.admin.id, t.id, region);
+  await regions()
+    .get(region)
+    .db.update(schema.artifacts)
+    .set({ customHost: hostname, customHostToken: token })
+    .where(eq(schema.artifacts.id, artifactId));
+  return artifactId;
+}
+
+describe.each<RegionName>(["default", "eu"])("bindings in flight (%s)", (region) => {
+  it("an activation binds when the stale holder lets go between the refused bind and its lookup", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    const holder = await strayHolder(t, region, hostname, "an-attachment-that-is-gone");
+    // The bind fails on the unique index; before the activation looks the holder up, the
+    // stray-binding scan (or the holder's own detach) takes it back.
+    const raced = withHandles(region, {
+      regional: raceBeforeStatementIn(
+        binding(region),
+        /^select .* from "artifacts" where .*"custom_host" = \?/,
+        async () => {
+          await regions()
+            .get(region)
+            .db.update(schema.artifacts)
+            .set({ customHost: null, customHostToken: null })
+            .where(eq(schema.artifacts.id, holder));
+        },
+      ),
+    });
+    const row = await domainRow(hostname);
+    const after = await provision(raced, fake, row as NonNullable<typeof row>, NOW + MINUTE);
+    expect(after.state).toBe("active");
+    expect(await binding_(region, artifactId)).toEqual({ customHost: hostname, token: row?.token });
+    expect(await customHost(region, holder)).toBeNull();
+    expect(await jobs(hostname)).toHaveLength(0);
+  });
+
+  it("an activation whose row left meanwhile never takes another artifact's binding", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    const holder = await strayHolder(t, region, hostname, "another-attachment");
+    // The row turns active, then a detach commits before the binding's write: the stale holder is
+    // no longer this activation's to release.
+    const raced = withHandles(region, {
+      regional: raceBeforeStatementIn(binding(region), BIND, async () => {
+        expect(await detachDomain(domainDbs(regions()), hostname, "removed", NOW + MINUTE)).toBe(
+          true,
+        );
+      }),
+    });
+    const row = await domainRow(hostname);
+    const after = await provision(raced, fake, row as NonNullable<typeof row>, NOW + MINUTE);
+    expect(after).toMatchObject({ state: "detaching", detachReason: "removed" });
+    expect(await customHost(region, artifactId)).toBeNull();
+    expect(await binding_(region, holder)).toEqual({
+      customHost: hostname,
+      token: "another-attachment",
+    });
+    expect(await jobs(hostname)).toHaveLength(1);
+  });
+
+  it("the daily check gives the name up when the artifact stops being servable as it rebinds", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    // A Worker stopped inside `activate`: the row is active, the artifact never took the host.
+    await regions()
+      .get(region)
+      .db.update(schema.artifacts)
+      .set({ customHost: null, customHostToken: null })
+      .where(eq(schema.artifacts.id, artifactId));
+    // The artifact is suspended after the check read it and before its binding.
+    const raced = withHandles(region, {
+      regional: raceBeforeStatementIn(binding(region), BIND, async () => {
+        await regions()
+          .get(region)
+          .db.update(schema.artifacts)
+          .set({ state: "suspended" })
+          .where(eq(schema.artifacts.id, artifactId));
+      }),
+    });
+    await checkCustomDomains(raced, fake, NOW + 2 * DAY);
+    expect(await domainRow(hostname)).toMatchObject({
+      state: "detaching",
+      detachReason: "artifact_unavailable",
+    });
+    expect(await customHost(region, artifactId)).toBeNull();
+  });
+
+  it("a deletion job without the row's region fails and runs again where it is", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    expect(await detachDomain(domainDbs(regions()), hostname, "removed", NOW + MINUTE)).toBe(true);
+    const all = regions();
+    const elsewhere = domainDbs({
+      global: all.global,
+      all: () => all.all().filter((handle) => handle.region !== region),
+    });
+    expect(elsewhere.regions).not.toContain(region);
+    await expect(runDeleteHostname(elsewhere, fake, hostname)).rejects.toThrow(
+      `Region ${region} has no bindings here`,
+    );
+    expect((await domainRow(hostname))?.state).toBe("detaching");
+    expect(fake.idOf(hostname)).toBeDefined();
+    expect(await runDeleteHostname(domainDbs(regions()), fake, hostname)).toBe("done");
+    expect(await domainRow(hostname)).toBeUndefined();
+    expect(fake.idOf(hostname)).toBeUndefined();
+    expect(await customHost(region, artifactId)).toBeNull();
+  });
+
+  it("a deletion job for a hostname Cloudflare never created removes nothing there", async () => {
+    const t = await team(region);
+    const { artifactId } = await publishIn(t.admin.id, t.id, region);
+    const fake = new FakeDomains();
+    const hostname = host();
+    let removed = 0;
+    const down: DomainDeps = {
+      txt: fake.txt,
+      apex: fake.apex,
+      pointing: fake.pointing,
+      hostnames: {
+        ...fake.hostnames,
+        create: async () => {
+          throw new Error("Cloudflare is down");
+        },
+        find: async () => null,
+        remove: async (id) => {
+          removed += 1;
+          await fake.hostnames.remove(id);
+        },
+      },
+    };
+    value(await attach(t, artifactId, fake, hostname, NOW));
+    // The proof's own provisioning reached Cloudflare; stand for one that never did.
+    await fake.hostnames.remove(fake.idOf(hostname) as string);
+    expect(fake.idOf(hostname)).toBeUndefined();
+    await regions()
+      .global.update(schema.customDomains)
+      .set({ cfHostnameId: null })
+      .where(eq(schema.customDomains.hostname, hostname));
+    const row = await domainRow(hostname);
+    const after = await provision(domainDbs(regions()), down, row as NonNullable<typeof row>, NOW);
+    expect(after).toMatchObject({ cfHostnameId: null, problem: "cloudflare_unavailable" });
+    value(await removeCustomDomain(regions(), { userId: t.admin.id, hostname, now: NOW + MINUTE }));
+    expect(await runDeleteHostname(domainDbs(regions()), down, hostname)).toBe("done");
+    expect(removed).toBe(0);
+    expect(await domainRow(hostname)).toBeUndefined();
+  });
+
+  it("an artifact's release counts only the domains it detached itself", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    const raced = withHandles(region, {
+      global: raceGlobalBeforeStatement(DETACH_READ, async () => {
+        expect(await detachDomain(domainDbs(regions()), hostname, "removed", NOW + MINUTE)).toBe(
+          true,
+        );
+      }),
+    });
+    expect(await releaseArtifactDomains(raced, artifactId, "suspended", NOW + MINUTE)).toBe(0);
+    await expectDetached(region, artifactId, hostname);
+  });
+
+  it("an owner's release counts only the domains it detached itself", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    const raced = withHandles(region, {
+      global: raceGlobalBeforeStatement(DETACH_READ, async () => {
+        expect(await detachDomain(domainDbs(regions()), hostname, "removed", NOW + MINUTE)).toBe(
+          true,
+        );
+      }),
+    });
+    expect(await releaseOwnerDomains(raced, t.id, "operator", NOW + MINUTE)).toBe(0);
+    await expectDetached(region, artifactId, hostname);
+  });
+
+  it("the domain scan detaches a moved artifact's domain once, and not again after a racing detach", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    // The crash point of a move with a separate database: the artifact is another owner's, the
+    // old owner's domain is still active.
+    const next = await team(region);
+    await regions()
+      .get(region)
+      .db.update(schema.artifacts)
+      .set({ ownerId: next.id })
+      .where(eq(schema.artifacts.id, artifactId));
+    expect((await releaseMovedArtifactDomains(domainDbs(regions()), NOW, 500)).detached).toBe(1);
+    expect(await domainRow(hostname)).toMatchObject({
+      state: "detaching",
+      detachReason: "removed",
+    });
+    expect(await customHost(region, artifactId)).toBeNull();
+
+    const other = await provisioning(region);
+    value(
+      await verifyCustomDomain(regions(), other.fake, {
+        userId: other.t.admin.id,
+        hostname: other.hostname,
+        now: NOW,
+      }),
+    );
+    await regions()
+      .get(region)
+      .db.update(schema.artifacts)
+      .set({ ownerId: next.id })
+      .where(eq(schema.artifacts.id, other.artifactId));
+    // A detach of its own (the owner removing it) lands after the scan read the row.
+    const raced = withHandles(region, {
+      global: raceGlobalBeforeStatement(DETACH_READ, async () => {
+        await detachDomain(domainDbs(regions()), other.hostname, "removed", NOW + MINUTE);
+      }),
+    });
+    expect((await releaseMovedArtifactDomains(raced, NOW + MINUTE, 500)).detached).toBe(0);
+    expect(await jobs(other.hostname)).toHaveLength(1);
+  });
+
+  it("the stray-binding scan resumes along the index across runs", async () => {
+    const t = await team(region);
+    const prefix = `stray-${crypto.randomUUID().slice(0, 8)}`;
+    const first = await strayHolder(t, region, `${prefix}-a.example.com`, "gone-a");
+    const second = await strayHolder(t, region, `${prefix}-b.example.com`, null);
+    const dbs = domainDbs(regions());
+    let runs = 0;
+    while (
+      runs < 200 &&
+      ((await customHost(region, first)) !== null || (await customHost(region, second)) !== null)
+    ) {
+      // One binding a run: the cursor carries the scan on to the next.
+      expect(await clearStrayBindings(dbs, region, NOW, 1)).toBeLessThanOrEqual(1);
+      runs += 1;
+    }
+    expect(runs).toBeGreaterThanOrEqual(2);
+    expect(await binding_(region, first)).toEqual({ customHost: null, token: null });
+    expect(await binding_(region, second)).toEqual({ customHost: null, token: null });
+  });
+
+  it("reconciling never reports a domain another detach took first", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    // Cloudflare lost the hostname; the owner removes the domain after reconciling read the rows.
+    fake.created.delete(fake.idOf(hostname) as string);
+    const raced = withHandles(region, {
+      global: raceGlobalBeforeStatement(DETACH_READ, async () => {
+        expect(await detachDomain(domainDbs(regions()), hostname, "removed", NOW + MINUTE)).toBe(
+          true,
+        );
+      }),
+    });
+    const result = await reconcileCustomDomains(raced, [regions().get(region).db], fake, NOW);
+    expect(result.detached).not.toContain(hostname);
+    await expectDetached(region, artifactId, hostname);
+  });
+
+  it("reconciling keeps a binding from before the token column whose row is active for it", async () => {
+    const { t, artifactId, fake, hostname } = await provisioning(region);
+    value(await verifyCustomDomain(regions(), fake, { userId: t.admin.id, hostname, now: NOW }));
+    await regions()
+      .get(region)
+      .db.update(schema.artifacts)
+      .set({ customHostToken: null })
+      .where(eq(schema.artifacts.id, artifactId));
+    const result = await reconcileCustomDomains(
+      domainDbs(regions()),
+      [regions().get(region).db],
+      fake,
+      NOW,
+    );
+    expect(result.cleared).not.toContain(hostname);
+    expect(await binding_(region, artifactId)).toEqual({ customHost: hostname, token: null });
+    // A binding of an older attachment of the same name is not this row's: it is cleared.
+    await regions()
+      .get(region)
+      .db.update(schema.artifacts)
+      .set({ customHostToken: "an-older-attachment" })
+      .where(eq(schema.artifacts.id, artifactId));
+    const again = await reconcileCustomDomains(
+      domainDbs(regions()),
+      [regions().get(region).db],
+      fake,
+      NOW,
+    );
+    expect(again.cleared).toContain(hostname);
+    expect(await customHost(region, artifactId)).toBeNull();
   });
 });

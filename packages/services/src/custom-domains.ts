@@ -746,20 +746,18 @@ async function bindOnce(regional: Db, row: DomainRow): Promise<"bound" | "refuse
 /**
  * Another artifact holds the name although the global row is this attachment's, active: its
  * binding belongs to an attachment that is gone (a Worker stopped before the clear that follows
- * a racing binding, or a binding that outlived its row), so it is taken back. False when the row
- * is not this attachment or nothing could be taken back.
+ * a racing binding, or a binding that outlived its row), so it is taken back. Nothing is taken
+ * back while the row is not this attachment, and a holder that let go meanwhile needs nothing.
  */
-async function releaseStaleHolder(dbs: DomainDbs, row: DomainRow): Promise<boolean> {
-  if (!stillAttached(await domainRow(dbs.global, row.hostname), row)) return false;
+async function releaseStaleHolder(dbs: DomainDbs, row: DomainRow): Promise<void> {
+  if (!stillAttached(await domainRow(dbs.global, row.hostname), row)) return;
   const regional = dbs.regional(row.region);
   const [holder] = await regional
     .select({ id: a.id, token: a.customHostToken })
     .from(a)
     .where(and(eq(a.customHost, row.hostname), ne(a.id, row.artifactId)))
     .limit(1);
-  if (!holder) return false;
-  await clearHost(regional, holder.id, row.hostname, holder.token);
-  return true;
+  if (holder) await clearHost(regional, holder.id, row.hostname, holder.token);
 }
 
 /**
@@ -775,7 +773,10 @@ async function releaseStaleHolder(dbs: DomainDbs, row: DomainRow): Promise<boole
 async function bindHost(dbs: DomainDbs, row: DomainRow): Promise<Binding> {
   const regional = dbs.regional(row.region);
   let outcome = await bindOnce(regional, row);
-  if (outcome === "taken" && (await releaseStaleHolder(dbs, row))) {
+  if (outcome === "taken") {
+    // Tried once more whatever the release found: a holder that let go meanwhile leaves the name
+    // free, and one that is still there (the row stopped being this attachment) refuses again.
+    await releaseStaleHolder(dbs, row);
     outcome = await bindOnce(regional, row);
   }
   if (outcome !== "bound") return "refused";

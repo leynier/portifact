@@ -144,6 +144,13 @@ describe("custom hostnames", () => {
       TOKEN,
     );
     expect(await empty.find("docs.example.com")).toBeNull();
+    // A zone that answers 404 holds no such hostname either.
+    const missing = cloudflareHostnames(
+      fakeFetch(() => json({ success: false }, 404)).fetcher,
+      ZONE,
+      TOKEN,
+    );
+    expect(await missing.find("docs.example.com")).toBeNull();
   });
 
   it("lists every page", async () => {
