@@ -2,6 +2,7 @@
 // and formatted with the page's language, so neither can drift from what the product enforces.
 // Pure: the landing's build and the dashboard both call it.
 import {
+  lowestPlanWith,
   PLAN_LABELS,
   PLAN_NAMES,
   PLAN_PRICES,
@@ -10,7 +11,7 @@ import {
   type PlanLimit,
   type PlanLimits,
   type PlanName,
-  planFeatureStatus,
+  planFeatureAvailable,
   planRequestHref,
 } from "@portifact/contracts/plans";
 import type { PlanText } from "./i18n/en.ts";
@@ -148,29 +149,55 @@ export function featureName(feature: PlanFeature, text: PlanText): string {
   return text[`plans.feature.${feature}`];
 }
 
+/** The plan a plan's card builds on: the one before it in `PLAN_NAMES`, or null for the first. */
+export function previousPlan(plan: PlanName): PlanName | null {
+  return PLAN_NAMES[PLAN_NAMES.indexOf(plan) - 1] ?? null;
+}
+
+/**
+ * What a plan adds over the plan before it: each of its features whose lowest plan it is
+ * (`lowestPlanWith`), so every feature is listed once, under the cheapest plan that has it.
+ */
+export function planAddedFeatures(plan: PlanName): PlanFeature[] {
+  return PLANS[plan].features.filter((feature) => lowestPlanWith(feature) === plan);
+}
+
 /** Everything a plan's card shows, in one language; the caller adds the call to action. */
 export interface PlanSummary {
   plan: PlanName;
   name: string;
   summary: string;
   price: { amount: string; unit: string };
+  /** The label of the included list: "Included" for the first plan, "Everything in Pro, plus:" after. */
+  includedLabel: string;
   included: string[];
   comingSoon: string[];
 }
 
+/**
+ * A plan's card: the first plan lists what every account can do; each later plan says it has
+ * everything in the plan before it and lists only what it adds, split into the features that
+ * work today and those still on the way.
+ */
 export function planSummary(plan: PlanName, locale: string, text: PlanText): PlanSummary {
-  const { available, comingSoon } = planFeatureStatus(plan);
+  const base = previousPlan(plan);
+  const added = planAddedFeatures(plan);
+  const names = (soon: boolean) =>
+    added
+      .filter((feature) => planFeatureAvailable(feature) !== soon)
+      .map((feature) => featureName(feature, text));
   return {
     plan,
     name: PLAN_LABELS[plan],
     summary: text[`plans.summary.${plan}`],
     price: formatPlanPrice(plan, locale, text),
+    includedLabel:
+      base === null
+        ? text["plans.included"]
+        : fill(text["plans.everythingIn"], { plan: PLAN_LABELS[base] }),
     // Free has no paid features: it says what every account can do instead.
-    included:
-      plan === "free"
-        ? [text["plans.includedFree"]]
-        : available.map((feature) => featureName(feature, text)),
-    comingSoon: comingSoon.map((feature) => featureName(feature, text)),
+    included: base === null ? [text["plans.includedFree"]] : names(false),
+    comingSoon: names(true),
   };
 }
 
