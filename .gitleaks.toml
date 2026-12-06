@@ -61,6 +61,16 @@ condition = "AND"
 paths = ['''^apps/web/src/(dashboard|auth)/i18n/[a-z-]+\.ts$''']
 regexes = ['''^[a-z][A-Za-z0-9]*(\.[A-Za-z0-9_]+){2,}$''']
 
+# The admin panel's Cloudflare Access application AUD tag (decision 0030), in
+# `apps/admin/wrangler.jsonc` and its test. It names the Access application and travels in the
+# `aud` claim of every Access token the operator's browser receives; it grants nothing and the
+# Worker checks it against signed tokens. Only that exact value, under the rule that reads it, is
+# dropped.
+[[allowlists]]
+description = "The admin panel's Cloudflare Access AUD tag is public, not a credential"
+targetRules = ["generic-api-key"]
+regexes = ['''^78661118f0d376bb76a195d39c9eee0e90b54f77a9dde2d9ae6fd3f8637886d6$''']
+
 # One commit of PR #270 (artifact data's owner API) wrote a test-only idempotency key next to
 # `idempotencyKey,` in `apps/app/test/data.test.ts`, which the generic-api-key rule reads as a
 # credential; a later commit builds it at run time. The pull request is squash-merged, so this

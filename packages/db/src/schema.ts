@@ -3551,3 +3551,40 @@ export const auditStreamDeliveries = sqliteTable(
     index("audit_stream_deliveries_at_idx").on(t.at),
   ],
 );
+
+/** What the operator's admin panel records (decision 0030); equal to `ADMIN_EVENT_KINDS` in contracts. */
+export const ADMIN_EVENT_KINDS = [
+  "view.user",
+  "view.workspace",
+  "view.artifact",
+  "view.report",
+  "search.users",
+  "search.workspaces",
+  "search.artifacts",
+] as const;
+
+/**
+ * The admin panel's own log (decision 0030): every detail page the operator opened and every
+ * search, with the Cloudflare Access email that did it. Global, written only by
+ * `recordAdminEvent` before the panel reads what it shows, so a view that could not be recorded
+ * is never served. It never holds what was searched for (a query may hold an email), only its
+ * kind; `target_id` is the opaque ID a detail page named. Kept two years and pruned by the
+ * maintenance scan (`pruneAdminEvents`), a bounded batch per run.
+ */
+export const adminEvents = sqliteTable(
+  "admin_events",
+  {
+    id: text("id").primaryKey(),
+    at: timestamp("at").notNull(),
+    actorEmail: text("actor_email").notNull(),
+    kind: text("kind", { enum: ADMIN_EVENT_KINDS }).notNull(),
+    targetId: text("target_id"),
+  },
+  (t) => [
+    index("admin_events_at_idx").on(t.at, t.id),
+    check(
+      "admin_events_kind",
+      sql`${t.kind} in ('view.user', 'view.workspace', 'view.artifact', 'view.report', 'search.users', 'search.workspaces', 'search.artifacts')`,
+    ),
+  ],
+);

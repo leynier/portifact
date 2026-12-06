@@ -11,6 +11,7 @@ const CONFIGS = [
   "apps/content/wrangler.jsonc",
   "apps/jobs/wrangler.jsonc",
   "apps/data/wrangler.jsonc",
+  "apps/admin/wrangler.jsonc",
 ];
 const SECRETS = ["CUSTOM_DOMAINS_ENABLED", "CF_CONTENT_ZONE_ID", "CF_HOSTNAMES_TOKEN"];
 

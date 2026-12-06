@@ -10,17 +10,17 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "@better-auth/cimd": "^1.7.28",
-    "@better-auth/oauth-provider": "^1.7.28",
-    "better-auth": "^1.7.28",
-    "hono": "^4.13.22"
+    "@better-auth/cimd": "^1.7.29",
+    "@better-auth/oauth-provider": "^1.7.29",
+    "better-auth": "^1.7.29",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.9.2",
-    "@cloudflare/workers-types": "^5.20261125.1",
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "@vitest/coverage-istanbul": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.170.0"
   }
 }

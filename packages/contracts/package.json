@@ -16,7 +16,8 @@
     "./theme": "./src/theme.ts",
     "./preferences": "./src/preferences.ts",
     "./plans": "./src/plans.ts",
-    "./artifact-data": "./src/artifact-data.ts"
+    "./artifact-data": "./src/artifact-data.ts",
+    "./admin": "./src/admin.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -12,7 +12,7 @@
 // - a `logSummary` outside the call sites `SUMMARIES` lists.
 // A new field or summary is added here deliberately, with what it holds.
 //
-// Not scanned: apps/web, packages/ui and packages/bridge run in the visitor's browser; the CLI and
+// Not scanned: apps/web, apps/admin/src/ui, packages/ui and packages/bridge run in the visitor's browser; the CLI and
 // the operator tool (apps/jobs/scripts) print to the terminal of the person running them.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = join(import.meta.dirname, "..");
 const SOURCES = [
+  "apps/admin/src/worker",
   "apps/app/src",
   "apps/content/src",
   "apps/data/src",

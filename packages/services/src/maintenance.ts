@@ -25,6 +25,7 @@ import { and, asc, eq, gt, inArray, lte, notExists, or, type SQL, sql } from "dr
 import type { BatchItem } from "drizzle-orm/batch";
 import { eraseAccessEventsJob } from "./access-log.ts";
 import { processAccountDeletions } from "./account-data.ts";
+import { pruneAdminEvents } from "./admin.ts";
 import { recheckApprovalReviewers } from "./approval-reviews.ts";
 import { dataEraseJob, pruneJournalCursors, pruneJournalEntries } from "./artifact-data.ts";
 import { pruneAttachmentUploads } from "./attachments.ts";
@@ -1071,6 +1072,8 @@ export async function runMaintenance(
     prunedTrafficCounters: await pruneTrafficCounters(db, now),
     prunedEmailCounters: await pruneEmailCounters(db.global, now),
     prunedEmailSuppressions: await pruneEmailSuppressions(db.global, now),
+    // The admin panel's log (decision 0030): events older than two years, a batch per run.
+    prunedAdminEvents: await pruneAdminEvents(db.global, now),
     // Plan graces (decision 0022) are global rows: stored and ended once, here, before the scans
     // that read them.
     planGraces: (await maintainPlanGraces(db.global, now)).processed,
