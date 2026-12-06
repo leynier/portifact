@@ -40,7 +40,7 @@ import { accountLeftEvents, eraseOwnerAuditEvents, exportAuditEvents } from "./a
 import { deleteOwnerAuditStreams, exportAuditStreams } from "./audit-streams.ts";
 import { eraseOwnerBrand, exportedBrand } from "./branding.ts";
 import { listCommentNoticeMutes } from "./comment-notices.ts";
-import { domainDbsOf, exportOwnerDomains, releaseOwnerDomains } from "./custom-domains.ts";
+import { domainDbs, exportOwnerDomains, releaseOwnerDomains } from "./custom-domains.ts";
 import { checkSignInEmail } from "./email.ts";
 import { eraseAccountTraces, markAccountGone } from "./history-retention.ts";
 import { deleteOwnerConnections, exportIntegrations } from "./integrations.ts";
@@ -1122,10 +1122,11 @@ export async function advanceAccountDeletion(
     .where(eq(schema.accountDeletions.userId, userId));
   if (!deletion) return "absent";
   let pending = false;
+  // The account's custom domains and claims go first: they are global, and its artifacts are
+  // being purged (each purge also releases its own). Once, with every region, so each domain's
+  // binding is cleared in its own artifact's region.
+  await releaseOwnerDomains(domainDbs(regions), userId, "account_deleted", now);
   for (const { db, bucket } of regions.all()) {
-    // The account's custom domains and claims go first: they are global, and its artifacts are
-    // being purged (each purge also releases its own).
-    await releaseOwnerDomains(domainDbsOf(db), userId, "account_deleted", now);
     // What the account wrote in other people's artifacts' data (decision 0026, "Author erasure"):
     // its journal entries in this region get their erasure jobs and are retired.
     if (bucket && (await scheduleAuthorErasures(db, bucket, userId, now)).more) pending = true;

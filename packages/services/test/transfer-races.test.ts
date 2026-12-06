@@ -280,6 +280,24 @@ describe("a transfer racing a custom domain claim, with a separate regional data
     expect(await claims(t.artifactId)).toEqual([]);
   });
 
+  it("releases only the old owner's claims after the move, never the new owner's", async () => {
+    const t = await euSetup();
+    // Both land between the global check and the move: the source's claim, and one of the
+    // target's (as a claim it makes once it owns the artifact, before the late release runs).
+    const raced = raceBeforeFirstWrite(async () => {
+      await claim(t.w1.id, t.artifactId);
+      await claim(t.w2.id, t.artifactId);
+    }, env.DB_EU);
+    const result = await transferArtifact(raced, env.ARTIFACTS_EU, {
+      userId: t.zed.id,
+      artifactId: t.artifactId,
+      workspace: t.w2.slug,
+      now: NOW,
+    });
+    expect(result).toMatchObject({ ok: true, value: { ownerId: t.w2.id } });
+    expect((await claims(t.artifactId)).map((row) => row.ownerId)).toEqual([t.w2.id]);
+  });
+
   it("leaves a claim the move did not get to release to the domain scan, which releases it once", async () => {
     const t = await euSetup();
     value(

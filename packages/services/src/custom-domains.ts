@@ -64,6 +64,7 @@ import { actorOn, artifactHandles, authorizeOn } from "./actors.ts";
 import { type AuditActor, auditEvent } from "./audit.ts";
 import type { DomainDeps } from "./cloudflare-hostnames.ts";
 import { scheduleDomainNotices } from "./domain-notices.ts";
+import { cursorFor, resumeAt } from "./maintenance-cursors.ts";
 import type { JobOutcome } from "./outbox.ts";
 import { requireOwnerFeature } from "./plans.ts";
 
@@ -88,23 +89,41 @@ const busy = (hostname: string) =>
 
 /**
  * The databases custom domains touch: the global one (claims and domains) and each region's
- * (the artifact's `custom_host`).
+ * (the artifact's `custom_host`). `regions` lists the regions this handle reaches, which the
+ * stray-binding scan walks; a region it does not reach throws in `regional`, so a step about a
+ * row of that region fails and runs again where its database is.
  */
 export interface DomainDbs {
   global: GlobalDb;
   regional(region: Region): Db;
+  regions: readonly Region[];
 }
 
-export function domainDbs(regions: Regions): DomainDbs {
-  return { global: regions.global, regional: (region) => regions.get(region).db };
+/** Every region of a Worker (`Regions`) or of a deletion or job (`DeletionRegions`). */
+export function domainDbs(regions: {
+  global: GlobalDb;
+  all(): readonly { region: Region; db: RegionalDb }[];
+}): DomainDbs {
+  const handles = regions.all();
+  return {
+    global: regions.global,
+    regional: (region) => {
+      const found = handles.find((handle) => handle.region === region);
+      if (!found) throw new Error(`Region ${region} has no bindings here`);
+      return found.db;
+    },
+    regions: handles.map((handle) => handle.region),
+  };
 }
 
 /**
- * For the paths that hold the artifact's own region (purges, suspensions): the artifact's
- * `custom_host` is in `db`, the domains in its deployment's global database.
+ * For the paths that act on one artifact in its own region (purges, suspensions, transfers):
+ * the artifact's `custom_host` is in `db`, and so is every domain row of that artifact (a claim
+ * takes the artifact's region). Never for an owner-wide or hostname-wide step, which can meet a
+ * row of another region: those take `domainDbs`.
  */
 export function domainDbsOf(db: RegionalDb): DomainDbs {
-  return { global: db.global, regional: () => db };
+  return { global: db.global, regional: () => db, regions: [] };
 }
 
 /** One domain or pending claim, as the services hand it to the adapters. */
@@ -451,11 +470,17 @@ async function proveClaim(
   if (!fitsNow.ok) return fitsNow;
   if (existing) {
     // The name changes hands: the previous artifact stops serving on it first.
-    await clearHost(dbs.regional(existing.region), existing.artifactId, hostname);
+    await clearHost(dbs.regional(existing.region), existing.artifactId, hostname, existing.token);
   }
 
   const fits = sql`(select count(*) from ${c} where ${c.ownerId} = ${claim.ownerId} and ${c.state} != 'detaching' and ${c.hostname} != ${hostname}) < ${limit}`;
   const live = sql`exists (select 1 from ${k} where ${k.hostname} = ${hostname} and ${k.ownerId} = ${claim.ownerId} and ${k.token} = ${claim.token} and ${k.expiresAt} > ${now})`;
+  // The proof takes over only the attachment it read (the row with that token) or a name that has
+  // no row: an attachment that appeared or changed meanwhile was never cleared above, so the
+  // batch changes nothing and the caller tries again.
+  const takeover = existing
+    ? sql`exists (select 1 from ${c} where ${c.hostname} = ${hostname} and ${c.token} = ${existing.token} and ${c.state} != 'detaching')`
+    : sql`not exists (select 1 from ${c} where ${c.hostname} = ${hostname})`;
   const proven = sql`exists (select 1 from ${c} where ${c.hostname} = ${hostname} and ${c.ownerId} = ${claim.ownerId} and ${c.token} = ${claim.token} and ${c.verifiedAt} = ${now} and ${c.state} = 'provisioning')`;
   await dbs.global.batch([
     // Before the writes, on the claim being live and fitting: the proof's batch deletes the
@@ -471,7 +496,7 @@ async function proveClaim(
         detail: { hostname },
         now,
       },
-      sql`${live} and ${fits} and not exists (select 1 from ${c} where ${c.hostname} = ${hostname} and ${c.state} = 'detaching')`,
+      sql`${live} and ${fits} and ${takeover}`,
     ),
     // A transfer keeps the Cloudflare hostname, which is Portifact's and names the same host.
     dbs.global
@@ -490,7 +515,7 @@ async function proveClaim(
         noticeFor: null,
         missedPointChecks: 0,
       })
-      .where(and(eq(c.hostname, hostname), ne(c.state, "detaching"), live, fits)),
+      .where(and(eq(c.hostname, hostname), ne(c.state, "detaching"), live, fits, takeover)),
     // Columns in schema order: hostname, owner, artifact, region, state, token, Cloudflare ID,
     // verified, checked, missed checks, problem, detach reason, created, notice, missed point checks.
     dbs.global
@@ -511,6 +536,12 @@ async function proveClaim(
     const count = checkDomainCount(await countOwned(dbs.global, claim.ownerId, hostname), limit);
     if (!count.ok) return count;
     return fail("version_conflict", `${hostname} changed meanwhile. Try again.`);
+  }
+  if (existing) {
+    // Once more after the batch: the daily check may have bound the previous artifact again
+    // between the first clear and the batch, after reading its row as still active. A binding
+    // that lands later reads this row and takes itself back (`bindHost`).
+    await clearHost(dbs.regional(existing.region), existing.artifactId, hostname, existing.token);
   }
   return ok(domainRecord(await provision(dbs, deps, row, now)));
 }
@@ -563,11 +594,26 @@ async function setProblem(
     .where(and(eq(c.hostname, row.hostname), eq(c.state, row.state), eq(c.token, row.token)));
 }
 
-async function clearHost(regional: Db, artifactId: string, hostname: string) {
+/**
+ * The binding of one attachment (decision 0006, "Attachment tokens"): the artifact holds the host
+ * under this token, or under none (a binding made before the token column).
+ */
+function boundBy(artifactId: string, hostname: string, token: string | null): SQL {
+  return and(
+    eq(a.id, artifactId),
+    eq(a.customHost, hostname),
+    token === null
+      ? isNull(a.customHostToken)
+      : or(eq(a.customHostToken, token), isNull(a.customHostToken)),
+  ) as SQL;
+}
+
+/** Takes back one attachment's binding; a newer attachment's binding is never touched. */
+async function clearHost(regional: Db, artifactId: string, hostname: string, token: string | null) {
   await regional
     .update(a)
-    .set({ customHost: null })
-    .where(and(eq(a.id, artifactId), eq(a.customHost, hostname)));
+    .set({ customHost: null, customHostToken: null })
+    .where(boundBy(artifactId, hostname, token));
 }
 
 /**
@@ -589,8 +635,14 @@ export async function provision(
     try {
       created = await deps.hostnames.create(row.hostname);
     } catch {
-      await setProblem(dbs.global, row, "cloudflare_unavailable", now);
-      return reread();
+      // A request that created the hostname and stopped before storing its ID leaves one
+      // Cloudflare refuses to create twice: it is found by its name and taken over.
+      const found = await deps.hostnames.find(row.hostname).catch(() => null);
+      if (found === null) {
+        await setProblem(dbs.global, row, "cloudflare_unavailable", now);
+        return reread();
+      }
+      created = { id: found };
     }
     const stored = await dbs.global
       .update(c)
@@ -615,14 +667,14 @@ export async function provision(
   }
   if (status === "pending") {
     if (provisioningExpired(row.verifiedAt, now)) {
-      await detachDomain(dbs, row.hostname, "provisioning_timeout", now);
+      await detachDomain(dbs, row.hostname, "provisioning_timeout", now, { token: row.token });
     } else {
       await setProblem(dbs.global, row, "certificate_pending", now);
     }
     return reread();
   }
   if (status !== "active") {
-    await detachDomain(dbs, row.hostname, "cloudflare_gone", now);
+    await detachDomain(dbs, row.hostname, "cloudflare_gone", now, { token: row.token });
     return reread();
   }
   // Activated only while the name resolves to Portifact's target, so a certificate Cloudflare
@@ -631,7 +683,7 @@ export async function provision(
   const pointing = await lookupPointing(deps, row.hostname);
   if (pointing !== "here") {
     if (provisioningExpired(row.verifiedAt, now)) {
-      await detachDomain(dbs, row.hostname, "provisioning_timeout", now);
+      await detachDomain(dbs, row.hostname, "provisioning_timeout", now, { token: row.token });
     } else if (pointing === "elsewhere") {
       await setProblem(dbs.global, row, "cname_elsewhere", now);
     }
@@ -656,46 +708,79 @@ async function removeQuietly(deps: DomainDeps, id: string) {
  */
 type Binding = "bound" | "refused" | "left";
 
-/**
- * The artifact takes the host only while it is still the owner's, active and without another
- * host. Then the global row is read again: no condition spans the global and the regional
- * database (decision 0005), so a detach can commit between the row's read and the binding, and
- * it may already have cleared the column before the binding landed. A binding whose row is no
- * longer this active one is cleared again here; the detach clears after its own batch too, so
- * whichever of the two writes last leaves no binding behind ("A detach that races an
- * activation" in decision 0006).
- */
-async function bindHost(dbs: DomainDbs, row: DomainRow): Promise<Binding> {
-  const regional = dbs.regional(row.region);
+/** The row is still this attachment, active: the one a binding belongs to. */
+function stillAttached(current: DomainRow | undefined, row: DomainRow): boolean {
+  return (
+    current?.state === "active" &&
+    current.ownerId === row.ownerId &&
+    current.artifactId === row.artifactId &&
+    current.region === row.region &&
+    current.token === row.token
+  );
+}
+
+/** One try at the regional write; `taken` when another artifact holds the name. */
+async function bindOnce(regional: Db, row: DomainRow): Promise<"bound" | "refused" | "taken"> {
   try {
     const bound = await regional
       .update(a)
-      .set({ customHost: row.hostname })
+      .set({ customHost: row.hostname, customHostToken: row.token })
       .where(
         and(
           eq(a.id, row.artifactId),
           eq(a.ownerId, row.ownerId),
           eq(a.state, "active"),
-          or(isNull(a.customHost), eq(a.customHost, row.hostname)),
+          // Free, or this attachment's own (or a binding from before the token column). Another
+          // attachment's binding of the same name on this artifact is never taken over.
+          or(isNull(a.customHost), boundBy(row.artifactId, row.hostname, row.token)),
         ),
       )
       .returning({ id: a.id });
-    if (bound.length === 0) return "refused";
+    return bound.length === 0 ? "refused" : "bound";
   } catch {
-    // The unique index: another artifact still holds the name. It is cleared before a transfer,
-    // so this is a leftover that the detach and its job clean up.
-    return "refused";
+    // The unique index: another artifact of this database still holds the name.
+    return "taken";
   }
-  const current = await domainRow(dbs.global, row.hostname);
-  if (
-    current?.state === "active" &&
-    current.ownerId === row.ownerId &&
-    current.artifactId === row.artifactId &&
-    current.token === row.token
-  ) {
-    return "bound";
+}
+
+/**
+ * Another artifact holds the name although the global row is this attachment's, active: its
+ * binding belongs to an attachment that is gone (a Worker stopped before the clear that follows
+ * a racing binding, or a binding that outlived its row), so it is taken back. False when the row
+ * is not this attachment or nothing could be taken back.
+ */
+async function releaseStaleHolder(dbs: DomainDbs, row: DomainRow): Promise<boolean> {
+  if (!stillAttached(await domainRow(dbs.global, row.hostname), row)) return false;
+  const regional = dbs.regional(row.region);
+  const [holder] = await regional
+    .select({ id: a.id, token: a.customHostToken })
+    .from(a)
+    .where(and(eq(a.customHost, row.hostname), ne(a.id, row.artifactId)))
+    .limit(1);
+  if (!holder) return false;
+  await clearHost(regional, holder.id, row.hostname, holder.token);
+  return true;
+}
+
+/**
+ * The artifact takes the host, with this attachment's token, only while it is still the owner's,
+ * active and without another host. Then the global row is read again: no condition spans the
+ * global and the regional database (decision 0005), so a detach or a new proof can commit between
+ * the row's read and the binding, and may already have cleared the column before the binding
+ * landed. A binding whose row is no longer this active attachment is cleared again here; the
+ * detach and the proof clear after their own batch too, so whichever write lands last leaves no
+ * binding behind ("A detach that races an activation" in decision 0006). Every clear names the
+ * token, so a late clear never takes a newer attachment's binding.
+ */
+async function bindHost(dbs: DomainDbs, row: DomainRow): Promise<Binding> {
+  const regional = dbs.regional(row.region);
+  let outcome = await bindOnce(regional, row);
+  if (outcome === "taken" && (await releaseStaleHolder(dbs, row))) {
+    outcome = await bindOnce(regional, row);
   }
-  await clearHost(regional, row.artifactId, row.hostname);
+  if (outcome !== "bound") return "refused";
+  if (stillAttached(await domainRow(dbs.global, row.hostname), row)) return "bound";
+  await clearHost(regional, row.artifactId, row.hostname, row.token);
   return "left";
 }
 
@@ -725,9 +810,10 @@ async function activate(dbs: DomainDbs, row: DomainRow, now: number) {
     )
     .returning({ hostname: c.hostname });
   if (activated.length === 0) return;
-  // A row that left meanwhile is someone else's to finish; only a refusal detaches it.
+  // A row that left meanwhile is someone else's to finish; only a refusal detaches it, and only
+  // while the row is still this attachment.
   if ((await bindHost(dbs, row)) === "refused") {
-    await detachDomain(dbs, row.hostname, "artifact_unavailable", now);
+    await detachDomain(dbs, row.hostname, "artifact_unavailable", now, { token: row.token });
   }
 }
 
@@ -739,23 +825,27 @@ async function activate(dbs: DomainDbs, row: DomainRow, now: number) {
  * the row as `provisioning` before this call did and binds the artifact after the first clear:
  * no condition can span the global and regional databases (decision 0005), so the detach cannot
  * refuse that binding, it takes it back, and `bindHost` takes back one that lands after this
- * batch. `expect` limits it to a row still bound to that owner or artifact. True when this call
- * detached it.
+ * batch. Everything is held to the attachment it read (its token): the batch changes nothing once
+ * the row became another attachment, and both clears take back only that attachment's binding,
+ * so a detach that started before a deletion and a fresh proof never touches the new one.
+ * `expect` limits it to a row still of that owner, artifact or attachment (`token`). True when
+ * this call detached it.
  */
 export async function detachDomain(
   dbs: DomainDbs,
   hostname: string,
   reason: DetachReason,
   now: number,
-  expect: { ownerId?: string; artifactId?: string } = {},
+  expect: { ownerId?: string; artifactId?: string; token?: string } = {},
   actor: AuditActor = { type: "system" },
 ): Promise<boolean> {
   const row = await domainRow(dbs.global, hostname);
   if (!row || row.state === "detaching") return false;
   if (expect.ownerId !== undefined && row.ownerId !== expect.ownerId) return false;
   if (expect.artifactId !== undefined && row.artifactId !== expect.artifactId) return false;
-  await clearHost(dbs.regional(row.region), row.artifactId, hostname);
-  const same: SQL = sql`${c.hostname} = ${hostname} and ${c.state} != 'detaching' and ${c.ownerId} = ${row.ownerId} and ${c.artifactId} = ${row.artifactId}`;
+  if (expect.token !== undefined && row.token !== expect.token) return false;
+  await clearHost(dbs.regional(row.region), row.artifactId, hostname, row.token);
+  const same: SQL = sql`${c.hostname} = ${hostname} and ${c.state} != 'detaching' and ${c.ownerId} = ${row.ownerId} and ${c.artifactId} = ${row.artifactId} and ${c.token} = ${row.token}`;
   const [, , detached] = await dbs.global.batch([
     // Before the state change, on the same old state, as the job.
     auditEvent(
@@ -785,7 +875,7 @@ export async function detachDomain(
       .returning({ hostname: c.hostname }),
   ]);
   if (detached.length === 0) return false;
-  await clearHost(dbs.regional(row.region), row.artifactId, hostname);
+  await clearHost(dbs.regional(row.region), row.artifactId, hostname, row.token);
   return true;
 }
 
@@ -803,11 +893,16 @@ export async function runDeleteHostname(
   const row = await domainRow(dbs.global, hostname);
   if (!row) return "done";
   if (row.state !== "detaching") return "stale";
-  await clearHost(dbs.regional(row.region), row.artifactId, hostname);
+  await clearHost(dbs.regional(row.region), row.artifactId, hostname, row.token);
   if (row.cfHostnameId !== null) {
     // Thrown, not reported done: the row stays and the job runs again where the client is.
     if (!deps) throw new Error("delete_custom_hostname needs the Cloudflare client");
     await deps.hostnames.remove(row.cfHostnameId);
+  } else if (deps) {
+    // A request may have created the hostname and stopped before storing its ID. Nothing else
+    // can hold the name on the zone while this row exists, so the one found by name is its.
+    const found = await deps.hostnames.find(hostname);
+    if (found !== null) await deps.hostnames.remove(found);
   }
   await dbs.global
     .delete(c)
@@ -948,24 +1043,39 @@ async function planRow(global: GlobalDb, ownerId: string) {
 }
 
 /**
- * Detaches every domain of one artifact and drops its claims: suspension, purge. Reinstating a
- * suspended artifact does not bring a domain back; the owner proves it again.
+ * Detaches every domain of one artifact and drops its claims: suspension, purge, reinstatement.
+ * Reinstating a suspended artifact does not bring a domain back; the owner proves it again.
+ * `ownerId` limits it to the domains and claims of that owner, for a step that runs after the
+ * artifact may have moved (a transfer's late release), so the new owner's are never touched.
  */
 export async function releaseArtifactDomains(
   dbs: DomainDbs,
   artifactId: string,
   reason: DetachReason,
   now: number,
+  options: { ownerId?: string } = {},
 ): Promise<number> {
+  const { ownerId } = options;
   const rows = await dbs.global
-    .select({ hostname: c.hostname })
+    .select({ hostname: c.hostname, token: c.token })
     .from(c)
-    .where(and(eq(c.artifactId, artifactId), ne(c.state, "detaching")));
+    .where(
+      and(
+        eq(c.artifactId, artifactId),
+        ne(c.state, "detaching"),
+        ownerId === undefined ? undefined : eq(c.ownerId, ownerId),
+      ),
+    );
   let detached = 0;
-  for (const { hostname } of rows) {
-    if (await detachDomain(dbs, hostname, reason, now, { artifactId })) detached += 1;
+  for (const { hostname, token } of rows) {
+    const expect = { artifactId, token, ...(ownerId === undefined ? {} : { ownerId }) };
+    if (await detachDomain(dbs, hostname, reason, now, expect)) detached += 1;
   }
-  await dbs.global.delete(k).where(eq(k.artifactId, artifactId));
+  await dbs.global
+    .delete(k)
+    .where(
+      and(eq(k.artifactId, artifactId), ownerId === undefined ? undefined : eq(k.ownerId, ownerId)),
+    );
   return detached;
 }
 
@@ -977,12 +1087,12 @@ export async function releaseOwnerDomains(
   now: number,
 ): Promise<number> {
   const rows = await dbs.global
-    .select({ hostname: c.hostname })
+    .select({ hostname: c.hostname, token: c.token })
     .from(c)
     .where(and(eq(c.ownerId, ownerId), ne(c.state, "detaching")));
   let detached = 0;
-  for (const { hostname } of rows) {
-    if (await detachDomain(dbs, hostname, reason, now, { ownerId })) detached += 1;
+  for (const { hostname, token } of rows) {
+    if (await detachDomain(dbs, hostname, reason, now, { ownerId, token })) detached += 1;
   }
   await dbs.global.delete(k).where(eq(k.ownerId, ownerId));
   return detached;
@@ -995,6 +1105,8 @@ export interface DomainCheckResult {
   detached: number;
   /** Owners scheduled a downgrade notice. */
   notices: number;
+  /** Regional bindings whose attachment is gone, taken back by the stray-binding scan. */
+  strayBindings: number;
 }
 
 /**
@@ -1015,6 +1127,7 @@ export async function checkCustomDomains(
     checked: 0,
     detached: 0,
     notices: 0,
+    strayBindings: 0,
   };
   const expired = await dbs.global
     .delete(k)
@@ -1053,7 +1166,71 @@ export async function checkCustomDomains(
   result.prunedClaims += moved.claims;
   result.detached += moved.detached;
   result.notices = await scheduleDomainNotices(dbs.global, now);
+  for (const region of dbs.regions) {
+    result.strayBindings += await clearStrayBindings(dbs, region, now);
+  }
   return result;
+}
+
+/** Bindings the stray-binding scan reads per region and run. */
+export const STRAY_BINDING_BATCH = 100;
+const STRAY_CURSOR = "custom_host_bindings";
+
+/**
+ * Takes back regional bindings whose attachment is gone (decision 0006, "Attachment tokens"): an
+ * artifact holds a host while the global row of that name is not active for it, its region and
+ * the token it was bound with. Only a Worker that stopped right after a racing binding, before
+ * the clear that follows it, leaves one, and the daily check reads global rows, so this scan is
+ * what finds it. Safe against every binding in flight: a binding lands only after its row turned
+ * active with that token, so a binding this scan reads has a row the global read that follows
+ * sees, and a row that left that attachment never comes back to it. A binding from before the
+ * token column whose row is active for it gets the row's token instead. Bounded per region and
+ * run, resumed from `maintenance_cursors` along the `custom_host` index.
+ */
+export async function clearStrayBindings(
+  dbs: DomainDbs,
+  region: Region,
+  now: number,
+  limit = STRAY_BINDING_BATCH,
+): Promise<number> {
+  const regional = dbs.regional(region);
+  const started = await cursorFor(regional, STRAY_CURSOR);
+  const bound = await regional
+    .select({ id: a.id, hostname: a.customHost, token: a.customHostToken })
+    .from(a)
+    .where(and(isNotNull(a.customHost), sql`${a.customHost} > ${started}`))
+    .orderBy(asc(a.customHost))
+    .limit(limit);
+  const rows = new Map<string, DomainRow>();
+  const names = bound.map((row) => row.hostname as string);
+  for (let i = 0; i < names.length; i += IN_CHUNK) {
+    for (const row of await dbs.global
+      .select()
+      .from(c)
+      .where(inArray(c.hostname, names.slice(i, i + IN_CHUNK)))) {
+      rows.set(row.hostname, row);
+    }
+  }
+  let cleared = 0;
+  for (const binding of bound) {
+    const hostname = binding.hostname as string;
+    const row = rows.get(hostname);
+    const attached =
+      row?.state === "active" && row.artifactId === binding.id && row.region === region;
+    if (attached && binding.token === row.token) continue;
+    if (attached && binding.token === null) {
+      await regional
+        .update(a)
+        .set({ customHostToken: row.token })
+        .where(and(eq(a.id, binding.id), eq(a.customHost, hostname), isNull(a.customHostToken)));
+      continue;
+    }
+    await clearHost(regional, binding.id, hostname, binding.token);
+    cleared += 1;
+  }
+  const last = bound.at(-1)?.hostname ?? null;
+  await resumeAt(regional, STRAY_CURSOR, started, bound.length < limit ? null : last, now);
+  return cleared;
 }
 
 /**
@@ -1085,6 +1262,7 @@ export async function releaseMovedArtifactDomains(
       ownerId: c.ownerId,
       artifactId: c.artifactId,
       region: c.region,
+      token: c.token,
     })
     .from(c)
     .where(ne(c.state, "detaching"))
@@ -1129,7 +1307,8 @@ export async function releaseMovedArtifactDomains(
   let detached = 0;
   for (const row of domains.filter(stray)) {
     const reason = owners.has(row.artifactId) ? "removed" : "artifact_unavailable";
-    if (await detachDomain(dbs, row.hostname, reason, now, { ownerId: row.ownerId })) detached += 1;
+    const expect = { ownerId: row.ownerId, artifactId: row.artifactId, token: row.token };
+    if (await detachDomain(dbs, row.hostname, reason, now, expect)) detached += 1;
   }
   return { claims: released, detached };
 }
@@ -1137,7 +1316,10 @@ export async function releaseMovedArtifactDomains(
 /** The daily check of an active domain. True when it detached it. */
 async function recheck(dbs: DomainDbs, deps: DomainDeps, row: DomainRow, now: number) {
   if (isBlockedHostname(row.hostname, await blockedNames(dbs.global))) {
-    return detachDomain(dbs, row.hostname, "blocked", now, { artifactId: row.artifactId });
+    return detachDomain(dbs, row.hostname, "blocked", now, {
+      artifactId: row.artifactId,
+      token: row.token,
+    });
   }
   const [artifact] = await dbs
     .regional(row.region)
@@ -1146,7 +1328,9 @@ async function recheck(dbs: DomainDbs, deps: DomainDeps, row: DomainRow, now: nu
     .where(eq(a.id, row.artifactId))
     .limit(1);
   // An active row whose artifact never took the host (a Worker stopped inside `activate`) binds
-  // it now, under the same conditions.
+  // it now, under the same conditions. A suspension cleared it before releasing the domain, and a
+  // reinstatement releases what an interrupted suspension left, so this never brings back a
+  // domain a suspension took away.
   if (
     artifact &&
     artifact.customHost === null &&
@@ -1168,6 +1352,7 @@ async function recheck(dbs: DomainDbs, deps: DomainDeps, row: DomainRow, now: nu
   ) {
     return detachDomain(dbs, row.hostname, "artifact_unavailable", now, {
       artifactId: row.artifactId,
+      token: row.token,
     });
   }
   const values = await lookupTxt(deps, row.hostname);
@@ -1185,12 +1370,18 @@ async function recheck(dbs: DomainDbs, deps: DomainDeps, row: DomainRow, now: nu
   }
   const decision = checkProvenDomain({ missedChecks: row.missedChecks, txt, cloudflare });
   if (decision.action === "detach") {
-    return detachDomain(dbs, row.hostname, decision.reason, now, { artifactId: row.artifactId });
+    return detachDomain(dbs, row.hostname, decision.reason, now, {
+      artifactId: row.artifactId,
+      token: row.token,
+    });
   }
   const pointing = await lookupPointing(deps, row.hostname);
   const points = checkPointing({ missedPointChecks: row.missedPointChecks, pointing });
   if (points.action === "detach") {
-    return detachDomain(dbs, row.hostname, points.reason, now, { artifactId: row.artifactId });
+    return detachDomain(dbs, row.hostname, points.reason, now, {
+      artifactId: row.artifactId,
+      token: row.token,
+    });
   }
   const problem: CustomDomainProblem | null =
     txt === "missing"
@@ -1290,7 +1481,7 @@ export async function reconcileCustomDomains(
     if (row.cfHostnameId === null) continue;
     known.add(row.cfHostnameId);
     if (row.state !== "detaching" && live.get(row.cfHostnameId) !== row.hostname) {
-      if (await detachDomain(dbs, row.hostname, "reconciled", now)) {
+      if (await detachDomain(dbs, row.hostname, "reconciled", now, { token: row.token })) {
         result.detached.push(row.hostname);
       }
     }
@@ -1303,17 +1494,18 @@ export async function reconcileCustomDomains(
   const active = new Map(
     (await dbs.global.select().from(c).where(eq(c.state, "active"))).map((row) => [
       row.hostname,
-      row.artifactId,
+      row,
     ]),
   );
   for (const regional of regionals) {
     for (const artifact of await regional
-      .select({ id: a.id, customHost: a.customHost })
+      .select({ id: a.id, customHost: a.customHost, token: a.customHostToken })
       .from(a)
       .where(isNotNull(a.customHost))) {
       const host = artifact.customHost as string;
-      if (active.get(host) === artifact.id) continue;
-      await clearHost(regional, artifact.id, host);
+      const row = active.get(host);
+      if (row?.artifactId === artifact.id && (artifact.token ?? row.token) === row.token) continue;
+      await clearHost(regional, artifact.id, host, artifact.token);
       result.cleared.push(host);
     }
   }
@@ -1356,7 +1548,7 @@ export async function activeCustomHost(
 ): Promise<string | null> {
   if (!enabled) return null;
   const [artifact] = await db
-    .select({ customHost: a.customHost })
+    .select({ customHost: a.customHost, token: a.customHostToken })
     .from(a)
     .where(eq(a.id, artifactId))
     .limit(1);
@@ -1365,7 +1557,15 @@ export async function activeCustomHost(
   const [row] = await db.global
     .select({ hostname: c.hostname })
     .from(c)
-    .where(and(eq(c.hostname, host), eq(c.state, "active"), eq(c.artifactId, artifactId)))
+    .where(
+      and(
+        eq(c.hostname, host),
+        eq(c.state, "active"),
+        eq(c.artifactId, artifactId),
+        // The binding must be this attachment's; one from before the token column matches any.
+        artifact?.token ? eq(c.token, artifact.token) : undefined,
+      ),
+    )
     .limit(1);
   return row ? host : null;
 }

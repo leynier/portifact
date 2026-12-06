@@ -45,6 +45,10 @@ export class FakeDomains implements DomainDeps {
       this.#outage("list");
       return [...this.created].map(([id, entry]) => ({ id, hostname: entry.hostname }));
     },
+    find: async (hostname) => {
+      this.#outage("find");
+      return this.idOf(hostname) ?? null;
+    },
   };
 
   /** Names that are the apex of their DNS zone. */

@@ -17,6 +17,11 @@ export interface CustomHostnames {
   status(id: string): Promise<CloudflareStatus>;
   remove(id: string): Promise<void>;
   list(): Promise<{ id: string; hostname: string }[]>;
+  /**
+   * The ID of the zone's custom hostname for exactly `hostname`, or null: how a hostname created
+   * by a request that stopped before storing its ID is found again (a zone holds one per name).
+   */
+  find(hostname: string): Promise<string | null>;
 }
 
 /** TXT strings at a name, from a resolver Portifact does not run. */
@@ -118,6 +123,12 @@ export function cloudflareHostnames(
     async remove(id) {
       // A hostname that is already gone answers 404, which is what the delete wanted.
       await call(idPath(id), { method: "DELETE" });
+    },
+    async find(hostname) {
+      const body = await call<{ id: string; hostname: string }[]>(
+        `?hostname=${encodeURIComponent(hostname)}`,
+      );
+      return (body?.result ?? []).find((entry) => entry.hostname === hostname)?.id ?? null;
     },
     async list() {
       const all: { id: string; hostname: string }[] = [];

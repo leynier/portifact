@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./index.ts";
 import {
   artifacts,
+  customDomains,
   objects,
   ownerPlans,
   trafficCounters,
@@ -93,7 +94,9 @@ export interface DeliveryPlan {
  * `plan` comes back null and the caller attaches it from the global database
  * (`findDeliveryPlan`). With `customHost`, only an artifact that holds exactly that custom host
  * (decision 0006): the regional column decides what a custom host serves, whatever any cached
- * hint said.
+ * hint said. With `withPlan` the same query also requires the global row to be active for that
+ * artifact and the token it was bound with (`attachedSql`), so a binding left behind by a stopped
+ * Worker never serves where the global table is in reach, at no extra read.
  */
 export async function findDeliveryArtifact(
   db: Db,
@@ -147,6 +150,14 @@ export async function findDeliveryArtifact(
   };
 }
 
+/**
+ * The custom host's global row is active for the artifact, under the token its binding carries
+ * (any token for a binding made before the token column): one database only.
+ */
+function attachedSql(customHost: string) {
+  return sql`exists (select 1 from ${customDomains} where ${customDomains.hostname} = ${customHost} and ${customDomains.state} = 'active' and ${customDomains.artifactId} = ${artifacts.id} and (${artifacts.customHostToken} is null or ${customDomains.token} = ${artifacts.customHostToken}))`;
+}
+
 async function findWithPlan(
   db: Db,
   id: string,
@@ -192,7 +203,7 @@ async function findWithPlan(
     .where(
       customHost === undefined
         ? eq(artifacts.id, id)
-        : and(eq(artifacts.id, id), eq(artifacts.customHost, customHost)),
+        : and(eq(artifacts.id, id), eq(artifacts.customHost, customHost), attachedSql(customHost)),
     )
     .limit(1);
   if (!row) return null;

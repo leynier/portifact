@@ -50,7 +50,7 @@ import { type AuditActor, auditEvent, eraseOwnerAuditEvents } from "./audit.ts";
 import { deleteOwnerAuditStreams } from "./audit-streams.ts";
 import { eraseOwnerBrand } from "./branding.ts";
 import { deleteGuardRecord } from "./comment-retention.ts";
-import { domainDbsOf, releaseOwnerDomains } from "./custom-domains.ts";
+import { domainDbs, releaseOwnerDomains } from "./custom-domains.ts";
 import { deleteOwnerConnections } from "./integrations.ts";
 import { releaseOrphans } from "./maintenance.ts";
 import { closeJobs } from "./outbox.ts";
@@ -1021,10 +1021,10 @@ export async function advanceWorkspaceDeletion(
     .where(eq(schema.workspaceDeletions.workspaceId, workspaceId));
   if (!deletion) return "absent";
   let left = 0;
+  // Its custom domains and claims go first, as an account's do: they are global, and its
+  // artifacts are being purged (each purge also releases its own). Once, with every region.
+  await releaseOwnerDomains(domainDbs(regions), workspaceId, "operator", now);
   for (const { db } of regions.all()) {
-    // Its custom domains and claims go first, as an account's do: they are global, and its
-    // artifacts are being purged (each purge also releases its own).
-    await releaseOwnerDomains(domainDbsOf(db), workspaceId, "operator", now);
     await claimOwnerInRegion(db, workspaceId, now);
     const [count] = await db
       .select({ count: sql<number>`count(*)` })

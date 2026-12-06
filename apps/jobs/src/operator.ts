@@ -71,7 +71,7 @@ import {
   type DomainDeps,
   deleteWorkspace,
   detachDomain,
-  domainDbsOf,
+  domainDbs,
   exportLegalHolds,
   exportOwnerPlans,
   exportTombstones,
@@ -2016,7 +2016,7 @@ export async function runOperator(
       if (!hostname) return usage("detach-domain needs a hostname.");
       const name = hostname.trim().toLowerCase().replace(/\.$/, "");
       const detached = await detachDomain(
-        domainDbsOf(db),
+        domainDbs(regions),
         name,
         "operator",
         now,
@@ -2039,7 +2039,7 @@ export async function runOperator(
       const [name] = args;
       const note = options.get("note")?.trim();
       if (!name || !note) return usage("block-domain needs a name and --note with the reason.");
-      const result = await blockHostname(domainDbsOf(db), { name, note, now });
+      const result = await blockHostname(domainDbs(regions), { name, note, now });
       if (!result.ok) return { exitCode: 1, output: result.message };
       const { detached } = result.value;
       return {
@@ -2075,7 +2075,12 @@ export async function runOperator(
             "reconcile-domains needs CF_CONTENT_ZONE_ID and CF_HOSTNAMES_TOKEN in the environment.",
         };
       }
-      const result = await reconcileCustomDomains(domainDbsOf(db), [db], domains, now);
+      const result = await reconcileCustomDomains(
+        domainDbs(regions),
+        regions.all().map((handles) => handles.db),
+        domains,
+        now,
+      );
       const section = (label: string, names: string[]) =>
         `${label}: ${names.length === 0 ? "none" : names.join(", ")}`;
       return {

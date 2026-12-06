@@ -124,6 +124,28 @@ describe("custom hostnames", () => {
     expect(sent.map((s) => s.init?.method)).toEqual(["DELETE", "DELETE"]);
   });
 
+  it("finds a hostname's ID by its exact name, or none", async () => {
+    const { sent, fetcher } = fakeFetch(() =>
+      json({
+        success: true,
+        result: [
+          { id: "other", hostname: "a.docs.example.com" },
+          { id: "abc-123", hostname: "docs.example.com" },
+        ],
+      }),
+    );
+    const client = cloudflareHostnames(fetcher, ZONE, TOKEN);
+    expect(await client.find("docs.example.com")).toBe("abc-123");
+    expect(new URL(sent[0]?.url ?? "").search).toBe("?hostname=docs.example.com");
+    expect(await client.find("missing.example.com")).toBeNull();
+    const empty = cloudflareHostnames(
+      fakeFetch(() => json({ success: true, result: [] })).fetcher,
+      ZONE,
+      TOKEN,
+    );
+    expect(await empty.find("docs.example.com")).toBeNull();
+  });
+
   it("lists every page", async () => {
     const page = (n: number, count: number) =>
       Array.from({ length: count }, (_, i) => ({
