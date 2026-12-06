@@ -6,8 +6,13 @@
 // app records the approving session's `created_at` on the code at approval and copies it onto the
 // exact token rows the exchange issued. Nothing here comes from what a client sends but the codes
 // that find the rows; the time comes from the session row.
+//
+// An account that has not accepted the current terms cannot sign a device in: its session counts
+// as none except for leaving (docs/legal.md), so approving is refused and denying stays open, and
+// a code approved before the terms changed is denied at the exchange instead of issuing tokens.
+import { TERMS_NOT_ACCEPTED } from "@portifact/contracts";
 import { schema } from "@portifact/db";
-import { errorLabel, logEvent } from "@portifact/domain";
+import { errorLabel, logEvent, needsTermsAcceptance } from "@portifact/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Env } from "../env.ts";
 import { regionsOf } from "../regions.ts";
@@ -24,7 +29,8 @@ function userCodes(typed: string): string[] {
 }
 
 /**
- * Before the provider approves a code: records when the approving session signed in, on the
+ * Before the provider approves a code: refuses an account without the current terms (the answer
+ * to send instead of the provider's), then records when the approving session signed in, on the
  * pending code that session's user claimed. Written before the approval, so the poll can never
  * find an approved code without it. Of two attempts on one code the older sign-in wins, so a
  * value never looks fresher than any session that tried to approve it.
@@ -34,11 +40,22 @@ export async function recordDeviceApproval(
   env: Env,
   headers: Headers,
   body: Record<string, unknown>,
-): Promise<void> {
-  const typed = body.userCode;
-  if (typeof typed !== "string" || typed.length === 0 || typed.length > 64) return;
+): Promise<Response | undefined> {
   const found = await sessionOf(auth, env, headers);
-  if (!found) return;
+  if (!found) return undefined;
+  if (needsTermsAcceptance(found.user.termsVersion)) {
+    return Response.json(
+      {
+        error: {
+          code: TERMS_NOT_ACCEPTED,
+          message: "Accept the current terms before you sign in a device.",
+        },
+      },
+      { status: 403 },
+    );
+  }
+  const typed = body.userCode;
+  if (typeof typed !== "string" || typed.length === 0 || typed.length > 64) return undefined;
   const signedInAt = new Date(found.session.createdAt).getTime();
   // How the approving session signed in (decision 0021, "SSO required"): a first approval sets
   // it; a second one by a session that signed in another way leaves `unknown`, which no method
@@ -58,6 +75,7 @@ export async function recordDeviceApproval(
         eq(d.status, "pending"),
       ),
     );
+  return undefined;
 }
 
 /**
@@ -66,6 +84,10 @@ export async function recordDeviceApproval(
  * it onto the access token and refresh token it issued, found by the provider's own lookup of the
  * returned access token. Every later refresh copies it. Without one (a code approved before this
  * release, or a failure here), the tokens keep the trigger's 0, "not known": fail closed.
+ *
+ * A code approved by an account that has not accepted the current terms since (the version
+ * changed between the approval and the poll) is turned into a denial first, so the provider
+ * answers `access_denied` and forgets it instead of issuing tokens.
  */
 export async function exchangeDeviceCode(
   auth: Auth,
@@ -76,10 +98,29 @@ export async function exchangeDeviceCode(
   if (body.grant_type !== DEVICE_GRANT || typeof body.device_code !== "string") return issue();
   const global = regionsOf(env).global;
   const [code] = await global
-    .select({ signedInAt: d.approverSignedInAt, method: d.approverSignInMethod })
+    .select({
+      signedInAt: d.approverSignedInAt,
+      method: d.approverSignInMethod,
+      status: d.status,
+      userId: d.userId,
+      termsVersion: schema.users.termsVersion,
+    })
     .from(d)
+    .leftJoin(schema.users, eq(schema.users.id, d.userId))
     .where(eq(d.deviceCode, body.device_code))
     .limit(1);
+  if (code?.status === "approved" && code.userId && needsTermsAcceptance(code.termsVersion)) {
+    await global
+      .update(d)
+      .set({ status: "denied" })
+      .where(
+        and(
+          eq(d.deviceCode, body.device_code),
+          eq(d.userId, code.userId),
+          eq(d.status, "approved"),
+        ),
+      );
+  }
   const response = await issue();
   const signedInAt = code?.signedInAt?.getTime() ?? null;
   if (response.status !== 200 || signedInAt === null) return response;

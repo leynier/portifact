@@ -91,7 +91,9 @@ export async function currentUser(api: Api): Promise<CurrentUser | undefined> {
     : undefined;
 }
 
-/** The signed-in user's email, or undefined when there is no session. */
-export async function currentUserEmail(api: Api): Promise<string | undefined> {
-  return (await currentUser(api))?.email;
+/** The code of a Portifact error body (`{ error: { code, message } }`), if any. */
+export function errorCode(body: unknown): string | undefined {
+  const error =
+    typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
+  return field(error, "code");
 }

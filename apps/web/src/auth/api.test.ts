@@ -1,6 +1,6 @@
 import { CREDENTIALS_SCOPE, OAuthScope } from "@portifact/contracts";
 import { describe, expect, it } from "vitest";
-import { browserApi, currentUserEmail, field } from "./api.ts";
+import { browserApi, currentUser, errorCode, field } from "./api.ts";
 import { messages } from "./messages.ts";
 import { DESCRIBED_SCOPES, describeResource, describeScopes } from "./scopes.ts";
 
@@ -50,15 +50,30 @@ describe("browser API", () => {
     expect(await api.get("/x")).toEqual({ status: 0, body: null });
   });
 
-  it("reads the signed-in email, or nothing without a session", async () => {
+  it("reads the signed-in user, or nothing without a session", async () => {
     const answer = (status: number, body: unknown) =>
       browserApi(async () => Response.json(body, { status }));
-    expect(await currentUserEmail(answer(200, { user: { email: "a@example.test" } }))).toBe(
-      "a@example.test",
+    expect(
+      await currentUser(
+        answer(200, { user: { id: "u", email: "a@example.test", termsVersion: "v" } }),
+      ),
+    ).toEqual({ id: "u", email: "a@example.test", termsVersion: "v" });
+    expect(await currentUser(answer(200, { user: { email: "a@example.test" } }))).toEqual({
+      id: undefined,
+      email: "a@example.test",
+      termsVersion: undefined,
+    });
+    expect(await currentUser(answer(200, null))).toBeUndefined();
+    expect(await currentUser(answer(200, { user: null }))).toBeUndefined();
+    expect(await currentUser(answer(401, { user: { email: "x" } }))).toBeUndefined();
+  });
+
+  it("reads an error's code", () => {
+    expect(errorCode({ error: { code: "terms_not_accepted", message: "x" } })).toBe(
+      "terms_not_accepted",
     );
-    expect(await currentUserEmail(answer(200, null))).toBeUndefined();
-    expect(await currentUserEmail(answer(200, { user: null }))).toBeUndefined();
-    expect(await currentUserEmail(answer(401, { user: { email: "x" } }))).toBeUndefined();
+    expect(errorCode({ error: "access_denied" })).toBeUndefined();
+    expect(errorCode(null)).toBeUndefined();
   });
 
   it("reads only string fields", () => {
