@@ -81,7 +81,7 @@ portifact annotations set ARTIFACT_ID open
 portifact annotations export ARTIFACT_ID --format markdown   # hand the feedback to your agent
 ```
 
-Opening an artifact's link shows it in Portifact's viewer, with a Portifact bar on top and the comments in a sidebar, where reviewers select text right in the artifact to comment (owners can turn the bar off per artifact). The dashboard at `https://app.portifact.com` publishes, changes access, rolls back and restores. Agents can also connect the remote MCP server at `https://app.portifact.com/mcp` and sign in with OAuth; it lists, publishes small Markdown, text or single-page HTML documents, manages versions and lifecycle, and reads and writes annotations. Access changes and folder or site publishing go through the CLI or the dashboard; MCP only turns the Portifact bar on or off. The tested clients are on the [MCP compatibility page](https://portifact.com/mcp-compatibility).
+Opening an artifact's link shows it in Portifact's viewer, with a Portifact bar on top and the comments in a sidebar, where reviewers select text right in the artifact to comment (owners can turn the bar off per artifact). The dashboard at `https://app.portifact.com` publishes, changes access, rolls back and restores. Agents can also connect the remote MCP server at `https://app.portifact.com/mcp` and sign in with OAuth; it lists and publishes (small documents inline, folders and sites through presigned uploads), manages versions, lifecycle and access, reads and writes annotations and each artifact's data, and asks the user before widening who can open an artifact. The tested clients are on the [MCP compatibility page](https://portifact.com/mcp-compatibility).
 
 ## Status
 
@@ -105,7 +105,16 @@ Opening an artifact's link shows it in Portifact's viewer, with a Portifact bar 
 | MCP server (tested with Claude.ai, Claude Code and Codex CLI)   | Available |
 | Web dashboard: publish, edit documents, access, history, review | Available |
 | Abuse reports, suspension, account export and deletion          | Available |
-| Access logs for artifact owners                                 | Planned   |
+| Access logs and analytics for artifact owners                   | Available |
+| Share links, pins and version comparison                        | Available |
+| Each artifact's own document database (artifact data)           | Available |
+| Custom domains                                                  | Available |
+| Workspaces with roles, groups, policies and service tokens      | Available |
+| Approval reviews, comment notices and edit suggestions          | Available |
+| Webhooks, audit log and audit export                            | Available |
+| Content search                                                  | Available |
+| Owner branding                                                  | Available |
+| EU data residency                                               | Available |
 
 ## Documentation
 
