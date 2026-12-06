@@ -17,6 +17,8 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@portifact/ui";
+import { operationSpecs } from "../action-specs.ts";
+import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
 import { count, date, usd } from "../format.ts";
 import { Loader, PagedList, useLoad, usePaged } from "../parts.tsx";
@@ -92,6 +94,9 @@ export function OperationsScreen() {
         description="The budget, the storage reconciliation, email suppressions and custom domains."
       />
       <div className="flex flex-col gap-6">
+        <Panel title="Actions">
+          <ActionBar specs={operationSpecs} />
+        </Panel>
         <Loader loaded={budget} label="the budget">
           {(answer) => <BudgetPanel budget={answer.budget} />}
         </Loader>

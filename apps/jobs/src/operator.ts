@@ -817,6 +817,23 @@ export async function runOperator(
   domains: DomainDeps | null = null,
 ): Promise<OperatorResult> {
   const { positional, options } = parseArgs(argv);
+  return runOperatorCommand(target, { positional, options }, now, files, domains);
+}
+
+/**
+ * Runs one operator command from arguments already split into positional ones and options, as
+ * `parseArgs` splits a command line. The admin panel (decision 0030) calls it with the values of
+ * its forms, so a value that starts with `--` stays a value and never becomes another option.
+ */
+export async function runOperatorCommand(
+  target: Db | Regions,
+  parsed: { positional: readonly string[]; options: ReadonlyMap<string, string> },
+  now: number,
+  files: OperatorFiles = noFiles,
+  domains: DomainDeps | null = null,
+): Promise<OperatorResult> {
+  const positional = [...parsed.positional];
+  const options = new Map(parsed.options);
   const [command, ...args] = positional;
   const regions = isRegions(target) ? target : singleDatabase(target);
   const global = regions.global;

@@ -19,6 +19,8 @@ import {
   TableRow,
 } from "@portifact/ui";
 import { useState } from "react";
+import { reportSpecs } from "../action-specs.ts";
+import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
 import { date, yes } from "../format.ts";
 import { Loader, PagedList, useLoad, usePaged } from "../parts.tsx";
@@ -196,7 +198,8 @@ export function ModerationScreen() {
 }
 
 export function ReportScreen({ id }: { id: string }) {
-  const loaded = useLoad(`report:${id}`, () =>
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(`report:${id}:${version}`, () =>
     getJson(`/api/reports/${encodeURIComponent(id)}`, AdminReportDetail),
   );
   return (
@@ -213,6 +216,11 @@ export function ReportScreen({ id }: { id: string }) {
             }
             description="The reporter's own words: untrusted text, shown as it was sent."
           />
+          <div className="mb-6">
+            <Panel title="Actions">
+              <ActionBar specs={reportSpecs(report.id)} onDone={() => setVersion((v) => v + 1)} />
+            </Panel>
+          </div>
           <Panel title="Report">
             <DetailList
               framed={false}

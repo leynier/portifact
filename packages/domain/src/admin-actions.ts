@@ -1,0 +1,312 @@
+// The admin panel's actions (decision 0030, second delivery): which operator command each one
+// runs and with which arguments, what the operator must type to confirm it, what the admin log
+// names as its target, and whether it can email someone. Pure: the Worker in apps/admin runs the
+// command through the operator tool's own `runOperatorCommand`, so the panel never reimplements
+// a rule the operator tool or the services apply.
+import { ADMIN_LIMITS, type AdminAction, type AdminActionName } from "@portifact/contracts";
+import { emailHint } from "./email.ts";
+
+/** An operator command line, already split, as `parseArgs` in the operator tool splits one. */
+export interface OperatorInvocation {
+  positional: string[];
+  options: Map<string, string>;
+}
+
+interface ActionRule<A extends AdminAction> {
+  /** What the operator types to confirm, or null when the action needs no typed confirmation. */
+  confirm(action: A): string | null;
+  /** The admin log's target: an ID, slug, hostname or level, never an address. */
+  target(action: A): string | null;
+  /** Whether it can email someone, so the panel shows the notice before confirming. */
+  notifies(action: A): boolean;
+  invocation(action: A): OperatorInvocation;
+}
+
+type Rules = { readonly [N in AdminActionName]: ActionRule<Extract<AdminAction, { action: N }>> };
+
+/** Builds the options map, leaving out every value that is not given. */
+function options(entries: Record<string, string | number | boolean | undefined>) {
+  const map = new Map<string, string>();
+  for (const [name, value] of Object.entries(entries)) {
+    if (value === undefined || value === false) continue;
+    map.set(name, value === true ? "" : String(value));
+  }
+  return map;
+}
+
+const run = (
+  positional: string[],
+  entries: Record<string, string | number | boolean | undefined> = {},
+) => ({ positional, options: options(entries) });
+
+const authors = (list: readonly string[] | undefined) =>
+  list && list.length > 0 ? list.join(",") : undefined;
+
+/** A restriction's statement of reasons, as the operator tool's flags. */
+const restricting = (a: {
+  abuseReason: string;
+  facts: string;
+  ground: string;
+  source?: string | undefined;
+  reportId?: string | undefined;
+  withholdNotice?: boolean | undefined;
+}) => ({
+  reason: a.abuseReason,
+  facts: a.facts,
+  ground: a.ground,
+  source: a.source,
+  report: a.reportId,
+  "withhold-notice": a.withholdNotice,
+});
+
+const lifting = (a: {
+  facts: string;
+  source?: string | undefined;
+  withholdNotice?: boolean | undefined;
+}) => ({ facts: a.facts, source: a.source, "withhold-notice": a.withholdNotice });
+
+const RULES: Rules = {
+  "set-plan": {
+    confirm: (a) => a.owner,
+    target: (a) => a.owner,
+    notifies: () => false,
+    invocation: (a) =>
+      run(["set-plan", a.owner, a.plan], {
+        seats: a.seats,
+        until: a.until,
+        note: a.note,
+        overrides: a.overrides,
+        "no-grace": a.noGrace,
+      }),
+  },
+  "remove-plan": {
+    confirm: (a) => a.owner,
+    target: (a) => a.owner,
+    notifies: () => false,
+    invocation: (a) => run(["remove-plan", a.owner], { "no-grace": a.noGrace }),
+  },
+  "suspend-artifact": {
+    confirm: (a) => a.artifactId,
+    target: (a) => a.artifactId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) =>
+      run(["suspend-artifact", a.artifactId], {
+        ...restricting(a),
+        note: a.note,
+        "data-author": authors(a.dataAuthors),
+      }),
+  },
+  "reinstate-artifact": {
+    confirm: (a) => a.artifactId,
+    target: (a) => a.artifactId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) =>
+      run(["reinstate-artifact", a.artifactId], {
+        ...lifting(a),
+        "data-author": authors(a.dataAuthors),
+      }),
+  },
+  "suspend-account": {
+    confirm: (a) => a.userId,
+    target: (a) => a.userId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["suspend-account", a.userId], { ...restricting(a), note: a.note }),
+  },
+  "reinstate-account": {
+    confirm: (a) => a.userId,
+    target: (a) => a.userId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["reinstate-account", a.userId], lifting(a)),
+  },
+  "suspend-brand": {
+    confirm: (a) => a.ownerId,
+    target: (a) => a.ownerId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["suspend-brand", a.ownerId], restricting(a)),
+  },
+  "reinstate-brand": {
+    confirm: (a) => a.ownerId,
+    target: (a) => a.ownerId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["reinstate-brand", a.ownerId], lifting(a)),
+  },
+  "send-statement": {
+    confirm: (a) => a.targetId,
+    target: (a) => a.targetId,
+    notifies: () => true,
+    invocation: (a) =>
+      run(["send-statement", a.targetKind, a.targetId], {
+        facts: a.statement?.facts,
+        ground: a.statement?.ground,
+        source: a.statement?.source,
+        "data-author": authors(a.dataAuthors),
+      }),
+  },
+  "withhold-attachment": {
+    confirm: (a) => a.attachmentId,
+    target: (a) => `${a.artifactId}/${a.attachmentId}`,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["withhold-attachment", a.artifactId, a.attachmentId], restricting(a)),
+  },
+  "reinstate-attachment": {
+    confirm: (a) => a.attachmentId,
+    target: (a) => `${a.artifactId}/${a.attachmentId}`,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) => run(["reinstate-attachment", a.artifactId, a.attachmentId], lifting(a)),
+  },
+  "remove-attachment": {
+    confirm: (a) => a.attachmentId,
+    target: (a) => `${a.artifactId}/${a.attachmentId}`,
+    notifies: () => false,
+    invocation: (a) => run(["remove-attachment", a.artifactId, a.attachmentId]),
+  },
+  "hold-artifact": {
+    confirm: (a) => a.artifactId,
+    target: (a) => a.artifactId,
+    notifies: () => false,
+    invocation: (a) => run(["hold-artifact", a.artifactId], { ground: a.ground, until: a.until }),
+  },
+  "release-hold": {
+    confirm: (a) => a.artifactId,
+    target: (a) => a.artifactId,
+    notifies: () => false,
+    invocation: (a) => run(["release-hold", a.artifactId]),
+  },
+  "resolve-report": {
+    confirm: (a) => a.reportId,
+    target: (a) => a.reportId,
+    notifies: (a) => !a.withholdNotice,
+    invocation: (a) =>
+      run(["resolve-report", a.reportId, a.status], { "withhold-notice": a.withholdNotice }),
+  },
+  "workspace-create": {
+    confirm: () => null,
+    target: (a) => a.slug,
+    notifies: () => false,
+    invocation: (a) =>
+      run(["workspace-create", a.slug], {
+        name: a.name,
+        admin: a.adminUserId,
+        region: a.region,
+        plan: a.plan,
+        seats: a.seats,
+        until: a.until,
+        note: a.note,
+      }),
+  },
+  "workspace-delete": {
+    confirm: (a) => a.slug,
+    target: (a) => a.slug,
+    notifies: () => false,
+    // The operator tool asks for the slug once more; the panel passes what the operator typed.
+    invocation: (a) => run(["workspace-delete", a.slug], { confirm: a.confirm }),
+  },
+  "lift-email-suppression": {
+    confirm: () => null,
+    // The address is the operator tool's input, never the log's.
+    target: () => null,
+    notifies: () => false,
+    invocation: (a) => run(["lift-email-suppression", a.email]),
+  },
+  "revoke-service-token": {
+    confirm: (a) => a.tokenId,
+    target: (a) => a.tokenId,
+    notifies: () => false,
+    invocation: (a) => run(["revoke-service-token", a.tokenId]),
+  },
+  "revoke-scim-token": {
+    confirm: (a) => a.tokenId,
+    target: (a) => a.tokenId,
+    notifies: () => false,
+    invocation: (a) => run(["revoke-scim-token", a.tokenId]),
+  },
+  "detach-domain": {
+    confirm: (a) => a.hostname,
+    target: (a) => a.hostname,
+    notifies: () => false,
+    invocation: (a) => run(["detach-domain", a.hostname]),
+  },
+  "block-domain": {
+    confirm: (a) => a.name,
+    target: (a) => a.name,
+    notifies: () => false,
+    // The block list's note is the reason the operator gave.
+    invocation: (a) => run(["block-domain", a.name], { note: a.reason }),
+  },
+  "unblock-domain": {
+    confirm: () => null,
+    target: (a) => a.name,
+    notifies: () => false,
+    invocation: (a) => run(["unblock-domain", a.name]),
+  },
+  "budget-override": {
+    confirm: (a) => a.level,
+    target: (a) => a.level,
+    notifies: () => false,
+    invocation: (a) =>
+      a.level === "clear"
+        ? run(["budget-override", "clear"])
+        : run(["budget-override", a.level], { note: a.reason, steps: a.steps, hours: a.hours }),
+  },
+  "data-rights-resolve": {
+    confirm: (a) => a.requestId,
+    target: (a) => a.requestId,
+    notifies: (a) => a.retry === true,
+    invocation: (a) =>
+      run(["data-rights-resolve", a.requestId], { region: a.region, retry: a.retry }),
+  },
+};
+
+function rule<A extends AdminAction>(action: A): ActionRule<A> {
+  return RULES[action.action] as unknown as ActionRule<A>;
+}
+
+/** The operator command an action runs, with its arguments split as the operator tool splits. */
+export function operatorInvocation(action: AdminAction): OperatorInvocation {
+  return rule(action).invocation(action);
+}
+
+/** What the operator must type to confirm the action, or null when it needs none. */
+export function actionConfirmation(action: AdminAction): string | null {
+  return rule(action).confirm(action);
+}
+
+/** Whether what the operator typed confirms the action: exactly, case and all. */
+export function actionConfirmed(action: AdminAction): boolean {
+  const expected = actionConfirmation(action);
+  return expected === null || action.confirm === expected;
+}
+
+/** The admin log's target of an action. */
+export function actionTarget(action: AdminAction): string | null {
+  return rule(action).target(action);
+}
+
+/** Whether the action can email someone, so its notice is shown before it is confirmed. */
+export function actionNotifies(action: AdminAction): boolean {
+  return rule(action).notifies(action);
+}
+
+/** Whether an Access token issued at `issuedAt` is recent enough to act (reading needs less). */
+export function recentLogin(issuedAt: number, now: number): boolean {
+  return now - issuedAt <= ADMIN_LIMITS.actionLoginMaxAgeMs;
+}
+
+const ADDRESS = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+/g;
+
+/**
+ * An action's reason as the admin log keeps it: one line, any address replaced by its hint
+ * (`a***@example.com`), so the log never holds a full address even when the operator typed one.
+ */
+export function logReason(reason: string): string {
+  return reason
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(ADDRESS, (address) => emailHint(address))
+    .slice(0, ADMIN_LIMITS.reasonMax);
+}
+
+/** How an operator command's exit code reads in the admin log. */
+export function actionOutcome(exitCode: number): "done" | "refused" {
+  return exitCode === 0 ? "done" : "refused";
+}

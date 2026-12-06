@@ -11,6 +11,10 @@ declare global {
       ACCESS_TEAM_DOMAIN: string;
       ACCESS_AUD: string;
       ADMIN_EMAILS: string;
+      APP_ORIGIN: string;
+      CONTENT_DOMAIN: string;
+      ARTIFACTS: R2Bucket;
+      ARTIFACTS_EU: R2Bucket;
       REGION_GUARD: string;
       TEST_MIGRATIONS: D1Migration[];
       TEST_ACCESS_MIGRATIONS: D1Migration[];

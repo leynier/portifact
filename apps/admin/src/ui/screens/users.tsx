@@ -14,6 +14,8 @@ import {
   TableRow,
 } from "@portifact/ui";
 import { type FormEvent, useState } from "react";
+import { userSpecs } from "../action-specs.ts";
+import { ActionBar } from "../actions.tsx";
 import { getJson, postJson } from "../api.ts";
 import { count, date, yes } from "../format.ts";
 import { Loader, PagedList, PlanPanel, useLoad, usePaged } from "../parts.tsx";
@@ -97,7 +99,8 @@ export function UsersScreen() {
 }
 
 export function UserScreen({ id }: { id: string }) {
-  const loaded = useLoad(`user:${id}`, () =>
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(`user:${id}:${version}`, () =>
     getJson(`/api/users/${encodeURIComponent(id)}`, AdminUserDetail),
   );
   return (
@@ -128,6 +131,9 @@ export function UserScreen({ id }: { id: string }) {
                   { term: "Active sessions", detail: count(user.activeSessions) },
                 ]}
               />
+            </Panel>
+            <Panel title="Actions">
+              <ActionBar specs={userSpecs(user.id)} onDone={() => setVersion((v) => v + 1)} />
             </Panel>
             <PlanPanel plan={user.plan} />
             <Panel title="Workspaces">

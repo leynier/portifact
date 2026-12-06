@@ -104,7 +104,13 @@ async function keySet(
   return null;
 }
 
-export type AccessVerdict = { ok: true; email: string } | { ok: false; reason: AdminRefusal };
+/**
+ * A verified operator: the Access email and when Access issued the token (its `iat`, in
+ * milliseconds), which decides whether the sign-in is recent enough to act.
+ */
+export type AccessVerdict =
+  | { ok: true; email: string; issuedAt: number }
+  | { ok: false; reason: AdminRefusal };
 
 /**
  * Whether the request carries a valid Access token for the configured application and an allowed
@@ -180,7 +186,7 @@ async function verifyToken(
     return { ok: false, reason: "claims" };
   }
   return isAdminEmail(payload.email, allowlist)
-    ? { ok: true, email: payload.email.toLowerCase() }
+    ? { ok: true, email: payload.email.toLowerCase(), issuedAt: payload.iat * 1000 }
     : { ok: false, reason: "not_allowed" };
 }
 

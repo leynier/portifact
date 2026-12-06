@@ -20,6 +20,7 @@ export default defineConfig(async () => {
           compatibilityDate: "2026-08-01",
           compatibilityFlags: ["nodejs_compat"],
           d1Databases: ["DB", "ACCESS_DB", "DB_EU", "ACCESS_DB_EU"],
+          r2Buckets: ["ARTIFACTS", "ARTIFACTS_EU"],
           // No test reaches the network: the Worker's own fetch (the production key fetcher)
           // gets this answer instead of Cloudflare's.
           outboundService: () => new Response("offline", { status: 503 }),
@@ -33,6 +34,8 @@ export default defineConfig(async () => {
             ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com",
             ACCESS_AUD: "a".repeat(64),
             ADMIN_EMAILS: "ops@example.com",
+            APP_ORIGIN: "https://app.portifact.com",
+            CONTENT_DOMAIN: "portifact.dev",
             REGION_GUARD: process.env.REGION_GUARD ?? "strict",
             TEST_MIGRATIONS: migrations,
             TEST_ACCESS_MIGRATIONS: accessMigrations,

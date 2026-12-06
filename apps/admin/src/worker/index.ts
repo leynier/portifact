@@ -1,4 +1,4 @@
-// The portifact-admin Worker (decision 0030): the operator's read-only admin panel at
+// The portifact-admin Worker (decision 0030): the operator's admin panel at
 // admin.portifact.com. Every request, the app's files included, passes the Cloudflare Access
 // check first (./access.ts); anything that fails it gets one 403 body and a log line with only
 // the reason's enum. Then `/api/` answers JSON from the admin services and everything else is
@@ -71,7 +71,17 @@ export function createAdminWorker(deps: AdminDeps) {
         try {
           // The operator answers no client of a workspace: request policies never bind it.
           const regions = regionsFromEnv(withRequestContext(env, BACKGROUND));
-          return secured(await handleApi(request, { regions, email: verdict.email, now }), false);
+          const context = {
+            regions,
+            email: verdict.email,
+            issuedAt: verdict.issuedAt,
+            origins: {
+              app: env.APP_ORIGIN ?? "https://app.portifact.com",
+              content: env.CONTENT_DOMAIN ?? "portifact.dev",
+            },
+            now,
+          };
+          return secured(await handleApi(request, context), false);
         } catch (error) {
           logEvent("error", "admin_failed", { error: errorLabel(error) });
           return secured(apiError(500, "internal", "Something went wrong."), false);
