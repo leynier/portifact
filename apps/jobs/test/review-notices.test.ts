@@ -133,7 +133,8 @@ describe("review notices end to end", () => {
         state: "active",
         annotations: "open",
         accessMode: "authenticated",
-        expiresAt: NOW + 20 * DAY,
+        // The queue consumer reads the real clock, so a fixed expiry would lapse under it.
+        expiresAt: Date.now() + 20 * DAY,
       });
     await db().insert(schema.versions).values({
       id: "r3v13wabcd_v1",

@@ -389,6 +389,9 @@ describe("artifact search and filters", () => {
   });
 
   it("opens the list of artifacts expiring soon from an expiry notice's link (decision 0005)", async () => {
+    // The fixtures' fixed expiry falls inside the window once the real clock nears it.
+    const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    for (const item of server.artifacts) item.expiresAt = later;
     server.artifacts.push(
       artifact("e2x3p4i5rs", {
         name: "Expiring plan",
