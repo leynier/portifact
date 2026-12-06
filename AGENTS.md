@@ -46,7 +46,7 @@ packages/render      Markdown and TXT rendering to safe HTML documents (markdown
 packages/emails      Branded HTML emails with a plain-text alternative (sign-in code, budget alert): one table-based layout with inline styles from the tokens, escaped input, previews
 packages/anchors     Annotation anchor model and resolution
 packages/bridge      Review bridge injected into artifacts in review mode (built to dist/bundle.ts for the content Worker) and the postMessage protocol the viewer shares
-packages/ui          Design system: tokens, React components and patterns (`PlanCard`, with its static twin `@portifact/ui/plans` for the landing), the theme runtime (@portifact/ui/theme, ThemeSwitcher, ThemedImage), the form hook (@portifact/ui/forms) and the axe test helper
+packages/ui          Design system: tokens, React components and patterns (`PlanCard`, with its static twin `@portifact/ui/plans` for the landing, and `Select`, with its static twin `@portifact/ui/select` for the report page), the theme runtime (@portifact/ui/theme, ThemeSwitcher, ThemedImage), the form hook (@portifact/ui/forms) and the axe test helper
 action/              GitHub Action for pull request previews (action.yml, a composite action used as leynier/portifact/action@<tag or SHA>, with its logic in preview.sh, tested by scripts/github-action.test.ts); it installs the CLI of its own release with scripts/install.sh or install.ps1 (docs/github-actions.md)
 skills/              Agent skills for using Portifact, installable with npx skills
 assets/brand/        Logo, symbol and favicons (monochrome); usage rules in docs/design.md

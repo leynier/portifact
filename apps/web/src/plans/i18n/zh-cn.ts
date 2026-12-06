@@ -12,6 +12,7 @@ export const planTextZhCN = {
   "plans.summary.team": "适合一起发布的团队",
   "plans.summary.enterprise": "适合需要专属条款的组织",
   "plans.included": "包含",
+  "plans.everythingIn": "{plan} 方案的全部内容，另加：",
   "plans.includedFree": "发布、访问控制、版本、评论和审阅",
   "plans.comingSoon": "即将推出",
   "plans.action.free": "登录开始使用",

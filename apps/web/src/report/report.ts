@@ -3,6 +3,7 @@
 // explanation, the reporter's name and the statement of good faith). `?artifact=<id>` fills the
 // artifact, which is how the reserved `/__portifact/report` path of every artifact origin links
 // here. The name is never asked for a report of content that sexualizes minors.
+import { mountSelect } from "@portifact/ui/select";
 import type { ApiResponse, PageLocation } from "../auth/api.ts";
 import { byId, hideSummary, setFieldError, showSummary, whileBusy } from "../auth/dom.ts";
 import { messages } from "../auth/messages.ts";
@@ -31,7 +32,8 @@ export function setupReport(doc: Document, env: ReportEnv): void {
   const status = byId(doc, "status");
   const button = byId<HTMLButtonElement>(doc, "send");
   const artifact = byId<HTMLInputElement>(doc, "artifact");
-  const reason = byId<HTMLSelectElement>(doc, "reason");
+  // The design system's select, not the browser's, so its list looks the same everywhere.
+  const reason = mountSelect(byId(doc, "reason-field"));
   const details = byId<HTMLTextAreaElement>(doc, "details");
   const email = byId<HTMLInputElement>(doc, "email");
   const name = byId<HTMLInputElement>(doc, "name");
@@ -45,7 +47,7 @@ export function setupReport(doc: Document, env: ReportEnv): void {
     email: byId(doc, "email-error"),
     confirmed: byId(doc, "confirmed-error"),
   };
-  const inputs = { artifact, reason, details, name, email, confirmed } as const;
+  const inputs = { artifact, reason: reason.trigger, details, name, email, confirmed } as const;
   type Field = keyof typeof inputs;
 
   const given = new URLSearchParams(env.location.search).get("artifact")?.trim().toLowerCase();
@@ -57,7 +59,7 @@ export function setupReport(doc: Document, env: ReportEnv): void {
     nameField.hidden = hide;
     if (hide) name.value = "";
   };
-  reason.addEventListener("change", showName);
+  reason.trigger.addEventListener("change", showName);
   showName();
 
   const clear = () => {

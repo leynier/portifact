@@ -15,6 +15,15 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  PAGE,
+  placeListbox,
+  positionListbox,
+  SELECT_CLASSES,
+  selectOptionClasses,
+  TYPEAHEAD_MS,
+  typeaheadMatch,
+} from "../static/select.ts";
 import { describedBy, FieldError } from "./fields.tsx";
 
 export interface SelectOption<T extends string = string> {
@@ -59,55 +68,7 @@ export interface SelectProps<T extends string = string> {
   active?: boolean;
 }
 
-/** How long typed characters keep adding to one typeahead search. */
-const TYPEAHEAD_MS = 500;
-/** Options moved by Page Up and Page Down. */
-const PAGE = 10;
-/** Space kept between the listbox and the edges of the window. */
-const GUTTER = 8;
-/** Gap between the trigger and the listbox. */
-const OFFSET = 4;
-
-/**
- * Where the listbox goes: under the trigger, or above it when there is more room there, kept
- * inside the window. Exported for its tests; happy-dom lays nothing out.
- */
-export function placeListbox(
-  trigger: { top: number; bottom: number; left: number; width: number },
-  list: { width: number; height: number },
-  view: { width: number; height: number },
-): { top: number; left: number; maxHeight: number; width: number } {
-  const width = Math.min(Math.max(list.width, trigger.width), view.width - 2 * GUTTER);
-  const below = view.height - trigger.bottom - OFFSET - GUTTER;
-  const above = trigger.top - OFFSET - GUTTER;
-  const up = list.height > below && above > below;
-  const maxHeight = Math.max(0, up ? above : below);
-  const height = Math.min(list.height, maxHeight);
-  const top = up ? trigger.top - OFFSET - height : trigger.bottom + OFFSET;
-  const left = Math.min(
-    Math.max(GUTTER, trigger.left),
-    Math.max(GUTTER, view.width - GUTTER - width),
-  );
-  return { top, left, maxHeight, width };
-}
-
-/** The index of the next option whose label starts with `typed`, after `from`, wrapping. */
-export function typeaheadMatch(
-  labels: readonly string[],
-  typed: string,
-  from: number,
-): number | null {
-  const query = typed.toLocaleLowerCase();
-  // Repeating one letter cycles through the options that start with it.
-  const repeated = query.length > 1 && [...query].every((char) => char === query[0]);
-  const needle = repeated ? (query[0] ?? "") : query;
-  const start = repeated || query.length === 1 ? from + 1 : from;
-  for (let step = 0; step < labels.length; step++) {
-    const index = (start + step) % labels.length;
-    if (labels[index]?.toLocaleLowerCase().startsWith(needle)) return index;
-  }
-  return null;
-}
+export { placeListbox, typeaheadMatch };
 
 /**
  * One choice among many: a button that shows the chosen option and opens a listbox of the
@@ -165,23 +126,7 @@ export function Select<T extends string = string>({
   };
 
   const place = useCallback(() => {
-    const button = trigger.current;
-    const listbox = list.current;
-    if (!button || !listbox) return;
-    const box = button.getBoundingClientRect();
-    listbox.style.maxHeight = "";
-    const spot = placeListbox(
-      box,
-      { width: listbox.offsetWidth, height: listbox.scrollHeight },
-      { width: window.innerWidth, height: window.innerHeight },
-    );
-    // Coordinates through the CSSOM, the dynamic-geometry exception of the design rules.
-    listbox.style.top = `${spot.top}px`;
-    listbox.style.left = `${spot.left}px`;
-    listbox.style.minWidth = `${box.width}px`;
-    listbox.style.maxWidth = `${window.innerWidth - 2 * GUTTER}px`;
-    listbox.style.maxHeight = `${spot.maxHeight}px`;
-    listbox.style.visibility = "visible";
+    if (trigger.current && list.current) positionListbox(trigger.current, list.current);
   }, []);
 
   useLayoutEffect(() => {
@@ -306,7 +251,7 @@ export function Select<T extends string = string>({
   const compact = variant === "compact";
   const triggerClasses = compact
     ? `inline-flex h-8 max-w-full items-center gap-1.5 rounded-sm border bg-canvas pr-2 pl-3 text-sm text-text transition-colors duration-150 hover:bg-surface-hover disabled:opacity-55 disabled:hover:bg-canvas aria-expanded:bg-surface-hover ${active ? "border-text" : "border-border-strong"}`
-    : "flex h-10 w-full items-center justify-between gap-2 rounded-sm border border-border-strong bg-canvas pr-2.5 pl-3 text-left text-sm text-text transition-colors duration-150 hover:border-text disabled:opacity-55 disabled:hover:border-border-strong aria-invalid:border-2 aria-invalid:border-text";
+    : SELECT_CLASSES.trigger;
 
   const button = (
     <button
@@ -343,13 +288,13 @@ export function Select<T extends string = string>({
       ) : null}
       <span
         lang={selected?.lang}
-        className={`min-w-0 truncate ${compact && active ? "font-semibold" : ""}`}
+        className={`${SELECT_CLASSES.value} ${compact && active ? "font-semibold" : ""}`}
       >
         {selected?.label ?? ""}
       </span>
       <ChevronDown
         aria-hidden="true"
-        className={`size-4 shrink-0 text-text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+        className={`${SELECT_CLASSES.chevron} ${open ? SELECT_CLASSES.chevronOpen : ""}`}
       />
     </button>
   );
@@ -364,7 +309,7 @@ export function Select<T extends string = string>({
             aria-labelledby={labelId}
             tabIndex={-1}
             onMouseDown={(event) => event.preventDefault()}
-            className="invisible fixed z-50 overflow-y-auto rounded-md border border-border bg-surface-raised p-1 text-sm text-text shadow-float motion-safe:animate-pop"
+            className={SELECT_CLASSES.listbox}
           >
             {options.map((option, index) => {
               const chosen = index === selectedIndex;
@@ -394,9 +339,9 @@ export function Select<T extends string = string>({
                     choose(index);
                     trigger.current?.focus();
                   }}
-                  className={`flex min-h-8 items-center gap-2 rounded-xs py-1.5 pr-3 pl-2 whitespace-nowrap select-none hover:bg-surface-hover data-active:outline-2 data-active:-outline-offset-2 data-active:outline-focus ${chosen ? "bg-selection font-semibold hover:bg-selection" : current ? "bg-surface-hover" : ""}`}
+                  className={selectOptionClasses(chosen, current)}
                 >
-                  <span aria-hidden="true" className="inline-flex size-4 shrink-0">
+                  <span aria-hidden="true" className={SELECT_CLASSES.check}>
                     {chosen ? <Check className="size-4" /> : null}
                   </span>
                   {option.label}

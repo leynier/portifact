@@ -1,6 +1,14 @@
 import { compileMessage } from "@lingui/message-utils/compileMessage";
 import { LOCALE_CODES } from "@portifact/contracts/locales";
-import { PLAN_FEATURE_LABELS, PLANS } from "@portifact/contracts/plans";
+import {
+  lowestPlanWith,
+  PLAN_FEATURE_LABELS,
+  PLAN_FEATURES,
+  PLAN_LABELS,
+  PLAN_NAMES,
+  PLANS,
+  planFeatureAvailable,
+} from "@portifact/contracts/plans";
 import { describe, expect, it } from "vitest";
 import {
   fill,
@@ -10,9 +18,11 @@ import {
   formatPlanLimit,
   formatPlanPrice,
   PLAN_LIMIT_ROWS,
+  planAddedFeatures,
   planComparison,
   planRequest,
   planSummary,
+  previousPlan,
 } from "./format.ts";
 import { PLAN_TEXT } from "./i18n/catalogs.ts";
 import { planTextEn } from "./i18n/en.ts";
@@ -95,10 +105,50 @@ describe("formatPlanPrice", () => {
   });
 });
 
+describe("previousPlan and planAddedFeatures", () => {
+  it("build each plan on the one before it", () => {
+    expect(PLAN_NAMES.map(previousPlan)).toEqual([null, "free", "pro", "team"]);
+  });
+
+  it("hold every feature of the previous plan, so 'everything in' is true", () => {
+    for (const plan of PLAN_NAMES) {
+      const base = previousPlan(plan);
+      if (base === null) continue;
+      for (const feature of PLANS[base].features) {
+        expect(PLANS[plan].features, `${plan} has ${feature} of ${base}`).toContain(feature);
+      }
+    }
+  });
+
+  it("list every feature exactly once, under the lowest plan that has it", () => {
+    const listed = PLAN_NAMES.flatMap((plan) =>
+      planAddedFeatures(plan).map((feature) => ({ plan, feature })),
+    );
+    expect(listed.map((entry) => entry.feature).sort()).toEqual([...PLAN_FEATURES].sort());
+    for (const { plan, feature } of listed) {
+      expect(lowestPlanWith(feature), feature).toBe(plan);
+      const base = previousPlan(plan);
+      expect(base === null ? [] : PLANS[base].features, feature).not.toContain(feature);
+    }
+  });
+
+  it("give each plan what it adds over the previous one", () => {
+    for (const plan of PLAN_NAMES) {
+      const base = previousPlan(plan);
+      const before = base === null ? [] : PLANS[base].features;
+      expect(planAddedFeatures(plan), plan).toEqual(
+        PLANS[plan].features.filter((feature) => !before.includes(feature)),
+      );
+    }
+    expect(planAddedFeatures("free")).toEqual([]);
+  });
+});
+
 describe("planSummary", () => {
-  it("lists only the features that work today and the rest as coming soon", () => {
+  it("lists what a plan adds: the features that work today, the rest as coming soon", () => {
     const pro = planSummary("pro", "en", en);
     expect(pro.name).toBe("Pro");
+    expect(pro.includedLabel).toBe("Everything in Free, plus:");
     expect(pro.included).toEqual([
       PLAN_FEATURE_LABELS.pin,
       PLAN_FEATURE_LABELS.versionDiff,
@@ -109,17 +159,60 @@ describe("planSummary", () => {
       PLAN_FEATURE_LABELS.analytics,
       PLAN_FEATURE_LABELS.branding,
     ]);
+    // Custom domains switched on in production on 2026-12-06 (decision 0006).
     expect(pro.comingSoon).toEqual([]);
-    expect(planSummary("team", "en", en).comingSoon).toEqual([PLAN_FEATURE_LABELS.integrations]);
-    expect(planSummary("team", "en", en).included).toContain(PLAN_FEATURE_LABELS.workspaces);
-    expect(planSummary("enterprise", "en", en).comingSoon).toContain(PLAN_FEATURE_LABELS.sso);
-    expect(planSummary("enterprise", "en", en).included).toContain(PLAN_FEATURE_LABELS.euResidency);
+    const team = planSummary("team", "en", en);
+    expect(team.includedLabel).toBe("Everything in Pro, plus:");
+    expect(team.included).toContain(PLAN_FEATURE_LABELS.workspaces);
+    expect(team.included).not.toContain(PLAN_FEATURE_LABELS.pin);
+    expect(team.comingSoon).toEqual([PLAN_FEATURE_LABELS.integrations]);
+    const enterprise = planSummary("enterprise", "en", en);
+    expect(enterprise.includedLabel).toBe("Everything in Team, plus:");
+    expect(enterprise.comingSoon).toContain(PLAN_FEATURE_LABELS.sso);
+    expect(enterprise.included).toContain(PLAN_FEATURE_LABELS.euResidency);
+    expect(enterprise.included).not.toContain(PLAN_FEATURE_LABELS.workspaces);
+  });
+
+  it("names every feature once across the paid plans, marked by whether it works today", () => {
+    const shown = PLAN_NAMES.filter((plan) => previousPlan(plan) !== null).flatMap((plan) => {
+      const summary = planSummary(plan, "en", en);
+      return [
+        ...summary.included.map((name) => ({ name, soon: false })),
+        ...summary.comingSoon.map((name) => ({ name, soon: true })),
+      ];
+    });
+    expect(shown).toHaveLength(PLAN_FEATURES.length);
+    for (const feature of PLAN_FEATURES) {
+      expect(shown.filter((entry) => entry.name === PLAN_FEATURE_LABELS[feature])).toEqual([
+        { name: PLAN_FEATURE_LABELS[feature], soon: !planFeatureAvailable(feature) },
+      ]);
+    }
   });
 
   it("describes Free by what every account can do", () => {
     const free = planSummary("free", "en", en);
+    expect(free.includedLabel).toBe(en["plans.included"]);
     expect(free.included).toEqual([en["plans.includedFree"]]);
     expect(free.comingSoon).toEqual([]);
+  });
+
+  it("names the previous plan in every language", () => {
+    for (const code of LOCALE_CODES) {
+      const text = PLAN_TEXT[code];
+      for (const plan of PLAN_NAMES) {
+        const base = previousPlan(plan);
+        const { includedLabel } = planSummary(plan, code, text);
+        if (base === null) {
+          expect(includedLabel, code).toBe(text["plans.included"]);
+          continue;
+        }
+        expect(includedLabel, `${code} ${plan}`).toBe(
+          fill(text["plans.everythingIn"], { plan: PLAN_LABELS[base] }),
+        );
+        expect(includedLabel, `${code} ${plan}`).toContain(PLAN_LABELS[base]);
+        expect(includedLabel, `${code} ${plan}`).not.toContain("{");
+      }
+    }
   });
 });
 
