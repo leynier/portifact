@@ -20,6 +20,7 @@ let other: CryptoKey;
 let publicJwk: JWK;
 let certsCalls: string[] = [];
 let certsUp = true;
+let clock = NOW;
 
 async function keys() {
   const pair = await generateKeyPair("RS256", { extractable: true });
@@ -36,7 +37,7 @@ const worker = createAdminWorker({
     if (input !== CERTS) return new Response("nope", { status: 404 });
     return Response.json({ keys: [publicJwk, { kty: "EC", kid: "ec" }] });
   },
-  now: () => NOW,
+  now: () => clock,
 });
 
 interface Claims {
@@ -80,6 +81,7 @@ beforeEach(() => {
   clearAccessKeyCache();
   certsCalls = [];
   certsUp = true;
+  clock = NOW;
 });
 afterEach(() => clearAccessKeyCache());
 
@@ -108,6 +110,14 @@ describe("the Access check", () => {
     [
       "an expired token",
       () => token({ exp: Math.floor(NOW / 1000) - 120, iat: Math.floor(NOW / 1000) - 7200 }),
+    ],
+    [
+      "a token issued more than a minute in the future",
+      () => token({ iat: Math.floor(NOW / 1000) + 61 }),
+    ],
+    [
+      "a token issued two minutes in the future",
+      () => token({ iat: Math.floor(NOW / 1000) + 121 }),
     ],
     ["a token for another application", () => token({ aud: ["b".repeat(64)] })],
     ["a token from another issuer", () => token({ iss: "https://other.cloudflareaccess.com" })],
@@ -180,6 +190,27 @@ describe("the Access check", () => {
     expect((await call(request("/api/me", jwt))).status).toBe(403);
     expect((await call(request("/api/me", jwt))).status).toBe(403);
     expect(accessKeyFetches()).toBe(1);
+  });
+
+  it("stops trusting a cached key set once it expired and the refresh failed", async () => {
+    const jwt = await token({ exp: Math.floor(NOW / 1000) + 3 * 3600 });
+    expect((await call(request("/api/me", jwt))).status).toBe(200);
+    certsUp = false;
+    clock = NOW + 60 * 60_000 + 1;
+    expect((await call(request("/api/me", jwt))).status).toBe(403);
+    // The failed refresh holds the next attempt back a minute; the set stays unused meanwhile.
+    clock += 30_000;
+    expect((await call(request("/api/me", jwt))).status).toBe(403);
+    expect(accessKeyFetches()).toBe(2);
+    certsUp = true;
+    clock += 31_000;
+    expect((await call(request("/api/me", jwt))).status).toBe(200);
+    expect(accessKeyFetches()).toBe(3);
+  });
+
+  it("accepts a token issued within the minute of clock difference", async () => {
+    const jwt = await token({ iat: Math.floor(NOW / 1000) + 59 });
+    expect((await call(request("/api/me", jwt))).status).toBe(200);
   });
 
   it("asks once again for a key it does not know, at most once a minute", async () => {

@@ -2,6 +2,7 @@ import {
   AdminArtifactDetail,
   type AdminArtifactItem,
   AdminArtifactPage,
+  AdminTargetId,
 } from "@portifact/contracts/admin";
 import {
   Badge,
@@ -27,6 +28,13 @@ import { Link, useNavigate, useSearch } from "../router.tsx";
 
 const STATES = ["", "draft", "active", "archived", "suspended", "purging", "deleted"] as const;
 const REGIONS = ["", "default", "eu"] as const;
+
+/**
+ * The Worker's rule for an ID, checked before the owner goes into the address bar or a request,
+ * so a pasted email never reaches the history, a URL or the log.
+ */
+const isOwnerId = (value: string) => value === "" || AdminTargetId.safeParse(value).success;
+const OWNER_ID_ERROR = "Use an account or workspace ID: letters, digits, hyphens and underscores.";
 
 export function ArtifactTable({ items }: { items: AdminArtifactItem[] }) {
   return (
@@ -70,16 +78,27 @@ export function ArtifactsScreen() {
   const navigate = useNavigate();
   const state = search.get("state") ?? "";
   const region = search.get("region") ?? "";
-  const owner = search.get("owner") ?? "";
-  const [ownerText, setOwnerText] = useState(owner);
+  const given = search.get("owner") ?? "";
+  const ownerOk = isOwnerId(given);
+  const owner = ownerOk ? given : "";
+  const [ownerText, setOwnerText] = useState(given);
+  const [ownerError, setOwnerError] = useState(ownerOk ? undefined : OWNER_ID_ERROR);
   const go = (next: { state?: string; region?: string; owner?: string }) =>
     navigate(listPath("/artifacts", { state, region, owner, ...next }));
-  const paged = usePaged(`artifacts:${state}:${region}:${owner}`, (cursor) =>
-    getJson(listPath("/api/artifacts", { state, region, owner, cursor }), AdminArtifactPage),
+  const paged = usePaged(`artifacts:${state}:${region}:${ownerOk ? owner : "!"}`, (cursor) =>
+    ownerOk
+      ? getJson(listPath("/api/artifacts", { state, region, owner, cursor }), AdminArtifactPage)
+      : Promise.resolve({ items: [], next: null }),
   );
   const submitOwner = (event: FormEvent) => {
     event.preventDefault();
-    go({ owner: ownerText.trim() });
+    const value = ownerText.trim();
+    if (!isOwnerId(value)) {
+      setOwnerError(OWNER_ID_ERROR);
+      return;
+    }
+    setOwnerError(undefined);
+    go({ owner: value });
   };
   return (
     <>
@@ -112,6 +131,7 @@ export function ArtifactsScreen() {
             label="Owner ID"
             value={ownerText}
             maxLength={100}
+            error={ownerError}
             onChange={(event) => setOwnerText(event.target.value)}
           />
           <Button intent="secondary" type="submit">

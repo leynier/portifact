@@ -138,8 +138,11 @@ export function OperationsScreen() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {items.map((item) => (
-                    <TableRow key={item.id}>
+                  {items.map((item, position) => (
+                    // Suppressions carry no ID by design (an ID from the address's hash would
+                    // confirm a guess); the list only ever grows at its end, so the position is
+                    // stable.
+                    <TableRow key={position}>
                       <TableCell label="Address">{item.hint}</TableCell>
                       <TableCell label="Reason">{item.reason}</TableCell>
                       <TableCell label="Since">{date(item.createdAt)}</TableCell>

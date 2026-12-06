@@ -41,7 +41,11 @@ export interface Page<T> {
   next: string | null;
 }
 
-/** A list read page by page: the first page whenever `key` changes, more on request. */
+/**
+ * A list read page by page: the first page whenever `key` changes, more on request. Each `key`
+ * starts a new generation; an answer or failure of an earlier one is dropped, so a "Load more"
+ * still pending when the filter changed never adds its rows or its cursor to the new list.
+ */
 export function usePaged<T>(key: string, load: (cursor: string | null) => Promise<Page<T>>) {
   const [items, setItems] = useState<T[]>([]);
   const [next, setNext] = useState<string | null>(null);
@@ -49,7 +53,9 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(load);
   latest.current = load;
+  const generation = useRef(0);
   useEffect(() => {
+    generation.current += 1;
     let live = true;
     setItems([]);
     setNext(null);
@@ -73,15 +79,18 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
   }, [key]);
   const more = useCallback(() => {
     if (next === null) return;
+    const started = generation.current;
     setStatus("more");
     latest
       .current(next)
       .then((page) => {
+        if (generation.current !== started) return;
         setItems((before) => [...before, ...page.items]);
         setNext(page.next);
         setStatus("idle");
       })
       .catch((cause: unknown) => {
+        if (generation.current !== started) return;
         setError(failure(cause).message);
         setStatus("error");
       });

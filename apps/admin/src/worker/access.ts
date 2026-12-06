@@ -28,12 +28,13 @@ import type { Env } from "./env.ts";
 export const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
 
 export const ACCESS_KEYS = {
-  /** A key set younger than this is used without asking again. */
+  /**
+   * A key set younger than this is used without asking again. Once it is older nothing verifies
+   * until a fetch works again: an old set never outlives a failed refresh.
+   */
   cacheMs: 60 * 60_000,
   /** At most one fetch per isolate in this time, whether the last one worked or not. */
   refetchMs: 60_000,
-  /** A set that once worked keeps verifying this long while fetching fails. */
-  staleMs: 24 * 60 * 60_000,
   /** Seconds of clock difference tolerated on `exp`, `nbf` and `iat`. */
   clockSkewSeconds: 60,
 } as const;
@@ -99,7 +100,7 @@ async function keySet(
   if (!fresh && usable && now - usable.at < ACCESS_KEYS.cacheMs) return usable.keys;
   await refresh(fetch, url, now);
   const after = cached?.url === url ? cached : null;
-  if (after && now - after.at < ACCESS_KEYS.staleMs) return after.keys;
+  if (after && now - after.at < ACCESS_KEYS.cacheMs) return after.keys;
   return null;
 }
 
@@ -170,6 +171,14 @@ async function verifyToken(
     }
   }
   if (payload === "unavailable") return { ok: false, reason: "keys_unavailable" };
+  // jose checks `iat` is a number but lets one in the future through: a token issued later than
+  // the clock allows is refused like any other bad claim.
+  if (
+    typeof payload.iat !== "number" ||
+    payload.iat > Math.floor(now / 1000) + ACCESS_KEYS.clockSkewSeconds
+  ) {
+    return { ok: false, reason: "claims" };
+  }
   return isAdminEmail(payload.email, allowlist)
     ? { ok: true, email: payload.email.toLowerCase() }
     : { ok: false, reason: "not_allowed" };

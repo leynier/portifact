@@ -12,7 +12,6 @@ import {
 } from "@portifact/contracts";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { decodeCursor, encodeCursor } from "@portifact/domain";
-import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type AdminPage,
@@ -199,6 +198,34 @@ describe("users", () => {
     expect(after?.[0]).toBe(bulk.items.at(-1)?.id);
   });
 
+  it("lists the exact match once, first, in a slot of its own", async () => {
+    // More accounts whose email contains the query than a page holds, and the exact one last.
+    await env.DB.prepare(
+      `with recursive n(i) as (select 1 union all select i + 1 from n where i < ${ADMIN_LIMITS.pageSize + 10})
+       insert into users (id, name, email, email_verified, created_at, updated_at)
+       select 'ex_' || printf('%03d', i), 'Twin', 'p' || i || 'twin@exact.test', 1, ${NOW}, ${NOW} from n`,
+    ).run();
+    await env.DB.prepare(
+      `insert into users (id, name, email, email_verified, created_at, updated_at)
+       values ('ex_999', 'Twin', 'twin@exact.test', 1, ${NOW}, ${NOW})`,
+    ).run();
+    const pages: AdminPage<{ id: string }>[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: AdminPage<{ id: string }> = await listAdminUsers(global(), {
+        query: "twin@exact.test",
+        cursor,
+      });
+      pages.push(page);
+      cursor = page.next;
+    } while (cursor !== null);
+    expect(pages[0]?.items[0]?.id).toBe("ex_999");
+    expect(pages.every((page) => page.items.length <= ADMIN_LIMITS.pageSize)).toBe(true);
+    const ids = pages.flatMap((page) => page.items.map((item) => item.id));
+    expect(ids).toHaveLength(ADMIN_LIMITS.pageSize + 11);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("shows an account's plan, usage, workspaces, artifacts and live sessions, never content", async () => {
     const detail = await getAdminUser(regions(), alice.id, NOW);
     expect(detail).not.toBeNull();
@@ -272,6 +299,37 @@ describe("workspaces", () => {
     }
     const none = await listAdminWorkspaces(global(), { query: "no-such-workspace", cursor: null });
     expect(none).toEqual({ items: [], next: null });
+  });
+
+  it("lists the exact workspace once, first, in a slot of its own", async () => {
+    const twin = `twin-${crypto.randomUUID().slice(0, 8)}`;
+    for (let i = 0; i < ADMIN_LIMITS.pageSize + 5; i += 1) {
+      const created = await createWorkspace(global(), {
+        slug: `${twin}-${String(i).padStart(2, "0")}`,
+        name: "Twin",
+        adminUserId: admin.id,
+        now: NOW,
+        region: "default",
+      });
+      if (!created.ok) throw new Error(created.message);
+    }
+    const exact = await createWorkspace(global(), {
+      slug: twin,
+      name: "Twin",
+      adminUserId: admin.id,
+      now: NOW,
+      region: "default",
+    });
+    if (!exact.ok) throw new Error(exact.message);
+    const all = await everything((cursor) =>
+      listAdminWorkspaces(global(), { query: twin, cursor }),
+    );
+    const first = await listAdminWorkspaces(global(), { query: twin, cursor: null });
+    expect(first.items[0]?.id).toBe(exact.value.id);
+    expect(first.items).toHaveLength(ADMIN_LIMITS.pageSize);
+    const ids = all.map((item) => item.id);
+    expect(ids).toHaveLength(ADMIN_LIMITS.pageSize + 6);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("pages every workspace once", async () => {
@@ -561,11 +619,29 @@ describe("operations", () => {
     ]);
   });
 
-  it("lists suppressions in effect by their hint, never the hash", async () => {
-    const all = await everything((cursor) => listAdminSuppressions(global(), { now: NOW, cursor }));
+  it("lists suppressions in effect by their hint, with nothing of the hash", async () => {
+    const cursors: string[] = [];
+    const all = await everything(async (cursor) => {
+      const page = await listAdminSuppressions(global(), { now: NOW, cursor });
+      if (page.next !== null) cursors.push(page.next);
+      return page;
+    });
     expect(all).toHaveLength(ADMIN_LIMITS.pageSize + 1);
-    expect(all.every((item) => item.id.length === 12)).toBe(true);
-    expect(JSON.stringify(all)).not.toContain("f".repeat(20));
+    expect(new Set(all.map((item) => item.hint)).size).toBe(all.length);
+    for (const item of all) {
+      expect(Object.keys(item).sort()).toEqual([
+        "createdAt",
+        "expiresAt",
+        "hint",
+        "reason",
+        "updatedAt",
+      ]);
+    }
+    // A cursor holds only the expiry and the row's number, never a string of the hash.
+    expect(cursors.length).toBeGreaterThan(0);
+    for (const cursor of cursors) expect(decodeCursor(cursor, ["n", "n"])).not.toBeNull();
+    const seen = JSON.stringify(all) + cursors.map((cursor) => atob(cursor)).join("");
+    expect(seen).not.toMatch(/[0-9]{4}f{4}/);
   });
 
   it("lists custom domains without their token, and the block list", async () => {
@@ -629,12 +705,103 @@ describe("operations", () => {
   });
 });
 
+/** A D1 binding that records each statement and its parameters, to read its query plan. */
+function recording(d1: D1Database, seen: { sql: string; params: unknown[] }[]): D1Database {
+  const bound = <T extends object>(target: T, prop: string | symbol) => {
+    const value: unknown = Reflect.get(target, prop, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  return new Proxy(d1, {
+    get(target, prop) {
+      if (prop !== "prepare") return bound(target, prop);
+      return (query: string) => {
+        const entry = { sql: query, params: [] as unknown[] };
+        seen.push(entry);
+        const statement = target.prepare(query);
+        return new Proxy(statement, {
+          get(inner, name) {
+            if (name !== "bind") return bound(inner, name);
+            return (...params: unknown[]) => {
+              entry.params = params;
+              return inner.bind(...params);
+            };
+          },
+        });
+      };
+    },
+  });
+}
+
+async function plans(
+  read: (regions: ReturnType<typeof regionsFromEnv>) => Promise<unknown>,
+  table: string,
+): Promise<string[]> {
+  const seen: { sql: string; params: unknown[] }[] = [];
+  await read(regionsFromEnv({ ...env, DB: recording(env.DB, seen) }));
+  const mine = seen.filter((entry) => entry.sql.includes(`from "${table}"`));
+  expect(mine.length).toBeGreaterThan(0);
+  return Promise.all(
+    mine.map(async (entry) => {
+      const rows = await env.DB.prepare(`explain query plan ${entry.sql}`)
+        .bind(...entry.params)
+        .all<{ detail: string }>();
+      return rows.results.map((row) => row.detail).join("\n");
+    }),
+  );
+}
+
+describe("bounded reads", () => {
+  // Each list's order is one an index serves, so `LIMIT` ends the read: no table scan, no sort.
+  const bounded = (plan: string, index: string) => {
+    expect(plan).toContain(`USING INDEX ${index}`);
+    expect(plan).not.toContain("TEMP B-TREE");
+    expect(plan).not.toMatch(/SCAN /);
+  };
+
+  it("pages an owner's artifacts along the owner's index, from the first page or a cursor", async () => {
+    for (const [state, cursor] of [
+      [null, null],
+      [null, encodeCursor([0, "active", 7])],
+      ["active", null],
+      ["active", encodeCursor([0, "active", 7])],
+    ] as const) {
+      for (const plan of await plans(
+        (r) => listAdminArtifacts(r, { state, ownerId: "u_x", region: "default", cursor }),
+        "artifacts",
+      )) {
+        bounded(plan, "artifacts_owner_state_idx");
+      }
+    }
+  });
+
+  it("pages reports of every status, or of one, along the status index", async () => {
+    for (const status of [null, "open"] as const) {
+      for (const cursor of [null, encodeCursor([NOW, 7])]) {
+        for (const plan of await plans(
+          (r) => listAdminReports(r.global, { status, cursor }),
+          "abuse_reports",
+        )) {
+          bounded(plan, "abuse_reports_status_idx");
+        }
+      }
+    }
+  });
+
+  it("pages suppressions along the expiry index", async () => {
+    for (const cursor of [null, encodeCursor([NOW + DAY, 7])]) {
+      for (const plan of await plans(
+        (r) => listAdminSuppressions(r.global, { now: NOW, cursor }),
+        "email_suppressions",
+      )) {
+        bounded(plan, "email_suppressions_expires_idx");
+      }
+    }
+  });
+});
+
 it("ignores a cursor made for another list", async () => {
   const page = await listAdminUsers(global(), { query: null, cursor: encodeCursor([1, 2]) });
   expect(page.items.length).toBeGreaterThan(0);
-  await expect(
-    global().select().from(schema.users).where(eq(schema.users.id, "x")),
-  ).resolves.toEqual([]);
 });
 
 it("keeps the table's kinds equal to the contract's", async () => {

@@ -48,7 +48,7 @@ import {
   encodeCursor,
   trafficCycle,
 } from "@portifact/domain";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { artifactHandles } from "./actors.ts";
 import { getBudgetState, listBudgetAlerts } from "./budget.ts";
 import { openHold } from "./legal-holds.ts";
@@ -77,13 +77,14 @@ function pageOf<T>(rows: T[], keys: (row: T) => CursorKeys): AdminPage<T> {
 
 /**
  * A searched page over a window read in key order: at most `WINDOW` rows examined, the matches
- * kept up to a page. The cursor is the key of the last row examined, so the next page resumes
+ * kept up to `size`. The cursor is the key of the last row examined, so the next page resumes
  * there even when this one found nothing; the list ends when a window comes back short.
  */
 function windowPage<T>(
   window: T[],
   matches: (row: T) => boolean,
   keys: (row: T) => CursorKeys,
+  size: number = PAGE,
 ): AdminPage<T> {
   const items: T[] = [];
   let examined: T | undefined;
@@ -91,14 +92,20 @@ function windowPage<T>(
     examined = row;
     if (!matches(row)) continue;
     items.push(row);
-    if (items.length === PAGE) break;
+    if (items.length === size) break;
   }
   const more =
-    items.length === PAGE
+    items.length === size
       ? examined !== window.at(-1) || window.length === WINDOW
       : window.length === WINDOW;
   return { items, next: more && examined !== undefined ? encodeCursor(keys(examined)) : null };
 }
+
+/**
+ * SQLite's own row key. Lists whose order an index serves only with it (an index's entries end
+ * with the rowid) page on it, so `LIMIT` bounds the rows read; it is never derived from content.
+ */
+const rowid = sql<number>`rowid`;
 
 const contains = (value: string, query: string) =>
   value.toLowerCase().includes(query.toLowerCase());
@@ -279,7 +286,8 @@ function userItem(row: { id: string; name: string; email: string; createdAt: unk
 
 /**
  * Accounts in ID order, or those whose ID, email or name contains `query`. A search's first page
- * starts with the exact match by ID or email, found by index wherever it is.
+ * starts with the exact match by ID or email, found by index wherever it is, in a slot of its own;
+ * every page leaves it out of the window, so it is listed once.
  */
 export async function listAdminUsers(
   global: GlobalDb,
@@ -298,22 +306,24 @@ export async function listAdminUsers(
     return pageOf(rows.map(userItem), (row) => [row.id]);
   }
   const query = input.query;
-  const window = (
-    await global.select(userColumns).from(u).where(from).orderBy(asc(u.id)).limit(WINDOW)
-  ).map(userItem);
-  const page = windowPage(
-    window,
-    (row) => contains(row.id, query) || contains(row.email, query) || contains(row.name, query),
-    (row) => [row.id],
-  );
-  if (after !== undefined) return page;
   const [exact] = await global
     .select(userColumns)
     .from(u)
     .where(or(eq(u.id, query), eq(u.email, query.toLowerCase())))
     .limit(1);
-  if (exact && !page.items.some((item) => item.id === exact.id))
-    page.items.unshift(userItem(exact));
+  const first = after === undefined && exact !== undefined;
+  const window = (
+    await global.select(userColumns).from(u).where(from).orderBy(asc(u.id)).limit(WINDOW)
+  ).map(userItem);
+  const page = windowPage(
+    window,
+    (row) =>
+      row.id !== exact?.id &&
+      (contains(row.id, query) || contains(row.email, query) || contains(row.name, query)),
+    (row) => [row.id],
+    first ? PAGE - 1 : PAGE,
+  );
+  if (first) page.items.unshift(userItem(exact));
   return page;
 }
 
@@ -396,7 +406,10 @@ function workspaceItem(row: {
   return { ...row, region: regionOf(row.region), members: num(row.members) };
 }
 
-/** Workspaces in ID order, or those whose ID, slug or name contains `query`. */
+/**
+ * Workspaces in ID order, or those whose ID, slug or name contains `query`; the exact match by ID
+ * or slug as for accounts, first and once.
+ */
 export async function listAdminWorkspaces(
   global: GlobalDb,
   input: { query: string | null; cursor: string | null },
@@ -414,6 +427,12 @@ export async function listAdminWorkspaces(
     return pageOf(rows.map(workspaceItem), (row) => [row.id]);
   }
   const query = input.query;
+  const [exact] = await global
+    .select({ id: w.id })
+    .from(w)
+    .where(or(eq(w.id, query), eq(w.slug, query.toLowerCase())))
+    .limit(1);
+  const first = after === undefined && exact !== undefined;
   // Members are counted for the matches only, after the window is filtered.
   const window = await global
     .select({ id: w.id, slug: w.slug, name: w.name })
@@ -423,18 +442,14 @@ export async function listAdminWorkspaces(
     .limit(WINDOW);
   const page = windowPage(
     window,
-    (row) => contains(row.id, query) || contains(row.slug, query) || contains(row.name, query),
+    (row) =>
+      row.id !== exact?.id &&
+      (contains(row.id, query) || contains(row.slug, query) || contains(row.name, query)),
     (row) => [row.id],
+    first ? PAGE - 1 : PAGE,
   );
   const ids = page.items.map((row) => row.id);
-  if (after === undefined) {
-    const [exact] = await global
-      .select({ id: w.id })
-      .from(w)
-      .where(or(eq(w.id, query), eq(w.slug, query.toLowerCase())))
-      .limit(1);
-    if (exact && !ids.includes(exact.id)) ids.unshift(exact.id);
-  }
+  if (first) ids.unshift(exact.id);
   if (ids.length === 0) return { items: [], next: page.next };
   const rows = await global.select(workspaceColumns()).from(w).where(inArray(w.id, ids));
   const byId = new Map(rows.map((row) => [row.id, workspaceItem(row)]));
@@ -546,7 +561,8 @@ async function artifactItems(
 
 /**
  * Artifacts in each region in ID order, the regions one after the other, filtered by state, owner
- * and region. With an owner the owner's index bounds the read; a state alone filters a window.
+ * and region. With an owner the list follows `artifacts_owner_state_idx`, by state and then rowid,
+ * so the read stops at a page; a state alone filters a window.
  */
 export async function listAdminArtifacts(
   regions: Regions,
@@ -558,30 +574,39 @@ export async function listAdminArtifacts(
   },
 ): Promise<AdminPage<AdminArtifactItem>> {
   const all = regions.all();
-  const after = decodeCursor(input.cursor, ["n", "s"]);
+  const byOwner = input.ownerId !== null;
+  const after = decodeCursor(input.cursor, byOwner ? ["n", "s", "n"] : ["n", "s"]);
   const startRegion = after ? (after[0] as number) : 0;
   if (startRegion < 0 || startRegion >= all.length) return { items: [], next: null };
   const a = schema.artifacts;
   for (let index = startRegion; index < all.length; index += 1) {
     const handles = all[index] as RegionHandles;
     if (input.region !== null && handles.region !== input.region) continue;
-    const from = after && index === startRegion ? gt(a.id, after[1] as string) : undefined;
+    const resume = after && index === startRegion ? after : null;
+    const from = resume ? gt(a.id, resume[1] as string) : undefined;
     const keys = (row: { id: string }): CursorKeys => [index, row.id];
     let page: AdminPage<ArtifactRow>;
     if (input.ownerId !== null) {
+      // The range on `state` lets the index start at the cursor instead of reading up to it.
       const rows = await handles.db
-        .select(artifactColumns)
+        .select({ ...artifactColumns, rowid })
         .from(a)
         .where(
           and(
             eq(a.ownerId, input.ownerId),
             input.state === null ? undefined : eq(a.state, input.state),
-            from,
+            resume
+              ? and(
+                  gte(a.state, resume[1] as ArtifactState),
+                  or(gt(a.state, resume[1] as ArtifactState), sql`rowid > ${resume[2] as number}`),
+                )
+              : undefined,
           ),
         )
-        .orderBy(asc(a.id))
+        .orderBy(asc(a.state), asc(rowid))
         .limit(PAGE + 1);
-      page = pageOf(rows, keys);
+      const owned = pageOf(rows, (row) => [index, row.state, row.rowid]);
+      page = { items: owned.items.map(({ rowid: _, ...row }) => row), next: owned.next };
     } else if (input.state === null) {
       page = pageOf(
         await handles.db
@@ -607,7 +632,8 @@ export async function listAdminArtifacts(
     const nextRegion = all.findIndex(
       (other, i) => i > index && (input.region === null || other.region === input.region),
     );
-    const next = page.next ?? (nextRegion === -1 ? null : encodeCursor([nextRegion, ""]));
+    const handOver: CursorKeys = byOwner ? [nextRegion, "", 0] : [nextRegion, ""];
+    const next = page.next ?? (nextRegion === -1 ? null : encodeCursor(handOver));
     if (items.length > 0 || page.next !== null || nextRegion === -1) return { items, next };
   }
   return { items: [], next: null };
@@ -765,30 +791,40 @@ function reportItem(row: ReportRow): AdminReportItem {
   };
 }
 
-/** Abuse reports, newest first, of one status or all. */
+/**
+ * Abuse reports, newest first, of one status or all. Each status is read through
+ * `abuse_reports_status_idx` in its own order (time, then rowid), at most a page each, and all
+ * statuses are merged in memory, so no read sorts or scans the table.
+ */
 export async function listAdminReports(
   global: GlobalDb,
   input: { status: AdminReportItem["status"] | null; cursor: string | null },
 ): Promise<AdminPage<AdminReportItem>> {
   const r = schema.abuseReports;
-  const after = decodeCursor(input.cursor, ["n", "s"]);
-  const rows = await global
-    .select()
-    .from(r)
-    .where(
-      and(
-        input.status === null ? undefined : eq(r.status, input.status),
-        after
-          ? or(
-              lt(r.createdAt, after[0] as number),
-              and(eq(r.createdAt, after[0] as number), lt(r.id, after[1] as string)),
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(desc(r.createdAt), desc(r.id))
-    .limit(PAGE + 1);
-  return pageOf(rows.map(reportItem), (row) => [row.createdAt, row.id]);
+  const after = decodeCursor(input.cursor, ["n", "n"]);
+  const statuses = input.status === null ? r.status.enumValues : [input.status];
+  const read = (status: AdminReportItem["status"]) =>
+    global
+      .select({ row: r, rowid })
+      .from(r)
+      .where(
+        and(
+          eq(r.status, status),
+          after
+            ? and(
+                lte(r.createdAt, after[0] as number),
+                or(lt(r.createdAt, after[0] as number), sql`rowid < ${after[1] as number}`),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(desc(r.createdAt), desc(rowid))
+      .limit(PAGE + 1);
+  const rows = (await Promise.all(statuses.map(read)))
+    .flat()
+    .sort((x, y) => y.row.createdAt - x.row.createdAt || y.rowid - x.rowid);
+  const page = pageOf(rows, (entry) => [entry.row.createdAt, entry.rowid]);
+  return { items: page.items.map((entry) => reportItem(entry.row)), next: page.next };
 }
 
 /**
@@ -941,42 +977,41 @@ export async function listAdminFindings(
 }
 
 /**
- * Suppressions in effect, oldest first, by the masked hint the table keeps: the address is
- * stored only as a hash, and the cursor and the ID carry only the hash's first 12 characters, as
- * the operator tool shows it.
+ * Suppressions in effect, the soonest to end first, by the masked hint the table keeps. The
+ * address is stored only as an unsalted hash, which would confirm a guessed address, so nothing
+ * derived from it leaves: the list pages on `email_suppressions_expires_idx` (expiry, then rowid).
  */
 export async function listAdminSuppressions(
   global: GlobalDb,
   input: { now: number; cursor: string | null },
 ): Promise<AdminPage<AdminSuppressionItem>> {
   const s = schema.emailSuppressions;
-  const after = decodeCursor(input.cursor, ["n", "s"]);
-  const prefix = sql`substr(${s.emailHash}, 1, 12)`;
+  const after = decodeCursor(input.cursor, ["n", "n"]);
   const rows = await global
-    .select()
+    .select({
+      hint: s.hint,
+      reason: s.reason,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+      expiresAt: s.expiresAt,
+      rowid,
+    })
     .from(s)
     .where(
       and(
         gt(s.expiresAt, input.now),
         after
-          ? or(
-              gt(s.createdAt, after[0] as number),
-              and(eq(s.createdAt, after[0] as number), sql`${prefix} > ${after[1] as string}`),
+          ? and(
+              gte(s.expiresAt, after[0] as number),
+              or(gt(s.expiresAt, after[0] as number), sql`rowid > ${after[1] as number}`),
             )
           : undefined,
       ),
     )
-    .orderBy(asc(s.createdAt), asc(s.emailHash))
+    .orderBy(asc(s.expiresAt), asc(rowid))
     .limit(PAGE + 1);
-  const items = rows.map((row) => ({
-    id: row.emailHash.slice(0, 12),
-    hint: row.hint,
-    reason: row.reason,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    expiresAt: row.expiresAt,
-  }));
-  return pageOf(items, (row) => [row.createdAt, row.id]);
+  const page = pageOf(rows, (row) => [row.expiresAt, row.rowid]);
+  return { items: page.items.map(({ rowid: _, ...item }) => item), next: page.next };
 }
 
 /** Custom domains by hostname, every state; the TXT token stays out. */

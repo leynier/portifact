@@ -249,7 +249,6 @@ export type AdminFindingItem = z.infer<typeof AdminFindingItem>;
 export const AdminFindingPage = page(AdminFindingItem);
 
 export const AdminSuppressionItem = z.object({
-  id: z.string(),
   hint: z.string(),
   reason: z.string(),
   createdAt: ms,

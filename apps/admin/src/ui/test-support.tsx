@@ -240,7 +240,6 @@ export function answers(): Record<string, () => Response> {
     "GET /api/suppressions": ok(
       page([
         {
-          id: "0123456789ab",
           hint: "a***@example.com",
           reason: "hard_bounce",
           createdAt: T,

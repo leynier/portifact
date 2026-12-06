@@ -118,6 +118,50 @@ describe("the screens", () => {
     await noViolations(view.container);
   });
 
+  it("refuses an owner that is not an ID before it reaches the address or a request", async () => {
+    const { calls, view } = renderAt("/artifacts");
+    await screen.findByRole("link", { name: "Launch plan" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Owner ID" }), {
+      target: { value: "someone@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    expect(await screen.findByText(/Use an account or workspace ID/)).toBeTruthy();
+    expect(window.location.search).toBe("");
+    expect(calls.some((call) => call.url.includes("owner"))).toBe(false);
+    await noViolations(view.container);
+    view.unmount();
+    const opened = renderAt("/artifacts?owner=someone%40example.com");
+    expect(await screen.findByText(/Use an account or workspace ID/)).toBeTruthy();
+    expect(await screen.findByText("No artifacts match.")).toBeTruthy();
+    expect(opened.calls.some((call) => call.url.startsWith("/api/artifacts"))).toBe(false);
+  });
+
+  it("drops a pending page of the list a filter replaced", async () => {
+    let release: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const table = answers();
+    const second = table["GET /api/artifacts?cursor=cursor-1"] as () => Response;
+    table["GET /api/artifacts?cursor=cursor-1"] = (() => pending) as unknown as () => Response;
+    table["GET /api/artifacts?owner=u_alice"] = table["GET /api/artifacts"] as () => Response;
+    const { calls } = renderAt("/artifacts", table);
+    await screen.findByRole("link", { name: "Launch plan" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Owner ID" }), {
+      target: { value: "u_alice" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+    await waitFor(() => expect(calls.at(-1)?.url).toBe("/api/artifacts?owner=u_alice"));
+    await screen.findByRole("link", { name: "Launch plan" });
+    release(second());
+    await pending;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("link", { name: "Second" })).toBeNull();
+    // The new list keeps its own cursor, not the stale page's end.
+    expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+  });
+
   it("shows an artifact's metadata and counts only", async () => {
     const { view } = renderAt("/artifacts/abcdefghij");
     await heading("Launch plan");
