@@ -33,6 +33,13 @@ export default defineConfig<{ engine: EngineProfile }>({
       name: "chromium-3pc-blocked",
       use: {
         ...devices["Desktop Chrome"],
+        // The contexts tests open with `browser.newContext()` run in this shared browser. Without
+        // the switch, Chromium refuses the stack's throwaway certificate on a new connection's
+        // first handshake and only connects after the context's override, so a page's burst of
+        // requests churns through twice the connections the profile's browser opens (which
+        // already has the switch, see fixtures.ts); the two `ERR_TOO_MANY_RETRIES` stylesheet
+        // failures in CI both came from such contexts (docs/testing.md).
+        launchOptions: { args: ["--ignore-certificate-errors"] },
         engine: { blocksThirdPartyCookies: true, reviewWorks: true, chromiumProfile: true },
       },
     },

@@ -385,8 +385,33 @@ interface Fixtures {
   engine: EngineProfile;
 }
 
+/**
+ * Where CI keeps Chromium's network logs (`PF_E2E_NETLOG`, unset locally): one per shared browser
+ * (a worker, so the log of a failed test's worker ends with it) and one per profile browser, kept
+ * only when its test failed. They show what a trace cannot, such as a request resent on one
+ * connection after another (docs/testing.md).
+ */
+const NETLOG_DIR = process.env.PF_E2E_NETLOG ?? "";
+
+function netLogArgs(file: string): string[] {
+  if (NETLOG_DIR === "") return [];
+  mkdirSync(NETLOG_DIR, { recursive: true });
+  return [`--log-net-log=${join(NETLOG_DIR, file)}`, "--net-log-capture-mode=Default"];
+}
+
 export const test = base.extend<Fixtures>({
   engine: [{ blocksThirdPartyCookies: true, reviewWorks: true }, { option: true }],
+  launchOptions: [
+    async ({ launchOptions, browserName }, use, workerInfo) => {
+      if (browserName !== "chromium") {
+        await use(launchOptions);
+        return;
+      }
+      const args = netLogArgs(`browser-${workerInfo.workerIndex}.json`);
+      await use({ ...launchOptions, args: [...(launchOptions.args ?? []), ...args] });
+    },
+    { scope: "worker" },
+  ],
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructuring pattern.
   proxy: async ({}, use) => {
     const server = process.env.PF_E2E_PROXY;
@@ -394,7 +419,7 @@ export const test = base.extend<Fixtures>({
     await use({ server });
   },
   ignoreHTTPSErrors: true,
-  context: async ({ context, engine, playwright, proxy }, use) => {
+  context: async ({ context, engine, playwright, proxy }, use, testInfo) => {
     if (!engine.chromiumProfile) {
       await use(context);
       return;
@@ -408,19 +433,23 @@ export const test = base.extend<Fixtures>({
       join(dir, "Default", "Preferences"),
       JSON.stringify({ profile: { cookie_controls_mode: 1, block_third_party_cookies: true } }),
     );
+    const netLog = `profile-${testInfo.testId}-${testInfo.repeatEachIndex}.json`;
     const persistent = await playwright.chromium.launchPersistentContext(dir, {
       channel: "chromium",
       ...(proxy ? { proxy } : {}),
       ignoreHTTPSErrors: true,
       // Without the switch, Chromium sometimes fails a service worker script fetch on the
       // throwaway certificate before sending it, which ignoreHTTPSErrors does not cover.
-      args: ["--ignore-certificate-errors"],
+      args: ["--ignore-certificate-errors", ...netLogArgs(netLog)],
     });
     try {
       await use(persistent);
     } finally {
       await persistent.close();
       rmSync(dir, { recursive: true, force: true });
+      if (NETLOG_DIR !== "" && testInfo.status === testInfo.expectedStatus) {
+        rmSync(join(NETLOG_DIR, netLog), { force: true });
+      }
     }
   },
   page: async ({ context }, use) => {
