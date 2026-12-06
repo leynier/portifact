@@ -6,8 +6,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
-  // Every artifact origin: <id>.portifact.dev. Needs a proxied wildcard DNS record.
-  "routes": [{ "pattern": "*.portifact.dev/*", "zone_name": "portifact.dev" }],
+  // Every host on the zone: the artifact origins <id>.portifact.dev (a proxied wildcard DNS
+  // record) and, through Cloudflare for SaaS, custom hostnames (decision 0006). Never add a more
+  // specific route on the zone: a customer's proxied CNAME could then skip this Worker.
+  "routes": [{ "pattern": "*/*", "zone_name": "portifact.dev" }],
   // Secret, set with `wrangler secret put`: READ_SESSION_SECRET signs read session cookies
   // (docs/releasing.md). Without it protected artifacts answer 503 and public ones still work.
   "vars": {

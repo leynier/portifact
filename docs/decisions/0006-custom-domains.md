@@ -180,6 +180,8 @@ About 6 PRs and 8 days. P7.1 to P7.3 are sequential; P7.4 and P7.5 can run in pa
 
 Run once, on real resources, before P7.6 ships. None of it was run by the spike.
 
+Progress (2026-12-06): step 1 done (Cloudflare for SaaS enabled on `portifact.dev`: usage based, US$0 a month base, the account's card authorized for use past the free quota; the quota then read `allocated: 50000`, `hard_cap: 100000`); step 2 done (`domains.portifact.dev` is a proxied `AAAA 100::` and the fallback origin); step 3 in the pull request that widens the route; step 4 done (the token reads `custom_hostnames` on `portifact.dev` and gets 403 on `portifact.com` and on `portifact.dev`'s DNS records; set as `CF_HOSTNAMES_TOKEN` on `portifact-app` and `portifact-jobs`). The zone's Always Use HTTPS is off.
+
 1. In the dashboard, enable Cloudflare for SaaS on `portifact.dev` and read what it asks (billing method, terms) before accepting.
 2. Create `domains.portifact.dev` as a proxied `AAAA 100::` and set it as the fallback origin; confirm it turns Active.
 3. Change the content Worker's route to `*/*` on `portifact.dev` in a branch and deploy to check `<id>.portifact.dev`, the apex and `domains.portifact.dev` still answer as before.
