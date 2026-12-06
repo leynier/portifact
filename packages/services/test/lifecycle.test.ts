@@ -476,6 +476,7 @@ describe("purging archives", () => {
       prunedTrafficCounters: 0,
       prunedEmailCounters: 0,
       prunedEmailSuppressions: 0,
+      prunedAdminEvents: 0,
       planGraces: 0,
       graceNotices: 0,
       redatedPlans: 0,

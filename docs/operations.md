@@ -1,6 +1,6 @@
 # Operations
 
-How the operator handles abuse reports and suspensions (plan section 13), how storage is verified and a database backup restored (plan section 10), the budget alerts and protection (plan section 12), the email quota and suppressions (plan section 17), and owners' plans (premium plan section 3, F1 and F2). There is no operator web UI: every operator action runs from the operator's machine through the operator tool.
+How the operator handles abuse reports and suspensions (plan section 13), how storage is verified and a database backup restored (plan section 10), the budget alerts and protection (plan section 12), the email quota and suppressions (plan section 17), and owners' plans (premium plan section 3, F1 and F2). Every operator action runs from the operator's machine through the operator tool; the read-only admin panel at `admin.portifact.com` (below, decision 0030) only looks.
 
 ## Why a local tool and not an operator account
 
@@ -9,6 +9,20 @@ The operator tool (`apps/jobs/scripts/operator.ts`) talks to the production D1 d
 - No new privileged route exists on `portifact.com`. A stolen dashboard session, an XSS in the dashboard or a bug in a route guard cannot reach a suspension endpoint, because there is none.
 - The credential is the one that can already deploy and migrate the database, so it adds no new secret and no new trust: whoever holds it could change the data anyway.
 - Every command calls the same services in `packages/services/src/moderation.ts` that the tests cover, so suspensions follow the same guarded, idempotent writes as everything else, and each one is recorded in `lifecycle_events` (`suspended`, `reinstated`) and in `suspensions`.
+
+## The admin panel
+
+`https://admin.portifact.com` ([decision 0030](decisions/0030-admin-panel.md)) shows what the operator tool reads, in a browser, and changes nothing: actions stay in the operator tool until a later pull request adds them, and restoring a backup stays CLI only. Open it and sign in with GitHub through Cloudflare Access (the one allowed address; sessions last 8 hours; "Sign out" at the bottom of the sidebar is Access's own logout). It covers every region the same way and names each owner's region.
+
+- **Overview**: accounts, workspaces, active artifacts, storage and this month's traffic, in total and per region, and the budget.
+- **Users**: search by email, name or account ID (part of any), then an account's plan and usage, workspaces, personal artifacts, live session count and whether it is suspended.
+- **Workspaces**: search by slug, name or ID, then members (the first 50), pending invitations as a count, artifacts and the plan.
+- **Artifacts**: filter by state, region and owner ID; an artifact's page shows its metadata, versions and sizes, its hold, and counts of readers, share links, comments, access log openings, page views and its artifact data's reported size. Never its files, comments, attachments, documents, readers' addresses or who opened it.
+- **Moderation**: abuse reports by status (a report's page shows the reporter's own text, never their email), open suspensions and legal holds (without the ground or the addresses a hold keeps; the operator tool's `hold` prints those for an authority).
+- **Operations**: the budget and this cycle's alerts, storage findings, email suppressions (masked hints), custom domains and blocked names.
+- **Admin log**: every detail page opened and every search made in the panel, with the Access email, kept two years. A search is recorded by its kind only, never what was searched for.
+
+Lists load 50 at a time ("Load more"); a search that matches little may show an empty page with "Load more" while it walks past rows that do not match, because each page reads a bounded window. A page the panel cannot record in the admin log is not shown: the panel answers "Something went wrong" instead. If the panel answers `403` while Access let you in, the Worker refused the Access token: its log has `admin_refused` with a reason (`configuration` means `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAILS` in `apps/admin/wrangler.jsonc` is missing or unusable; `not_allowed` an address outside `ADMIN_EMAILS`; `keys_unavailable` that the team's signing keys could not be fetched). Adding a person means adding their address both to the Access application's policy and to `ADMIN_EMAILS`, in a pull request.
 
 ## Running it
 

@@ -45,6 +45,12 @@ jobs:
       - name: Validate the data Worker bundle
         working-directory: apps/data
         run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/data-worker"
+      # The admin panel's Worker serves its own built app (decision 0030), so it is built first.
+      - name: Validate the admin Worker bundle
+        working-directory: apps/admin
+        run: |
+          bun run build
+          npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/admin-worker"
 
   test:
     name: test (${{ matrix.group }})

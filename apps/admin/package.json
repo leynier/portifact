@@ -1,0 +1,43 @@
+{
+  "name": "@portifact/admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Worker for admin.portifact.com: the operator's read-only admin panel behind Cloudflare Access.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
+    "test": "vitest run --coverage && vitest run --coverage --config vitest.ui.config.ts"
+  },
+  "dependencies": {
+    "@portifact/contracts": "workspace:*",
+    "@portifact/db": "workspace:*",
+    "@portifact/domain": "workspace:*",
+    "@portifact/services": "workspace:*",
+    "@portifact/ui": "workspace:*",
+    "jose": "^6.2.19",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-istanbul": "catalog:",
+    "axe-core": "catalog:",
+    "happy-dom": "catalog:",
+    "tailwindcss": "^4.0.0",
+    "typescript": "catalog:",
+    "vite": "^8.4.1",
+    "vitest": "catalog:",
+    "wrangler": "^4.170.0"
+  }
+}
