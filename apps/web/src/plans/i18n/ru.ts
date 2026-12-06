@@ -12,6 +12,7 @@ export const planTextRu = {
   "plans.summary.team": "Для команд, которые публикуют вместе",
   "plans.summary.enterprise": "Для организаций со своими условиями",
   "plans.included": "Включено",
+  "plans.everythingIn": "Всё из тарифа {plan}, а также:",
   "plans.includedFree": "Публикация, управление доступом, версии, комментарии и проверка",
   "plans.comingSoon": "Скоро",
   "plans.action.free": "Войти и начать",

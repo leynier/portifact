@@ -37,6 +37,11 @@ test("the landing shows the plans from its navigation, accessible in both themes
     "href",
     signInHref ?? "",
   );
+  // Each paid plan lists only what it adds over the plan before it.
+  const team = section.getByRole("article", { name: "Team" });
+  const teamAdds = team.getByRole("list", { name: "Everything in Pro, plus:" });
+  await expect(teamAdds).toContainText("Using workspaces");
+  await expect(teamAdds).not.toContainText("Pinning artifacts");
   const table = section.getByRole("table", { name: "Limits of each plan" });
   await expect(table.getByRole("rowheader", { name: "Active artifacts" })).toBeVisible();
   await expect(table.locator('td[data-plan="pro"][data-limit="activeArtifacts"]')).toHaveText(
@@ -55,6 +60,11 @@ test("the landing's plans are prerendered in every language", async ({ page }) =
     section.getByRole("link", { name: "Solicitar acceso al plan Team" }),
   ).toHaveAttribute("href", planRequestHref("team"));
   await expect(section.getByRole("table", { name: "Límites de cada plan" })).toBeVisible();
+  await expect(
+    section
+      .getByRole("article", { name: "Enterprise" })
+      .getByRole("list", { name: "Todo lo de Team, más:" }),
+  ).toBeVisible();
 });
 
 test("the dashboard's Plan page shows the account's plan and requests the others by email", async ({
@@ -77,6 +87,11 @@ test("the dashboard's Plan page shows the account's plan and requests the others
   await expect(current.getByRole("definition").first()).toHaveText("Pro");
   const all = page.getByRole("region", { name: "All plans" });
   await expect(all.getByRole("article", { name: "Pro" })).toContainText("Current plan");
+  await expect(
+    all
+      .getByRole("article", { name: "Pro" })
+      .getByRole("list", { name: "Everything in Free, plus:" }),
+  ).toContainText("Pinning artifacts");
   // The current plan is not requested again; the other paid plans are, by email.
   await expect(all.getByRole("link", { name: /^Request access/ })).toHaveCount(2);
   await expect(all.getByRole("link", { name: "Request access to the Team plan" })).toHaveAttribute(

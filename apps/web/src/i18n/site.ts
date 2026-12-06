@@ -195,7 +195,7 @@ function renderPlans(document: Document, locale: LocaleCode): void {
         name: summary.name,
         summary: summary.summary,
         price: summary.price,
-        includedLabel: text["plans.included"],
+        includedLabel: summary.includedLabel,
         included: summary.included,
         comingSoonLabel: text["plans.comingSoon"],
         comingSoon: summary.comingSoon,

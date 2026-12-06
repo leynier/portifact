@@ -282,7 +282,7 @@ function AllPlans({ space, current }: { space: Space; current: PlanName | undefi
                 name={summary.name}
                 summary={summary.summary}
                 price={summary.price}
-                includedLabel={text["plans.included"]}
+                includedLabel={summary.includedLabel}
                 included={summary.included}
                 comingSoonLabel={text["plans.comingSoon"]}
                 comingSoon={summary.comingSoon}
