@@ -168,6 +168,40 @@ describe("data grants", () => {
     expect(await db().select().from(schema.dataGrants)).toHaveLength(0);
   });
 
+  it("draws the control on a custom host only for the attachment the artifact is bound with", async () => {
+    const custom = `docs-${crypto.randomUUID().slice(0, 8)}.example.com`;
+    const bind = async (token: string | null) =>
+      db()
+        .update(schema.artifacts)
+        .set({ customHost: custom, customHostToken: token })
+        .where(eq(schema.artifacts.id, ID));
+    await regions().global.insert(schema.customDomains).values({
+      hostname: custom,
+      ownerId: OWNER,
+      artifactId: ID,
+      region: "default",
+      state: "active",
+      token: "attachment-now",
+      verifiedAt: NOW,
+      checkedAt: NOW,
+    });
+    const onCustom = { ...target(READER, ID, custom), customDomains: true };
+    await bind("attachment-now");
+    expect(await dataGrantControl(db(), onCustom)).toMatchObject({
+      ok: true,
+      value: { host: custom },
+    });
+    // A binding from before the token column is the active row's, whatever its token.
+    await bind(null);
+    expect(await dataGrantControl(db(), onCustom)).toMatchObject({
+      ok: true,
+      value: { host: custom },
+    });
+    // A binding an earlier attachment of the same name left behind is not served.
+    await bind("attachment-before");
+    expect((await dataGrantControl(db(), onCustom)).ok).toBe(false);
+  });
+
   it("redeems a code once, in the browser that began, into the reader's visitor ID", async () => {
     const code = await issued();
     const first = await redeem(code);

@@ -579,6 +579,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "releaseOrphans",
   "provision",
   "runDeleteHostname",
+  // Takes back regional bindings no attachment owns: no owner change to record.
+  "clearStrayBindings",
   "enforceDomainLimits",
   "reconcileCustomDomains",
   // Detaching a domain that stopped pointing records `domain.removed` through `detachDomain`.

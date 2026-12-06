@@ -909,6 +909,7 @@ describe("exact outcomes", () => {
       checked: 0,
       detached: 0,
       notices: 0,
+      strayBindings: 0,
     });
     // Not due a moment before a day has passed, due at the day.
     expect((await checkCustomDomains(dbs(), fake, NOW + DAY - 1)).checked).toBe(0);
@@ -918,6 +919,7 @@ describe("exact outcomes", () => {
       checked: 1,
       detached: 0,
       notices: 0,
+      strayBindings: 0,
     });
     fake.setStatus(a.hostname, "deleted");
     expect(await checkCustomDomains(dbs(), fake, NOW + 2 * DAY)).toEqual({
@@ -926,6 +928,7 @@ describe("exact outcomes", () => {
       checked: 1,
       detached: 1,
       notices: 0,
+      strayBindings: 0,
     });
     const b = await provisioned(fake);
     fake.setStatus(b.hostname, "moved");
@@ -933,6 +936,7 @@ describe("exact outcomes", () => {
       activated: 0,
       detached: 1,
       notices: 0,
+      strayBindings: 0,
     });
     expect(await domainRow(b.hostname)).toMatchObject({ detachReason: "cloudflare_gone" });
   });
@@ -966,6 +970,8 @@ describe("exact outcomes", () => {
       checked: 3,
       detached: 2,
       notices: 0,
+      // The artifact that holds a name nobody attached is taken back too.
+      strayBindings: 1,
     });
     for (const name of names) {
       expect(await domainRow(name), name).toMatchObject({
@@ -1156,17 +1162,20 @@ describe("exact outcomes", () => {
     expect(await domainRow(claim.hostname)).toBeUndefined();
   });
 
-  it("detaches when another artifact still holds the name, and gives a host back after a lost race", async () => {
+  it("takes the name from a holder whose attachment is gone, and gives a host back after a lost race", async () => {
     const fake = new FakeDomains();
     const a = await provisioned(fake);
+    // Another artifact holds the name with no domain row behind it (a binding left by a Worker
+    // that stopped): the valid attachment takes the name instead of being detached.
     const squatter = await owned();
     await db()
       .update(schema.artifacts)
       .set({ customHost: a.hostname })
       .where(eq(schema.artifacts.id, squatter.artifactId));
     fake.activate(a.hostname);
-    expect(value(await verify(fake, a.owner.id, a.hostname)).state).toBe("removing");
-    expect(await domainRow(a.hostname)).toMatchObject({ detachReason: "artifact_unavailable" });
+    expect(value(await verify(fake, a.owner.id, a.hostname)).state).toBe("active");
+    expect(await customHost(a.artifactId)).toBe(a.hostname);
+    expect(await customHost(squatter.artifactId)).toBeNull();
 
     const b = await provisioned(fake);
     fake.activate(b.hostname);
