@@ -40,6 +40,7 @@ export * from "./read.ts";
 export * from "./request-context.ts";
 export * from "./review.ts";
 export * from "./scim.ts";
+export * from "./scopes.ts";
 export * from "./search.ts";
 export * from "./service-tokens.ts";
 export * from "./share-links.ts";

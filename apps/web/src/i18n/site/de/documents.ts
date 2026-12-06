@@ -55,11 +55,11 @@ export const documents: PageMessages = {
     "Der Aufruf schlägt fehl; melde dich erneut mit den benötigten Scopes an",
   "mcp.matrix.works": "Funktioniert",
   "mcp.claudeAi.body":
-    "Füge einen benutzerdefinierten Connector mit der Serveradresse hinzu und melde dich an. Wenn Claude zum ersten Mal veröffentlicht, bittet es dich, auch das Veröffentlichen zu erlauben. Der Connector zeigt 24 Werkzeuge: 9, die nur lesen, und 15, die schreiben oder löschen.",
+    "Füge einen benutzerdefinierten Connector mit der Serveradresse hinzu und melde dich an. Bei der Anmeldung wählst du, was Claude darf: Lesen und Veröffentlichen sind zu Beginn aktiviert, den Rest kannst du aktivieren. Braucht Claude später etwas, das du deaktiviert gelassen hast, bittet es dich, es zu erlauben. Der Connector zeigt 24 Tools: 9, die nur lesen, und 15, die schreiben oder löschen.",
   "mcp.claudeCode.body":
     "Füge den Server mit <code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code> hinzu, wähle ihn dann in <code>/mcp</code> aus und melde dich an. Wenn ein Werkzeug Zugriff braucht, den du noch nicht gewährt hast, schlägt der Aufruf mit einer Meldung fehl, die die fehlende Berechtigung nennt. Führ <code>/mcp</code> aus, wähle Re-authenticate und erlaube sie; Claude Code behält, was du vorher erlaubt hast. Nicht interaktive Läufe (<code>claude -p</code>) können sich nicht anmelden, also erledige das zuerst in einer interaktiven Sitzung.",
   "mcp.codex.body":
-    "Füge den Server mit <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> hinzu; Codex startet die Anmeldung sofort. Codex fragt nicht von selbst nach mehr Zugriff, melde dich also mit allem an, was dein Agent brauchen wird, zum Beispiel:",
+    "Füge den Server mit <code>codex mcp add portifact --url https://app.portifact.com/mcp</code> hinzu; Codex startet die Anmeldung sofort, und dort wählst du, was es darf. Codex fragt nicht von sich aus nach mehr Zugriff, also aktiviere alles, was dein Agent brauchen wird, oder melde dich erneut mit den nötigen Scopes an, zum Beispiel:",
   "mcp.codex.comments":
     "Füge <code>annotations:read</code>, <code>annotations:write</code> oder <code>annotations:moderate</code> für die Kommentarwerkzeuge hinzu; mit allen dreien hat Codex Kommentare eingeschaltet, kommentiert, geantwortet, erledigt und die Kommentare eines Dokuments exportiert. Codex bittet dich, Werkzeuge zum Löschen zu bestätigen, bevor es sie ausführt. Es erneuert seinen Zugriff von selbst, wenn das eine Stunde gültige Token abläuft.",
   "mcp.other.title": "Andere Clients",

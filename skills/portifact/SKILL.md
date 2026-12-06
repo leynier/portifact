@@ -291,7 +291,7 @@ With `--json`, the result is one JSON object on stdout, and a failure is `{"erro
 
 ## Using the MCP server
 
-Add `https://app.portifact.com/mcp` as a remote MCP server (Streamable HTTP). The client signs the user in with OAuth in the browser; first it asks only for `artifacts:read`, and it asks the user again for `artifacts:write`, `artifacts:share`, `artifacts:delete`, `annotations:read`, `annotations:write` or `annotations:moderate` the first time a tool needs them.
+Add `https://app.portifact.com/mcp` as a remote MCP server (Streamable HTTP). The client signs the user in with OAuth in the browser, and on Portifact's consent page the user chooses what the client may do: reading (`artifacts:read`, always on) and publishing (`artifacts:write`) start on; deleting (`artifacts:delete`), changing who can open artifacts (`artifacts:share`), comments (`annotations:read`, `annotations:write`, `annotations:moderate`) and saved data (`data:read`, `data:write`) start off. When you suggest scopes, suggest only what the task needs. A tool whose scope was left off fails with `insufficient_scope` naming it, and the client asks the user again.
 
 How a missing scope shows up depends on the client:
 

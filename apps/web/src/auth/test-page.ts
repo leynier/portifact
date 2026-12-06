@@ -93,5 +93,5 @@ export const session = (
   termsVersion: string | null = TERMS_VERSION,
 ): ApiResponse => ({
   status: 200,
-  body: { user: { email, termsVersion }, session: { id: "s" } },
+  body: { user: { id: `user-${email}`, email, termsVersion }, session: { id: "s" } },
 });

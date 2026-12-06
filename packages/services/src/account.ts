@@ -228,6 +228,88 @@ export async function disconnectApp(
   return ok({ clientId: input.clientId });
 }
 
+/** The user's standing consent for one client, as the consent page reads it. */
+export interface StandingConsent {
+  /** The scopes it gives the client; empty when there is none. */
+  scopes: string[];
+  /**
+   * Which decision it is, opaque: the page sends it back with its own decision, which is refused
+   * when another decision (or a disconnect) came in between. Null when there is none.
+   */
+  revision: string | null;
+}
+
+/**
+ * The user's standing consent for one client, for the consent page, which keeps its scopes on
+ * when the client asks again and carries its revision back (decision 0001, addendum of
+ * 2026-12-06). Only consents without a reference ID: Portifact configures none, and Better Auth
+ * finds the consent the same way.
+ */
+export async function grantedConsentScopes(
+  db: GlobalDb,
+  input: { userId: string; clientId: string },
+): Promise<StandingConsent> {
+  const [row] = await db
+    .select({
+      id: schema.oauthConsents.id,
+      scopes: schema.oauthConsents.scopes,
+      updatedAt: schema.oauthConsents.updatedAt,
+    })
+    .from(schema.oauthConsents)
+    .where(
+      and(
+        eq(schema.oauthConsents.userId, input.userId),
+        eq(schema.oauthConsents.clientId, input.clientId),
+        isNull(schema.oauthConsents.referenceId),
+      ),
+    )
+    .limit(1);
+  if (!row) return { scopes: [], revision: null };
+  // Better Auth stores the decision's time to the second, so the scopes and the row's ID tell
+  // apart two decisions within one second or a consent given again after a disconnect.
+  return {
+    scopes: parseList(row.scopes),
+    revision: `${row.id}:${row.updatedAt?.getTime() ?? 0}:${row.scopes}`,
+  };
+}
+
+/**
+ * After the user decided on a client's consent, ends that user's earlier access and refresh
+ * tokens for the client that hold a scope the consent no longer gives (decision 0001, addendum of
+ * 2026-12-06): Better Auth refreshes a token family from its own copy of the scopes, so a
+ * narrowed consent would otherwise leave the earlier family as broad as it was. Tokens the
+ * consent still covers stay, so widening ends nothing. Deleted like `disconnectApp` does; the
+ * restore markers of migration 0071 record them. A token whose scopes cannot be read counts as
+ * beyond the consent, and no consent at all leaves none.
+ */
+export async function endTokensBeyondConsent(
+  db: GlobalDb,
+  input: { userId: string; clientId: string },
+): Promise<void> {
+  const beyond = (table: "oauth_access_tokens" | "oauth_refresh_tokens") =>
+    sql`exists (select 1 from json_each(case when json_valid(${sql.raw(`${table}.scopes`)}) then ${sql.raw(`${table}.scopes`)} else '["(unreadable)"]' end) as held where held.value not in (select granted.value from oauth_consents as consent, json_each(case when json_valid(consent.scopes) then consent.scopes else '[]' end) as granted where consent.user_id = ${input.userId} and consent.client_id = ${input.clientId} and consent.reference_id is null))`;
+  await db.batch([
+    db
+      .delete(schema.oauthAccessTokens)
+      .where(
+        and(
+          eq(schema.oauthAccessTokens.userId, input.userId),
+          eq(schema.oauthAccessTokens.clientId, input.clientId),
+          beyond("oauth_access_tokens"),
+        ),
+      ),
+    db
+      .delete(schema.oauthRefreshTokens)
+      .where(
+        and(
+          eq(schema.oauthRefreshTokens.userId, input.userId),
+          eq(schema.oauthRefreshTokens.clientId, input.clientId),
+          beyond("oauth_refresh_tokens"),
+        ),
+      ),
+  ]);
+}
+
 /** Better Auth stores array fields as JSON text; tolerate space-separated values too. */
 function parseList(value: string | null): string[] {
   if (!value) return [];

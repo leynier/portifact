@@ -1,6 +1,7 @@
 // Core shapes, limits and error codes shared by every interface.
 // Every boundary validates with these schemas; see AGENTS.md "Architecture rules".
 import { z } from "zod";
+import { PRODUCT_SCOPES } from "./scopes.ts";
 
 /** Artifact IDs: 10 lowercase base32 characters, used as the `<id>.portifact.dev` hostname label. */
 export const ARTIFACT_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
@@ -125,19 +126,7 @@ export type ApiError = z.infer<typeof ApiError>;
  * OAuth scopes for API and MCP tokens (plan section 5). A scope allows a class of action; the
  * permission on the specific artifact is always checked as well.
  */
-export const OAuthScope = z.enum([
-  "artifacts:read",
-  "artifacts:write",
-  "artifacts:share",
-  "artifacts:delete",
-  "annotations:read",
-  "annotations:write",
-  "annotations:moderate",
-  /** Artifact data (decision 0026): describe, read, query, count and export an artifact's documents. */
-  "data:read",
-  /** Artifact data: declare collections and create, replace and delete documents. */
-  "data:write",
-]);
+export const OAuthScope = z.enum(PRODUCT_SCOPES);
 export type OAuthScope = z.infer<typeof OAuthScope>;
 
 /** The identity behind a valid access token, as `GET /api/v1/me` returns it. */
