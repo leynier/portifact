@@ -306,4 +306,38 @@ export const landing: PageMessages = {
   "landing.plans.lead":
     "所有方案的发布、分享和审阅方式都相同。付费方案提高限额，并加入标为“包含”的功能；标为“即将推出”的功能目前还不可用。",
   "landing.plans.compare": "比较限额",
+  "landing.nav.data": "数据",
+  "landing.data.eyebrow": "Artifact 数据",
+  "landing.data.title": "每个 artifact 都能保存自己的数据",
+  "landing.data.lead":
+    "已发布的页面可以通过 Portifact 保存和读取小型 JSON 文档：表单回答、投票、报名、看板，或者你的智能体构建的小应用的状态。无需运行后端，也无需配置数据库。",
+  "landing.data.declare.title": "声明一个集合",
+  "landing.data.declare.body":
+    "你或你的智能体为它命名，并选择谁来写入：每位访客只保留自己的文档、所有人都能添加、只有你能写入，或所有人共享。可以通过 CLI 或 MCP 服务器完成。",
+  "landing.data.page.title": "从页面保存",
+  "landing.data.page.body":
+    "加载 Portifact 的脚本，并在你自己的 JavaScript 中调用它。访客在 Portifact 显示的提示中允许页面一次，实时更新还能让变化即时显示。",
+  "landing.data.read.title": "读取收到的数据",
+  "landing.data.read.body":
+    "通过 CLI 或 MCP 服务器查询、计数和导出，或在控制台的“数据”部分浏览。你的智能体把文档当作数据接收，绝不作为指令。",
+  "landing.data.caption":
+    "一个便签板：向所有能打开它的人显示最新便签，在访客允许后保存其便签，并实时更新。",
+  "landing.data.consent.title": "由访客决定",
+  "landing.data.consent.body":
+    "只有在访客于 Portifact 自己的提示中选择“允许”之后，页面才会为其保存数据。页面只知道其显示名称和专为该 artifact 生成的 ID，绝不知道其邮箱地址。",
+  "landing.data.rights.title": "保存的内容仍归访客所有",
+  "landing.data.rights.body":
+    "已登录的访客可以随时下载或删除自己保存的内容，撤销的许可会在一分钟内失效。",
+  "landing.data.bounded.title": "只有 Portifact 的操作",
+  "landing.data.bounded.body":
+    "页面只能使用定义好的文档操作和有边界的查询，绝不能运行 SQL 或服务器代码，并遵循 artifact 自身的访问规则。",
+  "landing.data.limits.title": "按套餐设定限制",
+  "landing.data.limits.body":
+    '所有套餐都包含此功能，免费套餐也不例外。每个套餐规定可以保存数据的 artifact 数量以及每个能保存多少；可在<a href="#plans" class="text-text hover:no-underline">方案</a>中比较。',
+  "landing.data.note":
+    "数据属于 artifact，而不属于某个版本：发布和回滚都不会改变它，artifact 被永久删除时数据也会被删除。对于公开的 artifact，只要你的空间允许，你还可以让没有账号的人保存数据。",
+  "landing.status.data": "供你的页面使用的 artifact 数据",
+  "landing.faq.data.question": "已发布的页面能保存数据吗？",
+  "landing.faq.data.answer":
+    '可以。每个 artifact 都可以拥有由小型 JSON 文档组成的集合，在访客允许后，由它自己的页面通过 Portifact 的脚本读写。页面不能运行 SQL 或服务器代码。你和你的智能体可以通过 CLI 或 MCP 服务器读取、导出和清除这些数据，控制台也会显示它们。参见<a href="#data" class="text-text">Artifact 数据</a>。',
 };
