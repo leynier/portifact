@@ -311,18 +311,13 @@ describe("legal pages", () => {
         expect(notYet, `${slug}: ${name}`).not.toContain(`<strong>${name}</strong>`);
         expect(html, `${slug}: ${name}`).toContain(`<strong>${name}</strong>`);
       }
-      for (const name of [
-        "Custom domains.",
-        "Issue integrations.",
-        "Slack link previews.",
-        "Single sign-on.",
-      ]) {
+      for (const name of ["Issue integrations.", "Slack link previews.", "Single sign-on."]) {
         expect(notYet, `${slug}: ${name}`).toContain(`<strong>${name}</strong>`);
       }
     }
     const terms = read("terms");
     expect(terms).toContain(
-      "This version replaces the version of November 16, 2026 and takes effect on November 17, 2026.",
+      "The version of November 17, 2026, which replaced the version of November 16, 2026, made webhooks",
     );
     expect(section(terms, "webhooks")).toContain("<strong>Audit streams.</strong>");
     expect(section(terms, "automation")).toContain("<strong>GitHub Actions federation.</strong>");
@@ -355,6 +350,55 @@ describe("legal pages", () => {
     const aup = read("acceptable-use");
     expect(section(aup, "automation")).toContain("Webhooks and audit streams may not be used");
     expect(section(aup, "not-yet-available")).not.toContain("Webhooks");
+  });
+
+  it("describes custom domains as available (2026-12-06)", () => {
+    const section = (html: string, id: string) => {
+      const start = html.indexOf(`<section id="${id}"`);
+      return html.slice(start, html.indexOf("</section>", start));
+    };
+    const terms = read("terms");
+    expect(terms).toContain(
+      "This version replaces the version of November 17, 2026 and takes effect on December 6, 2026.",
+    );
+    expect(section(terms, "not-yet-available")).not.toContain("<strong>Custom domains.</strong>");
+    const domains = section(terms, "custom-domains");
+    for (const text of [
+      "You are responsible for the name's DNS",
+      "for three daily checks in a row",
+      "7 days after the plan ends, with an email first",
+      "is not served by Portifact and is your responsibility",
+      "We send no HSTS header on your domain",
+    ]) {
+      expect(domains, text).toContain(text);
+    }
+    expect(section(terms, "switching")).toContain("<code>portifact domains list --json</code>");
+    expect(terms).toContain("webhooks, a custom domain, artifact analytics");
+
+    const privacy = read("privacy");
+    expect(privacy).toContain(
+      "This version replaces the version of November 17, 2026 and takes effect on December 6, 2026.",
+    );
+    expect(section(privacy, "not-yet-available")).not.toContain("<strong>Custom domains.</strong>");
+    expect(section(privacy, "collect")).toContain("<strong>Custom domains.</strong>");
+    expect(section(privacy, "collect")).toContain("go to their server instead");
+    expect(section(privacy, "retention")).toContain("Custom domains</th>");
+    expect(section(privacy, "location")).toContain("custom domains and their claims");
+    expect(section(privacy, "cookies")).not.toContain(
+      "The artifact's own address on portifact.dev</td>",
+    );
+    expect(section(privacy, "cookies")).toContain(
+      "The artifact's own address on portifact.dev, or its custom domain",
+    );
+
+    const aup = read("acceptable-use");
+    expect(section(aup, "custom-domains")).toContain(
+      "A custom domain may not impersonate another person, brand or Portifact itself.",
+    );
+    expect(section(aup, "not-yet-available")).not.toContain("custom domain");
+    expect(section(read("dpa"), "annex-ii")).toContain(
+      "or from a custom domain the customer attaches",
+    );
   });
 
   it("links the Data Processing Addendum from the Terms and the Privacy Policy", () => {

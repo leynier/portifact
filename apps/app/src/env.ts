@@ -3,9 +3,9 @@
 import type { DomainEnv } from "@portifact/services";
 
 /**
- * Custom domains (decision 0006) come from `DomainEnv`: `CUSTOM_DOMAINS_ENABLED` and
- * `CF_CONTENT_ZONE_ID` in `vars`, and the secret `CF_HOSTNAMES_TOKEN`. Without all three the
- * feature is unavailable and nothing calls Cloudflare.
+ * Custom domains (decision 0006) come from `DomainEnv`: the secrets `CUSTOM_DOMAINS_ENABLED`,
+ * `CF_CONTENT_ZONE_ID` and `CF_HOSTNAMES_TOKEN`, never in `wrangler.jsonc` (docs/releasing.md,
+ * "Custom domains"). Without all three the feature is unavailable and nothing calls Cloudflare.
  */
 export interface Env extends DomainEnv {
   ASSETS: Fetcher;

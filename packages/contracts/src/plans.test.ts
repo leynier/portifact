@@ -245,6 +245,7 @@ describe("plan offers", () => {
       "shareLinks",
       "commentNotices",
       "webhooks",
+      "customDomains",
       "analytics",
       "branding",
       "workspaces",
@@ -261,8 +262,8 @@ describe("plan offers", () => {
     );
   });
 
-  it("keeps custom domains, integrations, single sign-on and SCIM coming soon", () => {
-    for (const feature of ["customDomains", "integrations", "sso", "scim"]) {
+  it("keeps integrations, single sign-on and SCIM coming soon", () => {
+    for (const feature of ["integrations", "sso", "scim"]) {
       expect(planFeatureAvailable(feature as PlanFeature), feature).toBe(false);
     }
   });
@@ -276,11 +277,14 @@ describe("plan offers", () => {
         "shareLinks",
         "commentNotices",
         "webhooks",
+        "customDomains",
         "analytics",
         "branding",
       ],
-      comingSoon: ["customDomains"],
+      comingSoon: [],
     });
+    // Custom domains switched on in production on 2026-12-06 (decision 0006).
+    expect(planFeatureAvailable("customDomains")).toBe(true);
     expect(planFeatureStatus("team").available).toContain("workspaces");
     // Approval reviews shipped (decision 0013): included in Team, no longer coming soon.
     expect(planFeatureStatus("team").available).toContain("reviews");

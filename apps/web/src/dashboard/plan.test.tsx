@@ -75,11 +75,15 @@ describe("the Plan page", () => {
       const pro = cards[1] as HTMLElement;
       expect(within(pro).getByText("$2")).toBeTruthy();
       expect(within(pro).getByText("Pinning artifacts")).toBeTruthy();
-      // Built but switched off in production: shown as coming soon, never as included.
-      const [included, soon] = within(pro).getAllByRole("list");
-      expect(within(included as HTMLElement).queryByText("Using a custom domain")).toBeNull();
-      expect(within(soon as HTMLElement).getByText("Using a custom domain")).toBeTruthy();
+      // Every Pro feature works in production (custom domains since 2026-12-06): no coming soon.
+      const [included, ...rest] = within(pro).getAllByRole("list");
+      expect(rest).toEqual([]);
+      expect(within(included as HTMLElement).getByText("Using a custom domain")).toBeTruthy();
       expect(within(included as HTMLElement).getByText("Sending webhooks")).toBeTruthy();
+      // Built but switched off in production: shown as coming soon, never as included.
+      const [teamIncluded, teamSoon] = within(cards[2] as HTMLElement).getAllByRole("list");
+      expect(within(teamIncluded as HTMLElement).queryByText("Connecting integrations")).toBeNull();
+      expect(within(teamSoon as HTMLElement).getByText("Connecting integrations")).toBeTruthy();
       const table = within(all).getByRole("table", { name: "Limits of each plan" });
       // Team and Enterprise share the per-seat values.
       expect(within(table).getAllByText("30 GB per seat")).toHaveLength(2);
