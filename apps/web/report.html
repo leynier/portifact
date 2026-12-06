@@ -42,21 +42,22 @@
               <input id="artifact" name="artifact" type="text" autocomplete="off" spellcheck="false" required maxlength="2048" aria-describedby="artifact-hint" class="mt-2 h-11 w-full rounded-md border border-border-strong bg-canvas px-3 text-base aria-invalid:border-2 aria-invalid:border-text font-mono" />
               <p id="artifact-error" class="mt-2 border-l-2 border-text pl-2 text-sm font-semibold" hidden></p>
             </div>
-            <div>
-              <label for="reason" class="block text-sm font-medium" data-i18n="report.reasonLabel">What is wrong with it</label>
-              <select id="reason" name="reason" required class="mt-2 h-11 w-full rounded-md border border-border-strong bg-canvas px-3 text-base aria-invalid:border-2 aria-invalid:border-text">
-                <option value="" data-i18n="report.reason.none">Choose a reason</option>
-                <option value="phishing" data-i18n="report.reason.phishing">Phishing or a fake sign-in page</option>
-                <option value="malware" data-i18n="report.reason.malware">Malware, exploits or cryptocurrency mining</option>
-                <option value="child_safety" data-i18n="report.reason.child_safety">Sexualizes minors</option>
-                <option value="sexual_content" data-i18n="report.reason.sexual_content">Sexually explicit content</option>
-                <option value="copyright" data-i18n="report.reason.copyright">Copyright or trademark infringement, pirated files</option>
-                <option value="impersonation" data-i18n="report.reason.impersonation">Impersonation</option>
-                <option value="harassment" data-i18n="report.reason.harassment">Threats, harassment or violent extremism</option>
-                <option value="private_information" data-i18n="report.reason.private_information">Someone's private information</option>
-                <option value="spam" data-i18n="report.reason.spam">Spam</option>
-                <option value="other" data-i18n="report.reason.other">Something else that breaks the rules</option>
-              </select>
+            <div id="reason-field">
+              <label id="reason-label" for="reason" class="block text-sm font-medium" data-i18n="report.reasonLabel">What is wrong with it</label>
+              <button id="reason" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-required="true" aria-labelledby="reason-label" class="mt-2 flex h-10 w-full items-center justify-between gap-2 rounded-sm border border-border-strong bg-canvas pr-2.5 pl-3 text-left text-sm text-text transition-colors duration-150 hover:border-text disabled:opacity-55 disabled:hover:border-border-strong aria-invalid:border-2 aria-invalid:border-text"><span data-select-value class="min-w-0 truncate" data-i18n="report.reason.none">Choose a reason</span><svg data-select-chevron aria-hidden="true" viewBox="0 0 24 24" class="size-4 shrink-0 text-text-muted transition-transform duration-150" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg></button>
+              <div id="reason-listbox" role="listbox" aria-labelledby="reason-label" hidden class="invisible fixed z-50 overflow-y-auto rounded-md border border-border bg-surface-raised p-1 text-sm text-text shadow-float motion-safe:animate-pop">
+                <div role="option" tabindex="-1" data-value="" aria-selected="true" data-i18n="report.reason.none">Choose a reason</div>
+                <div role="option" tabindex="-1" data-value="phishing" aria-selected="false" data-i18n="report.reason.phishing">Phishing or a fake sign-in page</div>
+                <div role="option" tabindex="-1" data-value="malware" aria-selected="false" data-i18n="report.reason.malware">Malware, exploits or cryptocurrency mining</div>
+                <div role="option" tabindex="-1" data-value="child_safety" aria-selected="false" data-i18n="report.reason.child_safety">Sexualizes minors</div>
+                <div role="option" tabindex="-1" data-value="sexual_content" aria-selected="false" data-i18n="report.reason.sexual_content">Sexually explicit content</div>
+                <div role="option" tabindex="-1" data-value="copyright" aria-selected="false" data-i18n="report.reason.copyright">Copyright or trademark infringement, pirated files</div>
+                <div role="option" tabindex="-1" data-value="impersonation" aria-selected="false" data-i18n="report.reason.impersonation">Impersonation</div>
+                <div role="option" tabindex="-1" data-value="harassment" aria-selected="false" data-i18n="report.reason.harassment">Threats, harassment or violent extremism</div>
+                <div role="option" tabindex="-1" data-value="private_information" aria-selected="false" data-i18n="report.reason.private_information">Someone's private information</div>
+                <div role="option" tabindex="-1" data-value="spam" aria-selected="false" data-i18n="report.reason.spam">Spam</div>
+                <div role="option" tabindex="-1" data-value="other" aria-selected="false" data-i18n="report.reason.other">Something else that breaks the rules</div>
+              </div>
               <p id="reason-error" class="mt-2 border-l-2 border-text pl-2 text-sm font-semibold" hidden></p>
             </div>
             <div>

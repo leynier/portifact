@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { SELECT_CLASSES } from "@portifact/ui/select";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ApiResponse } from "../auth/api.ts";
 import { messages } from "../auth/messages.ts";
@@ -30,15 +31,19 @@ function fill(values: {
   confirmed?: boolean;
 }) {
   if (values.artifact !== undefined) element<HTMLInputElement>("artifact").value = values.artifact;
-  if (values.reason !== undefined) {
-    const reason = element<HTMLSelectElement>("reason");
-    reason.value = values.reason;
-    reason.dispatchEvent(new Event("change"));
-  }
+  if (values.reason !== undefined) choose(values.reason);
   if (values.details !== undefined) element<HTMLTextAreaElement>("details").value = values.details;
   if (values.email !== undefined) element<HTMLInputElement>("email").value = values.email;
   if (values.name !== undefined) element<HTMLInputElement>("name").value = values.name;
   element<HTMLInputElement>("confirmed").checked = values.confirmed ?? true;
+}
+
+/** Chooses a reason as a pointer does: opens the list and presses the option. */
+function choose(value: string) {
+  element("reason").click();
+  const option = document.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`);
+  if (!option) throw new Error(`no option ${value}`);
+  option.click();
 }
 
 async function send() {
@@ -104,6 +109,44 @@ describe("report page", () => {
     expect(element("name-field").hidden).toBe(false);
   });
 
+  it("draws the reason with the design system's select, not the browser's", () => {
+    open();
+    expect(document.querySelector("select")).toBeNull();
+    const reason = element("reason");
+    expect(reason.tagName).toBe("BUTTON");
+    expect(reason.getAttribute("role")).toBe("combobox");
+    expect(reason.getAttribute("aria-required")).toBe("true");
+    expect(reason.textContent).toBe("Choose a reason");
+    expect(document.querySelectorAll('[role="option"]')).toHaveLength(11);
+    // The markup carries the design system's classes, so the page draws its select.
+    const classes = (target: Element | null) => new Set(target?.getAttribute("class")?.split(" "));
+    expect(classes(reason)).toEqual(new Set(["mt-2", ...SELECT_CLASSES.trigger.split(" ")]));
+    expect(classes(document.querySelector('[role="listbox"]'))).toEqual(
+      new Set(SELECT_CLASSES.listbox.split(" ")),
+    );
+    expect(classes(reason.querySelector("[data-select-chevron]"))).toEqual(
+      new Set(SELECT_CLASSES.chevron.split(" ")),
+    );
+  });
+
+  it("chooses a reason with the keyboard alone", async () => {
+    open();
+    fill({ artifact: "k7d2qm4xab" });
+    const reason = element("reason");
+    reason.focus();
+    const key = (name: string) =>
+      reason.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    key("ArrowDown");
+    expect(reason.getAttribute("aria-expanded")).toBe("true");
+    key("End");
+    key("Enter");
+    expect(reason.getAttribute("aria-expanded")).toBe("false");
+    expect(reason.textContent).toBe("Something else that breaks the rules");
+    expect(document.activeElement).toBe(reason);
+    await send();
+    expect(sent).toEqual([{ artifact: "k7d2qm4xab", reason: "other", confirmed: true }]);
+  });
+
   it("requires the statement of good faith before sending", async () => {
     open();
     fill({ artifact: "k7d2qm4xab", reason: "spam", confirmed: false });
@@ -124,10 +167,13 @@ describe("report page", () => {
     fill({ artifact: "k7d2qm4xab" });
     await send();
     expect(element("reason-error").textContent).toBe(messages.report.reasonRequired);
+    expect(element("reason").getAttribute("aria-invalid")).toBe("true");
+    expect(element("reason").getAttribute("aria-describedby")).toBe("reason-error");
     expect(element("artifact").getAttribute("aria-invalid")).toBeNull();
 
     fill({ reason: "spam", email: "nope" });
     await send();
+    expect(element("reason").getAttribute("aria-invalid")).toBeNull();
     expect(element("email-error").textContent).toBe(messages.report.emailInvalid);
     expect(sent).toEqual([]);
   });
