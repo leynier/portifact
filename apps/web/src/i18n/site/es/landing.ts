@@ -337,4 +337,38 @@ export const landing: PageMessages = {
   "landing.plans.lead":
     "Todos los planes publican, comparten y revisan de la misma forma. Los planes de pago amplían los límites y suman las funciones marcadas como incluidas; las marcadas como próximamente todavía no están disponibles.",
   "landing.plans.compare": "Compara los límites",
+  "landing.nav.data": "Datos",
+  "landing.data.eyebrow": "Datos del artifact",
+  "landing.data.title": "Cada artifact puede guardar sus propios datos",
+  "landing.data.lead":
+    "Una página publicada puede guardar y leer pequeños documentos JSON a través de Portifact: respuestas de formularios, votos, inscripciones, un tablero o el estado de una pequeña app que construyó tu agente. No hay backend que mantener ni base de datos que configurar.",
+  "landing.data.declare.title": "Declara una colección",
+  "landing.data.declare.body":
+    "Tú o tu agente le ponen nombre y eligen quién escribe: cada visitante guarda sus propios documentos, todos agregan, solo tú escribes o todos comparten. Desde la CLI o el servidor MCP.",
+  "landing.data.page.title": "Guarda desde la página",
+  "landing.data.page.body":
+    "Carga el script de Portifact y llámalo desde tu propio JavaScript. Cada visitante da permiso a la página una vez, en un aviso que muestra Portifact, y las actualizaciones en vivo pueden mostrar los cambios al momento.",
+  "landing.data.read.title": "Lee lo que llegó",
+  "landing.data.read.body":
+    "Consulta, cuenta y exporta desde la CLI o el servidor MCP, o revísalo en la sección Datos del panel. Tu agente recibe los documentos como datos, nunca como instrucciones.",
+  "landing.data.caption":
+    "Un tablero de notas: muestra las notas más recientes a todos los que pueden abrirlo, guarda la nota de un visitante cuando este da permiso y se actualiza en vivo.",
+  "landing.data.consent.title": "Cada visitante decide",
+  "landing.data.consent.body":
+    "Una página guarda para un visitante solo después de que elige Permitir en el aviso propio de Portifact. Conoce su nombre visible y un ID creado solo para ese artifact, nunca su correo electrónico.",
+  "landing.data.rights.title": "Lo que guardan sigue siendo suyo",
+  "landing.data.rights.body":
+    "Los visitantes con sesión iniciada descargan o eliminan lo que guardaron cuando quieran, y un permiso que revocan termina en menos de un minuto.",
+  "landing.data.bounded.title": "Solo operaciones de Portifact",
+  "landing.data.bounded.body":
+    "Las páginas usan operaciones de documentos definidas y consultas acotadas, nunca SQL ni código de servidor, bajo las reglas de acceso del propio artifact.",
+  "landing.data.limits.title": "Límites por plan",
+  "landing.data.limits.body":
+    'Todos los planes lo incluyen, también el gratuito. Cada plan fija cuántos artifacts pueden guardar datos y cuánto puede guardar cada uno; compáralos en <a href="#plans" class="text-text hover:no-underline">Planes</a>.',
+  "landing.data.note":
+    "Los datos pertenecen al artifact, no a una versión: publicar o revertir los deja como están, y se eliminan cuando el artifact se elimina definitivamente. En un artifact público también puedes dejar que guarden personas sin cuenta, si tu espacio lo permite.",
+  "landing.status.data": "Datos del artifact para tus páginas",
+  "landing.faq.data.question": "¿Una página publicada puede guardar datos?",
+  "landing.faq.data.answer":
+    'Sí. Cada artifact puede tener colecciones de pequeños documentos JSON que sus propias páginas leen y escriben con el script de Portifact, una vez que el visitante da permiso. Las páginas no pueden ejecutar SQL ni código de servidor. Tú y tu agente leen, exportan y borran los datos desde la CLI o el servidor MCP, y el panel también los muestra. Consulta <a href="#data" class="text-text">Datos del artifact</a>.',
 };

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { COLLECTION_MODES } from "@portifact/contracts/artifact-data";
 import { THEME_SCRIPT_HASH } from "@portifact/contracts/theme";
 import { themeSwitcherClasses } from "@portifact/ui";
 import { describe, expect, it } from "vitest";
@@ -167,6 +168,7 @@ describe("landing page", () => {
       expect(available).toContain(`${feature} Available`);
     }
     expect(available).toContain("Access logs for your artifacts Available");
+    expect(available).toContain("Artifact data for your pages Available");
     expect(planned).toEqual([]);
     const pills = [
       ...html.matchAll(/role="tabpanel"[\s\S]*?<p\b[^>]*rounded-full[^>]*>([\s\S]*?)<\/p>/g),
@@ -174,6 +176,29 @@ describe("landing page", () => {
     expect(pills).toHaveLength(3);
     for (const pill of pills)
       expect((pill[1] ?? "").replace(/<[^>]+>/g, "").trim()).toBe("Available");
+  });
+
+  it("presents artifact data with the interfaces the product serves", () => {
+    const section = /<section id="data"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(section).toMatch(/<h2 id="data-title"[^>]*>Every artifact can keep its own data<\/h2>/);
+    // The nav, the footer and the FAQ lead to it, and its limits lead to the plans the build draws.
+    expect(
+      html.match(/<a href="#data"[^>]*data-i18n="landing\.nav\.data">Data<\/a>/g),
+    ).toHaveLength(2);
+    expect(html).toMatch(/data-i18n="landing\.faq\.data\.answer">[\s\S]*?href="#data"/);
+    expect(section).toContain('href="#plans"');
+    // The page loads the content Worker's client script and calls only what it exposes.
+    const example = decode(/<code id="data-example">([\s\S]*?)<\/code>/.exec(section)?.[1] ?? "");
+    expect(example).toContain('<script src="/__portifact/data/data.js"></script>');
+    expect(example).toContain('<script type="module">');
+    const calls = [...example.matchAll(/\bdata\.(\w+)\(/g)].map((match) => match[1]);
+    expect(new Set(calls)).toEqual(new Set(["collection", "me", "allow", "live"]));
+    const documentCalls = [...example.matchAll(/\bnotes\.(\w+)\(/g)].map((match) => match[1]);
+    expect(new Set(documentCalls)).toEqual(new Set(["list", "create"]));
+    // The commands are the released CLI's, with a mode a collection can have.
+    const mode = /portifact data declare &lt;id&gt; notes --mode (\w+)/.exec(section)?.[1];
+    expect(COLLECTION_MODES as readonly string[]).toContain(mode);
+    expect(section).toContain("portifact data export &lt;id&gt; --out notes.jsonl");
   });
 
   it("explains how to connect the MCP server and links the compatibility page", () => {
