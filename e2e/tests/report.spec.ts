@@ -33,18 +33,21 @@ test("the report reason is the design system's select and works with the keyboar
   const listbox = page.getByRole("listbox", { name: "What is wrong with it" });
   await expect(listbox).toBeVisible();
   await expect(reason).toHaveAttribute("aria-expanded", "true");
-  const box = await listbox.boundingBox();
-  const trigger = await reason.boundingBox();
   const view = page.viewportSize();
-  expect(box && trigger && view).toBeTruthy();
-  if (box && trigger && view) {
-    // Under the trigger or above it, never over it, and inside the window.
-    const clear = box.y >= trigger.y + trigger.height || box.y + box.height <= trigger.y;
-    expect(clear).toBe(true);
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(view.height);
-    expect(box.x + box.width).toBeLessThanOrEqual(view.width);
-  }
+  expect(view).toBeTruthy();
+  // The select places the list in the frame after it opens, so wait for the placement instead of
+  // measuring the first frame: under the trigger or above it, never over it, and inside the window.
+  await expect
+    .poll(async () => {
+      const box = await listbox.boundingBox();
+      const trigger = await reason.boundingBox();
+      if (!box || !trigger || !view) return "not measured";
+      const clear = box.y >= trigger.y + trigger.height || box.y + box.height <= trigger.y;
+      const inside =
+        box.y >= 0 && box.y + box.height <= view.height && box.x + box.width <= view.width;
+      return clear && inside ? "placed" : "overlapping";
+    })
+    .toBe("placed");
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     expect(await axeViolations(page), colorScheme).toEqual([]);
