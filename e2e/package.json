@@ -12,7 +12,7 @@
     "shots": "playwright test -c shots/playwright.config.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261125.1",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "@playwright/test": "~1.64.1",
     "@portifact/contracts": "workspace:*",
     "@portifact/db": "workspace:*",
@@ -22,6 +22,6 @@
     "@types/node": "catalog:",
     "axe-core": "catalog:",
     "typescript": "catalog:",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.170.0"
   }
 }
