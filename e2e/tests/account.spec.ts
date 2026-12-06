@@ -1,10 +1,11 @@
 // The dashboard's shell and account pages in a real browser: the sidebar collapses and resizes
-// and remembers both, phones get a drawer instead of the sidebar and no page scrolls sideways,
-// and the defaults for new artifacts are saved for the account.
+// and remembers both, a sidebar with more links than the window fits scrolls them and keeps the
+// account in view, phones get a drawer instead of the sidebar and no page scrolls sideways, and
+// the defaults for new artifacts are saved for the account.
 
 import type { Page } from "@playwright/test";
 import { axeViolations } from "../src/axe.ts";
-import { createUser, expect, signIn, sql, test } from "../src/fixtures.ts";
+import { createUser, createWorkspace, expect, signIn, sql, test } from "../src/fixtures.ts";
 import { APP_ORIGIN } from "../src/hosts.ts";
 
 const PAGES: [string, string][] = [
@@ -84,6 +85,80 @@ test("the sidebar collapses to icons, resizes from its edge and remembers both",
   await page.getByRole("link", { name: /^Profile: Sidebar/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/profile");
+});
+
+test("a workspace admin's sidebar scrolls its links in a short window and keeps the account in view", async ({
+  page,
+  context,
+}) => {
+  const admin = await createUser("Admin");
+  const workspace = await createWorkspace({
+    slug: `s-${crypto.randomUUID().slice(0, 8)}`,
+    name: "Sidebar team",
+    admin,
+  });
+  await signIn(context, admin);
+  // A common laptop window: an admin's links are taller than it.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await open(page, `/?workspace=${workspace.slug}`, "Artifacts");
+
+  const sidebar = page.getByRole("banner");
+  const nav = sidebar.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Service tokens" })).toBeVisible();
+  const heights = async () =>
+    page.evaluate(() => {
+      const banner = document.querySelector("header") as HTMLElement;
+      const list = banner.querySelector("nav") as HTMLElement;
+      return {
+        sidebar: [banner.scrollHeight, banner.clientHeight],
+        nav: [list.scrollHeight, list.clientHeight],
+      };
+    });
+  {
+    const { sidebar: [content, box] = [], nav: [links, room] = [] } = await heights();
+    // Nothing spills out of the sidebar below the window, where nobody could reach it...
+    expect(content).toBeLessThanOrEqual(box as number);
+    // ...because the links scroll, which is the case this test is about.
+    expect(links).toBeGreaterThan(room as number);
+  }
+  await expect(sidebar.getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    expect(await axeViolations(page), colorScheme).toEqual([]);
+  }
+
+  // Every link is reached: the last one scrolls into view and opens its page.
+  await nav.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Sign out" })).toBeInViewport({ ratio: 1 });
+
+  // Collapsed to icons, the scrolling list does not clip the names shown beside them.
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  {
+    const { sidebar: [content, box] = [], nav: [links, room] = [] } = await heights();
+    expect(content).toBeLessThanOrEqual(box as number);
+    expect(links).toBeGreaterThan(room as number);
+  }
+  const last = nav.getByRole("link", { name: "Settings" });
+  await last.hover();
+  const tooltip = page.locator("[data-tooltip]");
+  await expect(tooltip).toHaveText("Settings");
+  await expect(tooltip).toBeInViewport({ ratio: 1 });
+  const [link, bubble] = [await last.boundingBox(), await tooltip.boundingBox()];
+  expect(bubble?.x ?? 0).toBeGreaterThanOrEqual((link?.x ?? 0) + (link?.width ?? 0));
+  expect(
+    Math.abs(
+      (bubble?.y ?? 0) + (bubble?.height ?? 0) / 2 - ((link?.y ?? 0) + (link?.height ?? 0) / 2),
+    ),
+  ).toBeLessThan(2);
+  // Scrolling the list hides it, rather than leaving it beside another link. Focus shows it here,
+  // so no pointer is left over a link the scroll would bring under it.
+  await page.mouse.move(900, 400);
+  await expect(tooltip).toHaveCount(0);
+  await last.focus();
+  await expect(tooltip).toHaveText("Settings");
+  await nav.evaluate((element) => element.scrollBy(0, -40));
+  await expect(tooltip).toHaveCount(0);
 });
 
 test("phones get a drawer instead of the sidebar, and no account page scrolls sideways", async ({
