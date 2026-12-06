@@ -3604,7 +3604,9 @@ const sqlList = (values: readonly string[]) =>
  * `failed` trace. It never holds what was searched for (a query may hold an email), only its
  * kind; `target_id` is the opaque ID, slug or hostname an action or detail page named; `reason`
  * is the operator's reason for an action, with any address masked; `idempotency_key` is the
- * panel's per-action key, so a retried request never runs the command twice. Kept two years and
+ * panel's per-action key, so a retried request never runs the command twice, bound by
+ * `request_hash` to the actor and request it was first used for; `output` is the command's answer
+ * (addresses masked) for a replay. Kept two years and
  * pruned by the maintenance scan (`pruneAdminEvents`), a bounded batch per run.
  */
 export const adminEvents = sqliteTable(
@@ -3618,6 +3620,10 @@ export const adminEvents = sqliteTable(
     reason: text("reason"),
     outcome: text("outcome", { enum: ADMIN_EVENT_OUTCOMES }),
     idempotencyKey: text("idempotency_key"),
+    /** SHA-256 of the actor and the normalized request the key was first used for; never shown. */
+    requestHash: text("request_hash"),
+    /** The operator tool's answer, addresses masked and bounded, so a replay shows it again. */
+    output: text("output"),
   },
   (t) => [
     index("admin_events_at_idx").on(t.at, t.id),

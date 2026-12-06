@@ -292,21 +292,59 @@ export function recentLogin(issuedAt: number, now: number): boolean {
   return now - issuedAt <= ADMIN_LIMITS.actionLoginMaxAgeMs;
 }
 
-const ADDRESS = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+/g;
+/**
+ * An address in free text. Neither part crosses a URL delimiter (`?&=/#`), a separator (`,;`) or
+ * whitespace, so `mailto:a@x.com?cc=b@y.com` is two addresses, each masked, and never one match
+ * that swallows the second address's local part and leaves it whole.
+ */
+const ADDRESS = /[^\s@<>"'(),;:[\]?&=/#]+@[^\s@<>"'(),;:[\]?&=/#]+/g;
+
+/** Text with every address replaced by its hint (`a***@example.com`). */
+function maskAddresses(text: string): string {
+  return text.replace(ADDRESS, (address) => emailHint(address));
+}
 
 /**
  * An action's reason as the admin log keeps it: one line, any address replaced by its hint
  * (`a***@example.com`), so the log never holds a full address even when the operator typed one.
  */
 export function logReason(reason: string): string {
-  return reason
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(ADDRESS, (address) => emailHint(address))
-    .slice(0, ADMIN_LIMITS.reasonMax);
+  return maskAddresses(reason.replace(/\s+/g, " ").trim()).slice(0, ADMIN_LIMITS.reasonMax);
 }
 
-/** How an operator command's exit code reads in the admin log. */
-export function actionOutcome(exitCode: number): "done" | "refused" {
-  return exitCode === 0 ? "done" : "refused";
+/**
+ * The operator tool's answer as the admin log keeps it, so a replay can show it again: any
+ * address masked (`lift-email-suppression` echoes one) and bounded.
+ */
+export function logOutput(output: string): string {
+  return maskAddresses(output).slice(0, ADMIN_LIMITS.outputMax);
+}
+
+/**
+ * How an operator command's result reads in the admin log: a nonzero exit is `refused`, unless
+ * the command had already changed something (`changed`), which is `failed`.
+ */
+export function actionOutcome(result: {
+  exitCode: number;
+  changed?: boolean | undefined;
+}): "done" | "refused" | "failed" {
+  if (result.exitCode === 0) return "done";
+  return result.changed ? "failed" : "refused";
+}
+
+/**
+ * What an idempotency key is bound to: the verified actor and the normalized request (the
+ * operator command it runs, with its options in name order, and the reason as logged). A reused
+ * key whose fingerprint differs is another request and is refused, never answered as the first.
+ */
+export async function actionFingerprint(actorEmail: string, action: AdminAction): Promise<string> {
+  const { positional, options } = operatorInvocation(action);
+  const canonical = JSON.stringify([
+    actorEmail.toLowerCase(),
+    positional,
+    [...options].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    action.reason.replace(/\s+/g, " ").trim(),
+  ]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

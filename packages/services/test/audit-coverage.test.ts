@@ -623,6 +623,9 @@ reason("scheduled jobs and their consequences of changes already recorded", [
 const READ_NAMES = new Set([
   // What the admin panel's notice preview reads (decision 0030): reads.
   "adminArtifactNoticeFacts",
+  "decisionNamesAuthors",
+  "openSuspensionNamesAuthors",
+  "statementToSend",
   "adminOwnerSlug",
   "adminRightsRequestFacts",
   // The scopes a person's consent gives one client, for the consent page (decision 0001): a read.

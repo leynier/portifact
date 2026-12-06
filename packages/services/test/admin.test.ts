@@ -834,6 +834,7 @@ describe("an action's admin log event", () => {
       targetId,
       reason: "Report checked.",
       key,
+      requestHash: "f".repeat(64),
       now: NOW,
     });
 
@@ -849,13 +850,19 @@ describe("an action's admin log event", () => {
         kind: "action.suspend-artifact",
         targetId: "abcdefghij",
         outcome: "pending",
+        actorEmail: "ops@example.com",
+        requestHash: "f".repeat(64),
+        output: null,
       },
     });
-    await finishAdminAction(global(), first.id, "done");
+    await finishAdminAction(global(), first.id, "done", "Suspended.");
     // An outcome is never rewritten.
-    await finishAdminAction(global(), first.id, "failed");
+    await finishAdminAction(global(), first.id, "failed", "Other.");
     const replay = await start(key);
-    expect(replay).toMatchObject({ started: false, existing: { outcome: "done" } });
+    expect(replay).toMatchObject({
+      started: false,
+      existing: { outcome: "done", output: "Suspended." },
+    });
     const listed = await everything((cursor) => listAdminEvents(global(), cursor));
     const item = listed.find((event) => event.id === first.id);
     expect(item).toEqual({

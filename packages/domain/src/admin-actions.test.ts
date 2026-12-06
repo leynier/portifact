@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   actionConfirmation,
   actionConfirmed,
+  actionFingerprint,
   actionNotifies,
   actionOutcome,
   actionTarget,
+  logOutput,
   logReason,
   operatorInvocation,
   recentLogin,
@@ -13,6 +15,8 @@ import {
 
 const base = { key: "retry-once-key-1", reason: "Checked." };
 const why = { facts: "Facts.", ground: "Ground." };
+const ST = `st_${"0".repeat(32)}`;
+const SC = `sc_${"0".repeat(32)}`;
 
 /** Parses a body as the API does, so every case is a real request. */
 function a(fields: Record<string, unknown>): AdminAction {
@@ -397,12 +401,12 @@ const CASES: [Record<string, unknown>, Expected][] = [
     },
   ],
   [
-    { action: "revoke-service-token", tokenId: "st_1" },
-    { line: ["revoke-service-token", "st_1"], confirm: "st_1", target: "st_1", notifies: false },
+    { action: "revoke-service-token", tokenId: ST },
+    { line: ["revoke-service-token", ST], confirm: ST, target: ST, notifies: false },
   ],
   [
-    { action: "revoke-scim-token", tokenId: "sc_1" },
-    { line: ["revoke-scim-token", "sc_1"], confirm: "sc_1", target: "sc_1", notifies: false },
+    { action: "revoke-scim-token", tokenId: SC },
+    { line: ["revoke-scim-token", SC], confirm: SC, target: SC, notifies: false },
   ],
   [
     { action: "detach-domain", hostname: "docs.example.com" },
@@ -538,6 +542,17 @@ describe("the logged reason", () => {
     expect(logReason("no address @ here")).toBe("no address @ here");
   });
 
+  it("masks every address of a mailto link, never letting one swallow the next", () => {
+    expect(logReason("Wrote mailto:ana@x.com?cc=bob@y.com&bcc=cy@z.io, see it")).toBe(
+      "Wrote mailto:a***@x.com?cc=b***@y.com&bcc=c***@z.io, see it",
+    );
+    expect(logReason("https://a.example/#to=dee@w.io/next")).toBe(
+      "https://a.example/#to=d***@w.io/next",
+    );
+    expect(logReason("x@a.io;y@b.io")).toBe("x***@a.io;y***@b.io");
+    expect(logReason("mailto:ana@x.com?cc=bob@y.com")).not.toMatch(/bob@|ana@/);
+  });
+
   it("is bounded", () => {
     expect(logReason("x".repeat(ADMIN_LIMITS.reasonMax + 10))).toHaveLength(ADMIN_LIMITS.reasonMax);
   });
@@ -545,8 +560,74 @@ describe("the logged reason", () => {
 
 describe("the outcome", () => {
   it("is done only on a zero exit code", () => {
-    expect(actionOutcome(0)).toBe("done");
-    expect(actionOutcome(1)).toBe("refused");
-    expect(actionOutcome(2)).toBe("refused");
+    expect(actionOutcome({ exitCode: 0 })).toBe("done");
+    expect(actionOutcome({ exitCode: 1 })).toBe("refused");
+    expect(actionOutcome({ exitCode: 2 })).toBe("refused");
+    expect(actionOutcome({ exitCode: 0, changed: true })).toBe("done");
+  });
+
+  it("is failed, not refused, when the command had already changed something", () => {
+    expect(actionOutcome({ exitCode: 1, changed: true })).toBe("failed");
+    expect(actionOutcome({ exitCode: 1, changed: false })).toBe("refused");
+  });
+
+  it("keeps the command's output masked and bounded", () => {
+    expect(logOutput("Lifted the suppression of ana@example.com.")).toBe(
+      "Lifted the suppression of a***@example.com.",
+    );
+    expect(logOutput("x".repeat(ADMIN_LIMITS.outputMax + 10))).toHaveLength(ADMIN_LIMITS.outputMax);
+  });
+});
+
+describe("the request fingerprint", () => {
+  const plan = (fields: Record<string, unknown>) =>
+    a({ action: "set-plan", owner: "u_1", plan: "team", ...fields });
+
+  it("is the same for the same actor and request, whatever the key or spacing", async () => {
+    const one = await actionFingerprint("ops@example.com", plan({ seats: 2 }));
+    expect(one).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      await actionFingerprint(
+        "OPS@example.com",
+        a({
+          action: "set-plan",
+          owner: "u_1",
+          plan: "team",
+          seats: 2,
+          key: "another-attempt-1",
+          reason: " Checked. ",
+        }),
+      ),
+    ).toBe(one);
+  });
+
+  it("differs for another actor, another argument, another reason or another address", async () => {
+    const one = await actionFingerprint("ops@example.com", plan({}));
+    expect(await actionFingerprint("other@example.com", plan({}))).not.toBe(one);
+    expect(
+      await actionFingerprint(
+        "ops@example.com",
+        a({ action: "set-plan", owner: "u_1", plan: "pro" }),
+      ),
+    ).not.toBe(one);
+    expect(await actionFingerprint("ops@example.com", plan({ reason: "Other." }))).not.toBe(one);
+    const lift = (email: string) =>
+      actionFingerprint("ops@example.com", a({ action: "lift-email-suppression", email }));
+    expect(await lift("ana@example.com")).not.toBe(await lift("bob@example.com"));
+  });
+});
+
+describe("a token revocation", () => {
+  it("takes only a token ID, so a pasted secret never parses", () => {
+    // Shaped like the secrets at run time, never written out whole.
+    const secret = (prefix: string) => `${prefix}_${"A".repeat(43)}`;
+    for (const [action, value] of [
+      ["revoke-service-token", secret("pfst")],
+      ["revoke-scim-token", secret("pfsc")],
+      ["revoke-service-token", SC],
+      ["revoke-scim-token", ST],
+    ] as const) {
+      expect(AdminAction.safeParse({ ...base, action, tokenId: value }).success).toBe(false);
+    }
   });
 });

@@ -167,6 +167,11 @@ export interface AdminActionRecord {
   kind: AdminEventKind;
   targetId: string | null;
   outcome: AdminEventOutcome | null;
+  actorEmail: string;
+  /** The fingerprint the key was first used with; a reuse must match it. */
+  requestHash: string | null;
+  /** The command's answer as logged, for a replay. */
+  output: string | null;
 }
 
 /**
@@ -184,6 +189,8 @@ export async function beginAdminAction(
     targetId: string | null;
     reason: string;
     key: string;
+    /** `actionFingerprint`: the actor and the normalized request this key is bound to. */
+    requestHash: string;
     now: number;
   },
 ): Promise<{ started: true; id: string } | { started: false; existing: AdminActionRecord }> {
@@ -200,12 +207,21 @@ export async function beginAdminAction(
       reason: input.reason,
       outcome: "pending",
       idempotencyKey: input.key,
+      requestHash: input.requestHash,
     })
     .onConflictDoNothing()
     .returning({ id: e.id });
   if (inserted.length > 0) return { started: true, id };
   const [existing] = await global
-    .select({ id: e.id, kind: e.kind, targetId: e.targetId, outcome: e.outcome })
+    .select({
+      id: e.id,
+      kind: e.kind,
+      targetId: e.targetId,
+      outcome: e.outcome,
+      actorEmail: e.actorEmail,
+      requestHash: e.requestHash,
+      output: e.output,
+    })
     .from(e)
     .where(eq(e.idempotencyKey, input.key))
     .limit(1);
@@ -213,16 +229,20 @@ export async function beginAdminAction(
   return { started: false, existing };
 }
 
-/** Records how an action ended; only a `pending` event changes, so an outcome is never rewritten. */
+/**
+ * Records how an action ended and the command's answer (`logOutput`: addresses masked, bounded);
+ * only a `pending` event changes, so an outcome is never rewritten.
+ */
 export async function finishAdminAction(
   global: GlobalDb,
   id: string,
   outcome: Exclude<AdminEventOutcome, "pending">,
+  output: string | null = null,
 ): Promise<void> {
   const e = schema.adminEvents;
   await global
     .update(e)
-    .set({ outcome })
+    .set({ outcome, output })
     .where(and(eq(e.id, id), eq(e.outcome, "pending")));
 }
 

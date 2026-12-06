@@ -2,8 +2,11 @@
 // steps: the form and a reason; the review, which shows the exact notice the action would email
 // (rendered by the server from the jobs Worker's own templates) and asks for the target typed
 // again when the action harms or notifies someone; and the operator tool's own answer. The key
-// is made once per opened form, so a retried request never runs the action twice. An action
-// refused for an old sign-in sends the operator through Cloudflare Access again.
+// is made once per attempt, so a retried request never runs the action twice. An action refused
+// for an old sign-in sends the operator through Cloudflare Access again. An attempt whose outcome
+// is unknown (a lost answer, a failure after the command started, `in_progress`) or that needs a
+// new sign-in is kept, key and inputs, in the tab's session storage, so reopening the form (even
+// after signing in again) retries that same attempt instead of making a new one.
 import {
   type AdminActionName,
   AdminActionResult,
@@ -36,6 +39,10 @@ export interface FieldSpec {
 
 type Values = Record<string, string | boolean>;
 
+type Problem =
+  | { kind: "login" | "not_run"; message: string }
+  | { kind: "unknown"; message: string; resumed: boolean };
+
 export interface ActionSpec {
   action: AdminActionName;
   /** The button that opens it. */
@@ -66,12 +73,61 @@ function plainFields(fields: FieldSpec[], values: Values): Record<string, unknow
 
 const AUDIENCES: Record<AdminNotice["audience"], string> = {
   managers: "The people who manage it",
+  managers_and_uploader: "The people who manage it, and the person who attached the file",
   data_authors: "Signed-in authors of its data, only those the decision names",
   reporter: "The reporter",
 };
 
 function newKey(): string {
   return `k_${crypto.randomUUID().replaceAll("-", "")}`;
+}
+
+/** Refusals that guarantee the command did not run: anything else leaves the outcome unknown. */
+const NOT_RUN = new Set([
+  "login_required",
+  "invalid_input",
+  "confirmation_required",
+  "idempotency_conflict",
+  "forbidden",
+  "method_not_allowed",
+  "not_found",
+]);
+
+/** An attempt kept for a retry: the same key and the same inputs. */
+interface Attempt {
+  key: string;
+  values: Values;
+  reason: string;
+  confirm: string;
+}
+
+const storageKey = (spec: ActionSpec) =>
+  `portifact-admin.attempt.${spec.action}.${JSON.stringify(spec.fixed)}`;
+
+function savedAttempt(spec: ActionSpec): Attempt | null {
+  try {
+    const raw = sessionStorage.getItem(storageKey(spec));
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<Attempt>;
+    if (typeof value.key !== "string" || typeof value.reason !== "string") return null;
+    return {
+      key: value.key,
+      values: value.values && typeof value.values === "object" ? value.values : {},
+      reason: value.reason,
+      confirm: typeof value.confirm === "string" ? value.confirm : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function keepAttempt(spec: ActionSpec, attempt: Attempt | null) {
+  try {
+    if (attempt) sessionStorage.setItem(storageKey(spec), JSON.stringify(attempt));
+    else sessionStorage.removeItem(storageKey(spec));
+  } catch {
+    // Without storage the attempt is kept only while the page stays open.
+  }
 }
 
 type Step =
@@ -92,11 +148,13 @@ export function ActionButton({
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
   const [state, setState] = useState<Step>({ step: "form" });
-  const [error, setError] = useState<{ message: string; login: boolean } | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   const [busy, setBusy] = useState(false);
   const key = useRef(newKey());
+  /** The attempt kept for a retry, in memory too when session storage is unavailable. */
+  const kept = useRef<Attempt | null>(null);
 
-  const start = () => {
+  const fresh = () => {
     key.current = newKey();
     // A choice starts on its first option, as the form shows it.
     const initial: Values = {};
@@ -108,7 +166,26 @@ export function ActionButton({
     setConfirm("");
     setState({ step: "form" });
     setError(null);
+  };
+  const start = () => {
+    const attempt = kept.current ?? savedAttempt(spec);
+    if (attempt) {
+      // The same attempt, never a new key: a retry answers how it ended without running again.
+      key.current = attempt.key;
+      setValues(attempt.values);
+      setReason(attempt.reason);
+      setConfirm(attempt.confirm);
+      setState({ step: "form" });
+      setError({ kind: "unknown", message: "", resumed: true });
+    } else {
+      fresh();
+    }
     setOpen(true);
+  };
+  const discard = () => {
+    kept.current = null;
+    keepAttempt(spec, null);
+    fresh();
   };
   const close = () => {
     setOpen(false);
@@ -123,15 +200,35 @@ export function ActionButton({
   });
   const fail = (cause: unknown) => {
     setError({
+      kind: cause instanceof ApiError && cause.code === "login_required" ? "login" : "not_run",
       message: cause instanceof Error ? cause.message : "Something went wrong.",
-      login: cause instanceof ApiError && cause.code === "login_required",
+    });
+  };
+  /** A run that failed: kept for a retry unless the server said it never ran. */
+  const failRun = (cause: unknown) => {
+    const code = cause instanceof ApiError ? cause.code : "";
+    const login = code === "login_required";
+    if (login || !NOT_RUN.has(code)) {
+      const attempt = { key: key.current, values, reason, confirm };
+      kept.current = attempt;
+      keepAttempt(spec, attempt);
+    }
+    if (login || NOT_RUN.has(code)) {
+      fail(cause);
+      return;
+    }
+    setError({
+      kind: "unknown",
+      message: cause instanceof Error ? cause.message : "",
+      resumed: false,
     });
   };
 
   const review = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    // An attempt whose outcome is unknown stays marked until it gets an answer or is discarded.
+    setError((before) => (before?.kind === "unknown" ? before : null));
     try {
       const preview = await postJson("/api/actions/preview", body(), AdminNoticePreview);
       setState({ step: "review", preview });
@@ -150,9 +247,11 @@ export function ActionButton({
         { ...body(), ...(confirm === "" ? {} : { confirm }) },
         AdminActionResult,
       );
+      kept.current = null;
+      keepAttempt(spec, null);
       setState({ step: "done", result });
     } catch (cause) {
-      fail(cause);
+      failRun(cause);
     } finally {
       setBusy(false);
     }
@@ -204,17 +303,38 @@ export function ActionButton({
         footer={footer}
       >
         <div className="flex flex-col gap-4">
-          {error ? (
+          {error?.kind === "unknown" ? (
             <Callout
               tone="error"
-              title={error.login ? "Sign in again to act" : "The action did not run"}
+              title="Outcome unknown"
+              action={
+                error.resumed ? (
+                  <Button intent="secondary" onClick={discard}>
+                    Start a new attempt
+                  </Button>
+                ) : undefined
+              }
+            >
+              {error.message ? <p>{error.message}</p> : null}
+              <p className={error.message ? "mt-2" : undefined}>
+                {error.resumed
+                  ? "This is the earlier attempt whose outcome is unknown: it may have run."
+                  : "The panel did not get a definite answer, so the action may have run."}{" "}
+                Before starting a new attempt, check the admin log for a pending event of this
+                action. Retrying sends this same attempt, which never runs twice.
+              </p>
+            </Callout>
+          ) : error ? (
+            <Callout
+              tone="error"
+              title={error.kind === "login" ? "Sign in again to act" : "The action did not run"}
             >
               <p>{error.message}</p>
-              {error.login ? (
+              {error.kind === "login" ? (
                 <p className="mt-2">
                   <a href="/cdn-cgi/access/logout">Sign out of Cloudflare Access</a>, then open this
                   page again: Access asks you to sign in and issues a new token. Reading keeps
-                  working meanwhile.
+                  working meanwhile, and this form keeps this attempt for the retry.
                 </p>
               ) : null}
             </Callout>

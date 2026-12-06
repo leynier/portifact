@@ -4,7 +4,7 @@
 // in English; each recipient gets them in their own language, while the facts and the ground the
 // operator writes travel as written. Nothing here sends anything.
 import {
-  AbuseReason,
+  type AbuseReason,
   type AdminAction,
   type AdminNotice,
   DEFAULT_REGION,
@@ -26,8 +26,10 @@ import {
   adminOwnerSlug,
   adminRightsRequestFacts,
   artifactHandles,
+  decisionNamesAuthors,
   getAdminReport,
-  listDecisions,
+  openSuspensionNamesAuthors,
+  statementToSend,
 } from "@portifact/services";
 
 export interface NoticeOrigins {
@@ -50,12 +52,20 @@ interface Statement {
   attachmentId?: string | undefined;
   /** The owner's workspace slug, for the dashboard link of a brand. */
   ownerSlug: string | null;
+  /** Whether the decision names data authors, the only ones the jobs Worker emails besides. */
+  dataAuthors: boolean;
+  /** When the decision was (or would be) made, as the email dates it. */
+  decidedAt: number;
 }
 
 const space = (slug: string | null) => (slug ? `?workspace=${encodeURIComponent(slug)}` : "");
 
-/** The statement as the moderation notifier addresses it: the managers' and the data authors'. */
-function statementNotices(statement: Statement, origins: NoticeOrigins, now: number) {
+/**
+ * The statement as the moderation notifier (`sendModerationNotice`) addresses it: the managers,
+ * with the person who attached a file for an attachment, and the data authors only when the
+ * decision names some.
+ */
+function statementNotices(statement: Statement, origins: NoticeOrigins) {
   const region = statement.artifact?.region ?? DEFAULT_REGION;
   const managerPage =
     statement.target === "artifact" || statement.target === "attachment"
@@ -74,7 +84,7 @@ function statementNotices(statement: Statement, origins: NoticeOrigins, now: num
     source: statement.source,
     facts: statement.facts,
     ground: statement.ground,
-    decidedAt: now,
+    decidedAt: statement.decidedAt,
   };
   const managers = moderationNoticeEmail({
     ...base,
@@ -82,9 +92,13 @@ function statementNotices(statement: Statement, origins: NoticeOrigins, now: num
     audience: "manager",
   });
   const notices: AdminNotice[] = [
-    { audience: "managers", subject: managers.subject, text: managers.text },
+    {
+      audience: statement.target === "attachment" ? "managers_and_uploader" : "managers",
+      subject: managers.subject,
+      text: managers.text,
+    },
   ];
-  if (statement.target === "artifact") {
+  if (statement.target === "artifact" && statement.dataAuthors) {
     // Sent only to the signed-in data authors the decision names (`moderation_decision_authors`).
     const authors = moderationNoticeEmail({
       ...base,
@@ -96,35 +110,13 @@ function statementNotices(statement: Statement, origins: NoticeOrigins, now: num
   return notices;
 }
 
-const abuseReason = (value: string | null | undefined) => {
-  const parsed = AbuseReason.safeParse(value);
-  return parsed.success ? parsed.data : null;
-};
-
-/** The decisions recorded about a target, in the database the operator tool records them in. */
-async function decisionsOf(
-  regions: Regions,
-  kind: "artifact" | "account" | "brand" | "attachment",
-  targetId: string,
-  artifactId?: string,
-) {
-  const db =
-    artifactId === undefined
-      ? regions.get(DEFAULT_REGION).db
-      : ((await artifactHandles(regions, artifactId))?.db ?? regions.get(DEFAULT_REGION).db);
-  return listDecisions(db, kind, targetId);
+/** The database the operator tool reads a target's decisions in: its artifact's region, else the default. */
+async function decisionsDb(regions: Regions, artifactId: string | undefined) {
+  const handles = artifactId === undefined ? undefined : await artifactHandles(regions, artifactId);
+  return (handles ?? regions.get(DEFAULT_REGION)).db;
 }
 
-/** The reason of the latest suspension of a target, which a reinstatement's notice repeats. */
-async function suspendedFor(
-  regions: Regions,
-  kind: "artifact" | "account" | "brand" | "attachment",
-  targetId: string,
-  artifactId?: string,
-): Promise<AbuseReason | null> {
-  const decisions = await decisionsOf(regions, kind, targetId, artifactId);
-  return abuseReason(decisions.find((decision) => decision.action === "suspend")?.reason);
-}
+const named = (authors: readonly string[] | undefined) => (authors?.length ?? 0) > 0;
 
 /**
  * The emails an action would send, or null when its target does not exist. An action that sends
@@ -148,18 +140,25 @@ export async function previewNotices(
         {
           action: suspend ? "suspend" : "reinstate",
           target: "artifact",
-          reason: suspend
-            ? action.abuseReason
-            : await suspendedFor(regions, "artifact", action.artifactId, action.artifactId),
+          // A reinstatement is recorded without a category, and its email shows none.
+          reason: suspend ? action.abuseReason : null,
           source: decisionSource(action.source, suspend ? action.reportId : undefined),
           facts: action.facts,
           ground: suspend ? action.ground : null,
           artifact,
           artifactId: action.artifactId,
           ownerSlug: artifact.workspaceSlug,
+          // A reinstatement also tells the authors the suspension it lifts named.
+          dataAuthors:
+            named(action.dataAuthors) ||
+            (!suspend &&
+              (await openSuspensionNamesAuthors(
+                await decisionsDb(regions, action.artifactId),
+                action.artifactId,
+              ))),
+          decidedAt: now,
         },
         origins,
-        now,
       );
     }
     case "suspend-account":
@@ -170,17 +169,16 @@ export async function previewNotices(
         {
           action: suspend ? "suspend" : "reinstate",
           target: "account",
-          reason: suspend
-            ? action.abuseReason
-            : await suspendedFor(regions, "account", action.userId),
+          reason: suspend ? action.abuseReason : null,
           source: decisionSource(action.source, suspend ? action.reportId : undefined),
           facts: action.facts,
           ground: suspend ? action.ground : null,
           artifact: null,
           ownerSlug: null,
+          dataAuthors: false,
+          decidedAt: now,
         },
         origins,
-        now,
       );
     }
     case "suspend-brand":
@@ -191,17 +189,16 @@ export async function previewNotices(
         {
           action: suspend ? "suspend" : "reinstate",
           target: "brand",
-          reason: suspend
-            ? action.abuseReason
-            : await suspendedFor(regions, "brand", action.ownerId),
+          reason: suspend ? action.abuseReason : null,
           source: decisionSource(action.source, suspend ? action.reportId : undefined),
           facts: action.facts,
           ground: suspend ? action.ground : null,
           artifact: null,
           ownerSlug: await adminOwnerSlug(global, action.ownerId),
+          dataAuthors: false,
+          decidedAt: now,
         },
         origins,
-        now,
       );
     }
     case "withhold-attachment":
@@ -214,9 +211,7 @@ export async function previewNotices(
         {
           action: suspend ? "suspend" : "reinstate",
           target: "attachment",
-          reason: suspend
-            ? action.abuseReason
-            : await suspendedFor(regions, "attachment", action.attachmentId, action.artifactId),
+          reason: suspend ? action.abuseReason : null,
           source: decisionSource(action.source, suspend ? action.reportId : undefined),
           facts: action.facts,
           ground: suspend ? action.ground : null,
@@ -224,38 +219,58 @@ export async function previewNotices(
           artifactId: action.artifactId,
           attachmentId: action.attachmentId,
           ownerSlug: artifact.workspaceSlug,
+          dataAuthors: false,
+          decidedAt: now,
         },
         origins,
-        now,
       );
     }
     case "send-statement": {
       const artifactId = action.targetKind === "artifact" ? action.targetId : undefined;
       const artifact = artifactId ? await adminArtifactNoticeFacts(regions, artifactId) : null;
       if (artifactId && !artifact) return null;
-      const decisions = await decisionsOf(regions, action.targetKind, action.targetId, artifactId);
-      const suspension = decisions.find((decision) => decision.action === "suspend");
-      // Without a new statement, the withheld one of the open suspension is the one sent.
-      const withheld = decisions.find(
-        (decision) => decision.action === "suspend" && decision.notice === "withheld",
-      );
+      // Exactly the command's own selection: the open suspension and its withheld statement.
+      const db = await decisionsDb(regions, artifactId);
+      const selected = await statementToSend(db, action.targetKind, action.targetId);
+      if (!selected) return [];
+      const { restriction, withheld } = selected;
       const given = action.statement;
-      if (!given && !withheld) return [];
+      const ownerSlug =
+        action.targetKind === "brand" ? await adminOwnerSlug(global, action.targetId) : null;
+      const base = {
+        action: "suspend" as const,
+        target: action.targetKind,
+        artifact,
+        artifactId,
+        ownerSlug,
+      };
+      if (given) {
+        return statementNotices(
+          {
+            ...base,
+            reason: restriction.reason,
+            source: decisionSource(given.source, undefined),
+            facts: given.facts,
+            ground: given.ground,
+            dataAuthors: named(action.dataAuthors),
+            decidedAt: now,
+          },
+          origins,
+        );
+      }
+      if (!withheld) return [];
+      // The withheld decision as it was recorded: its own category, source, text and date.
       return statementNotices(
         {
-          action: "suspend",
-          target: action.targetKind,
-          reason: abuseReason(suspension?.reason ?? artifact?.suspensionReason),
-          source: given ? decisionSource(given.source, undefined) : (withheld?.source ?? "review"),
-          facts: given ? given.facts : (withheld?.facts ?? ""),
-          ground: given ? given.ground : (withheld?.ground ?? null),
-          artifact,
-          artifactId,
-          ownerSlug:
-            action.targetKind === "brand" ? await adminOwnerSlug(global, action.targetId) : null,
+          ...base,
+          reason: withheld.reason,
+          source: withheld.source,
+          facts: withheld.facts,
+          ground: withheld.ground,
+          dataAuthors: await decisionNamesAuthors(db, withheld.id),
+          decidedAt: withheld.createdAt,
         },
         origins,
-        now,
       );
     }
     case "resolve-report": {

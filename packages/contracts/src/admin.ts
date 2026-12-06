@@ -7,6 +7,8 @@ import { z } from "zod";
 import { AccessMode, ArtifactState, ArtifactType } from "./core.ts";
 import { AbuseReason, DecisionSource } from "./moderation-core.ts";
 import { PlanName } from "./plans.ts";
+import { ScimTokenId } from "./scim.ts";
+import { ServiceTokenId } from "./service-tokens.ts";
 import { Region } from "./workspaces.ts";
 
 /** What the admin log records; equal to `ADMIN_EVENT_KINDS` in packages/db (a test checks). */
@@ -73,6 +75,8 @@ export const ADMIN_LIMITS = {
   actionLoginMaxAgeMs: 60 * 60_000,
   /** Characters of an action's reason, kept in the admin log. */
   reasonMax: 500,
+  /** Characters of an action's operator output kept in the admin log, for a replay. */
+  outputMax: 4_000,
 } as const;
 
 /** How an action ended: `pending` while it runs, or when it never reported back. */
@@ -495,8 +499,9 @@ export const AdminAction = z.discriminatedUnion("action", [
   }),
   action("workspace-delete", { slug: Id }),
   action("lift-email-suppression", { email: z.string().trim().min(3).max(254).includes("@") }),
-  action("revoke-service-token", { tokenId: Id }),
-  action("revoke-scim-token", { tokenId: Id }),
+  // The token's ID, never its secret: a pasted secret fails here, before the admin log stores it.
+  action("revoke-service-token", { tokenId: ServiceTokenId }),
+  action("revoke-scim-token", { tokenId: ScimTokenId }),
   action("detach-domain", { hostname: HostName }),
   action("block-domain", { name: HostName }),
   action("unblock-domain", { name: HostName }),
@@ -527,8 +532,11 @@ export type AdminActionResult = z.infer<typeof AdminActionResult>;
 
 /** One email an action would send, rendered from the same template the jobs Worker uses. */
 export const AdminNotice = z.object({
-  /** Who gets it: the people who manage the target, named data authors, or the reporter. */
-  audience: z.enum(["managers", "data_authors", "reporter"]),
+  /**
+   * Who gets it: the people who manage the target (and, for a comment attachment, the person who
+   * attached it, never named by address), the data authors the decision names, or the reporter.
+   */
+  audience: z.enum(["managers", "managers_and_uploader", "data_authors", "reporter"]),
   subject: z.string(),
   text: z.string(),
 });

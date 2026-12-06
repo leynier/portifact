@@ -317,6 +317,11 @@ export function operatorTarget(argv: readonly string[]): OperatorTarget {
 export interface OperatorResult {
   exitCode: number;
   output: string;
+  /**
+   * Set on a nonzero exit that follows a change already made (a plan granted, then the R2 guard
+   * kept), so the admin panel records it as failed rather than refused. The CLI ignores it.
+   */
+  changed?: boolean;
 }
 
 const usage = (message: string): OperatorResult => ({
@@ -630,11 +635,13 @@ async function setPlan(
     return {
       exitCode: 1,
       output: [result.message, ...guardReleasedLines(userId, guard)].join("\n"),
+      ...(guard === "released" ? { changed: true } : {}),
     };
   }
   if (guard === "kept") {
     return {
       exitCode: 1,
+      changed: true,
       output: [
         `Granted ${name.data} to ${userId}.`,
         ...guardKeptLines(userId, bucket !== undefined),
@@ -746,6 +753,7 @@ async function createWorkspaceCommand(
     if (!granted.ok) {
       return {
         exitCode: 1,
+        changed: true,
         output: [
           ...lines,
           `The plan was not granted: ${granted.message} Run set-plan workspace:${created.value.slug}.`,
@@ -1795,11 +1803,13 @@ export async function runOperatorCommand(
         return {
           exitCode: 1,
           output: [result.message, ...guardReleasedLines(userId, guard)].join("\n"),
+          ...(guard === "released" ? { changed: true } : {}),
         };
       }
       if (guard === "kept") {
         return {
           exitCode: 1,
+          changed: true,
           output: [
             `Removed the plan of ${userId}.`,
             ...guardKeptLines(userId, bucket !== undefined),

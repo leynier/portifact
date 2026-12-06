@@ -17,6 +17,7 @@ import { answers, type Call, renderAt } from "./test-support.tsx";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 const json =
@@ -188,7 +189,7 @@ describe("an action", () => {
     await confirmWith(dialog, "rep_1");
     const run = await within(dialog).findByRole("button", { name: "Resolve report" });
     fireEvent.click(run);
-    expect(await within(dialog).findByText("The action did not run")).toBeTruthy();
+    expect(await within(dialog).findByText("Outcome unknown")).toBeTruthy();
     fireEvent.click(run);
     expect(await within(dialog).findByText(/had already run/)).toBeTruthy();
     const [first, second] = bodies(calls, "/api/actions");
@@ -205,6 +206,92 @@ describe("an action", () => {
     await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(2));
     const previews = bodies(calls, "/api/actions/preview");
     expect(previews[1]?.key).not.toBe(previews[0]?.key);
+  });
+
+  it("keeps an attempt whose outcome is unknown, key and inputs, and points to the admin log", async () => {
+    let runs = 0;
+    const table = {
+      ...answers(),
+      "POST /api/actions/preview": json({ notices: [], confirm: "rep_1" }),
+      "POST /api/actions": () => {
+        runs += 1;
+        if (runs === 1) throw new TypeError("Failed to fetch");
+        return Response.json(
+          {
+            error: {
+              code: "in_progress",
+              message: "This action is still running, or it never reported back.",
+            },
+          },
+          { status: 409 },
+        );
+      },
+    };
+    const { calls } = renderAt("/moderation/reports/rep_1", table);
+    let dialog = await openAction("Resolve report");
+    type(dialog, "Reason", "Checked by hand.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await confirmWith(dialog, "rep_1");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Resolve report" }));
+    // A lost answer: the action may have run.
+    expect(await within(dialog).findByText("Outcome unknown")).toBeTruthy();
+    expect(within(dialog).queryByText("The action did not run")).toBeNull();
+    expect(dialog.textContent).toContain("check the admin log for a pending event");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resolve report" }));
+    expect(
+      await within(dialog).findByText(/still running, or it never reported back/),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("Outcome unknown")).toBeTruthy();
+    // Dismissed and opened again: the same attempt, never a new key.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close the form" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await openAction("Resolve report");
+    expect(within(dialog).getByText("Outcome unknown")).toBeTruthy();
+    expect(dialog.textContent).toContain("earlier attempt whose outcome is unknown");
+    expect((within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
+      "Checked by hand.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(2));
+    const [firstRun] = bodies(calls, "/api/actions");
+    expect(bodies(calls, "/api/actions/preview")[1]?.key).toBe(firstRun?.key);
+    // Only on purpose does the operator start over, with a new key.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start a new attempt" }));
+    expect((within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe("");
+    type(dialog, "Reason", "New one.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(3));
+    expect(bodies(calls, "/api/actions/preview")[2]?.key).not.toBe(firstRun?.key);
+  });
+
+  it("keeps the attempt across a new sign-in", async () => {
+    const table = {
+      ...answers(),
+      "POST /api/actions/preview": json({ notices: [], confirm: "u_alice" }),
+      "POST /api/actions": json(
+        { error: { code: "login_required", message: "Sign in again." } },
+        401,
+      ),
+    };
+    const first = renderAt("/users/u_alice", table);
+    const dialog = await openAction("Remove plan");
+    type(dialog, "Reason", "Contract ended.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await confirmWith(dialog, "u_alice");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
+    expect(await within(dialog).findByText("Sign in again to act")).toBeTruthy();
+    const [sent] = bodies(first.calls, "/api/actions");
+    // Signing in again loads the page anew: only the tab's session storage remains.
+    first.view.unmount();
+    const second = renderAt("/users/u_alice", table);
+    const again = await openAction("Remove plan");
+    expect((within(again).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
+      "Contract ended.",
+    );
+    fireEvent.click(within(again).getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(second.calls, "/api/actions/preview")).toHaveLength(1));
+    expect(bodies(second.calls, "/api/actions/preview")[0]?.key).toBe(sent?.key);
   });
 
   it("shows a preview the server refused and lets the operator go back", async () => {

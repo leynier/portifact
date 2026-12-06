@@ -5,8 +5,8 @@
 import { env } from "cloudflare:test";
 import { type AdminAction, ATTACHMENT_LIMITS, BACKGROUND } from "@portifact/contracts";
 import { regionsFromEnv, schema, withRequestContext } from "@portifact/db";
-import { actionConfirmation, operatorInvocation } from "@portifact/domain";
-import { reportOutcomeEmail } from "@portifact/emails";
+import { actionConfirmation, actionFingerprint, operatorInvocation } from "@portifact/domain";
+import { formatExpiry, reportOutcomeEmail } from "@portifact/emails";
 import { runOperator } from "@portifact/jobs/operator";
 import { suppressEmail } from "@portifact/services";
 import { eq, sql } from "drizzle-orm";
@@ -36,9 +36,9 @@ const worker = createAdminWorker({
   now: () => clock,
 });
 
-async function token(issuedAt = NOW - 10_000) {
+async function token(issuedAt = NOW - 10_000, email = "ops@example.com") {
   return new SignJWT({
-    email: "ops@example.com",
+    email,
     aud: [AUD],
     iss: ISSUER,
     iat: Math.floor(issuedAt / 1000),
@@ -921,7 +921,7 @@ describe("the admin log of an action", () => {
     const first = await act(fields, { key });
     expect(first.json).toMatchObject({ outcome: "done", replayed: false });
     const again = await act(fields, { key });
-    expect(again.json).toEqual({ outcome: "done", output: "", replayed: true });
+    expect(again.json).toEqual({ outcome: "done", output: first.json.output, replayed: true });
     const decisions = await db()
       .select()
       .from(schema.moderationDecisions)
@@ -931,6 +931,106 @@ describe("the admin log of an action", () => {
     expect(other.status).toBe(409);
     expect(other.json.error?.code).toBe("idempotency_conflict");
     expect((await events()).filter((event) => event.idempotencyKey === key)).toHaveLength(1);
+  });
+
+  it("refuses a pasted token secret before the admin log records anything", async () => {
+    const before = await events();
+    // Shaped like the secrets at run time, never written out whole.
+    const secrets = {
+      "revoke-service-token": `pfst_${"Q".repeat(43)}`,
+      "revoke-scim-token": `pfsc_${"Q".repeat(43)}`,
+    } as const;
+    for (const [action, tokenId] of Object.entries(secrets)) {
+      const result = await act({ action: action as Fields["action"], tokenId });
+      expect(result.status).toBe(400);
+      expect(result.json.error?.code).toBe("invalid_input");
+    }
+    const after = await events();
+    expect(after).toHaveLength(before.length);
+    expect(JSON.stringify(after)).not.toContain("Q".repeat(43));
+  });
+
+  it("binds a key to its request: the same key with other arguments is refused, never replayed", async () => {
+    const owner = await user();
+    const key = `retry-${hex(8)}`;
+    const pro = await act({ action: "set-plan", owner, plan: "pro" }, { key });
+    expect(pro.json).toMatchObject({ outcome: "done", replayed: false });
+    const team = await act({ action: "set-plan", owner, plan: "team" }, { key });
+    expect(team.status).toBe(409);
+    expect(team.json.error?.code).toBe("idempotency_conflict");
+    const [plan] = await db()
+      .select({ plan: schema.ownerPlans.plan })
+      .from(schema.ownerPlans)
+      .where(eq(schema.ownerPlans.ownerId, owner));
+    expect(plan?.plan).toBe("pro");
+    // Another reason is another request too.
+    const reworded = await act(
+      { action: "set-plan", owner, plan: "pro" },
+      { key, reason: "Another reason." },
+    );
+    expect(reworded.status).toBe(409);
+    // Two suppression lifts share a null target: only the fingerprint tells them apart.
+    const liftKey = `retry-${hex(8)}`;
+    const first = `lift-${hex(3)}@example.test`;
+    const second = `lift-${hex(3)}@example.test`;
+    await suppressEmail(global(), { email: first, reason: "hard_bounce", now: NOW });
+    await suppressEmail(global(), { email: second, reason: "hard_bounce", now: NOW });
+    const lifted = await act({ action: "lift-email-suppression", email: first }, { key: liftKey });
+    expect(lifted.json.outcome).toBe("done");
+    const other = await act({ action: "lift-email-suppression", email: second }, { key: liftKey });
+    expect(other.status).toBe(409);
+    expect(other.json.error?.code).toBe("idempotency_conflict");
+    const still = await cli(["email-suppressions"]);
+    expect(still.output).not.toContain(first.slice(0, 9));
+    expect((await events()).filter((event) => event.idempotencyKey === liftKey)).toHaveLength(1);
+  });
+
+  it("binds a key to the operator who used it: another verified operator gets a conflict", async () => {
+    const owner = await user();
+    const key = `retry-${hex(8)}`;
+    const fields = body({ action: "remove-plan", owner }, { key });
+    const bindings = { ADMIN_EMAILS: "ops@example.com,second@example.com" };
+    const mine = await call(post("/api/actions", fields, await token()), bindings);
+    expect(((await mine.json()) as { outcome: string }).outcome).toBeDefined();
+    const theirs = await call(
+      post("/api/actions", fields, await token(NOW - 10_000, "second@example.com")),
+      bindings,
+    );
+    expect(theirs.status).toBe(409);
+    expect(await theirs.json()).toMatchObject({ error: { code: "idempotency_conflict" } });
+  });
+
+  it("records a refusal that follows a change as failed, and replays its output", async () => {
+    const { workspace: id } = await workspace();
+    // A comment retention rule the plan change takes away, whose R2 guard cannot be deleted.
+    await global()
+      .update(schema.workspaces)
+      .set({ policy: { commentRetentionDays: 90, unknown: true } as never })
+      .where(eq(schema.workspaces.id, id));
+    const refusing = new Proxy(env.ARTIFACTS, {
+      get(target, property) {
+        if (property === "delete") return () => Promise.reject(new Error("R2 down"));
+        const value = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const key = `retry-${hex(8)}`;
+    const request = body({ action: "set-plan", owner: id, plan: "free" }, { key });
+    const first = await call(post("/api/actions", request, await token()), {
+      ARTIFACTS: refusing,
+    });
+    const answer = (await first.json()) as { outcome: string; output: string; replayed: boolean };
+    expect(answer).toMatchObject({ outcome: "failed", replayed: false });
+    expect(answer.output).toContain(`Granted free to ${id}.`);
+    expect(answer.output).toContain("could not be deleted (R2 refused)");
+    const [event] = (await events()).filter((row) => row.idempotencyKey === key);
+    expect(event).toMatchObject({ outcome: "failed", output: answer.output });
+    const replay = await call(post("/api/actions", request, await token()));
+    expect(await replay.json()).toEqual({
+      outcome: "failed",
+      output: answer.output,
+      replayed: true,
+    });
   });
 
   it("answers in_progress for a key whose first attempt never reported back", async () => {
@@ -946,6 +1046,10 @@ describe("the admin log of an action", () => {
         reason: "x",
         outcome: "pending",
         idempotencyKey: key,
+        requestHash: await actionFingerprint(
+          "ops@example.com",
+          body({ action: "unblock-domain", name: "a.example" }, { key }),
+        ),
       });
     const result = await act({ action: "unblock-domain", name: "a.example" }, { key });
     expect(result.status).toBe(409);
@@ -1027,11 +1131,20 @@ describe("the notice preview", () => {
 
   it("shows the statement the managers and the named data authors would get, and logs the preview", async () => {
     const artifact = await artifactOf(await user());
+    // No data authors named: the jobs Worker emails only the managers.
+    const unnamed = await preview({
+      action: "suspend-artifact",
+      artifactId: artifact,
+      abuseReason: "phishing",
+      ...WHY,
+    });
+    expect(unnamed.json.notices?.map((notice) => notice.audience)).toEqual(["managers"]);
     const result = await preview({
       action: "suspend-artifact",
       artifactId: artifact,
       abuseReason: "phishing",
       ...WHY,
+      dataAuthors: ["v_named"],
     });
     expect(result.status).toBe(200);
     const notices = result.json.notices ?? [];
@@ -1087,6 +1200,8 @@ describe("the notice preview", () => {
     const brand = await preview({ action: "reinstate-brand", ownerId: brandOwner, facts: LIFT });
     expect(brand.json.notices?.[0]?.text).toContain("https://app.portifact.com/branding");
     expect(brand.json.notices?.[0]?.text).toContain(LIFT);
+    // A reinstatement is recorded without a category, so its email shows none.
+    expect(brand.json.notices?.[0]?.text).not.toContain("Category");
     const file = await attachment("withheld");
     const reinstated = await preview({
       action: "reinstate-attachment",
@@ -1095,7 +1210,11 @@ describe("the notice preview", () => {
       facts: LIFT,
     });
     expect(reinstated.json.notices).toHaveLength(1);
+    // The person who attached the file is told too, never named by address.
+    expect(reinstated.json.notices?.[0]?.audience).toBe("managers_and_uploader");
     expect(reinstated.json.notices?.[0]?.text).toContain(file.file);
+    expect(reinstated.json.notices?.[0]?.text).not.toContain("Category");
+    expect(JSON.stringify(reinstated.json)).not.toContain(`${file.owner}@example.test`);
     const { artifact } = await suspendedArtifact(true);
     const withheld = await preview({
       action: "send-statement",
@@ -1116,12 +1235,66 @@ describe("the notice preview", () => {
       facts: LIFT,
     });
     expect(reinstate.json.notices?.[0]?.text).toContain(LIFT);
+    expect(reinstate.json.notices?.[0]?.text).not.toContain("Category");
+    expect(reinstate.json.notices?.map((notice) => notice.audience)).toEqual(["managers"]);
     const nothingWithheld = await preview({
       action: "send-statement",
       targetKind: "account",
       targetId: owner,
     });
     expect(nothingWithheld.json).toEqual({ notices: [], confirm: owner });
+  });
+
+  it("shows exactly the withheld statement send-statement sends: the open suspension's, with its own category and date", async () => {
+    const owner = await user();
+    const artifact = await artifactOf(owner);
+    // An earlier suspension, its statement withheld and never sent, then lifted.
+    const earlier = ["suspend-artifact", artifact, "--reason", "phishing"];
+    const old = ["--facts", "Old facts.", "--ground", "Old ground.", "--withhold-notice"];
+    expect((await cli([...earlier, ...old], NOW - 5 * 86_400_000)).exitCode).toBe(0);
+    expect(
+      (await cli(["reinstate-artifact", artifact, "--facts", LIFT], NOW - 4 * 86_400_000)).exitCode,
+    ).toBe(0);
+    // The open suspension's statement was sent: there is nothing withheld to send now.
+    const sent = ["suspend-artifact", artifact, "--reason", "spam", ...WHY_ARGS];
+    expect((await cli(sent, NOW - 3 * 86_400_000)).exitCode).toBe(0);
+    const nothing = await preview({
+      action: "send-statement",
+      targetKind: "artifact",
+      targetId: artifact,
+    });
+    expect(nothing.json.notices).toEqual([]);
+    const refused = await cli(["send-statement", "artifact", artifact]);
+    expect(refused.exitCode).toBe(1);
+    // Lifted again and suspended with a withheld statement: that one, and only that one.
+    expect(
+      (await cli(["reinstate-artifact", artifact, "--facts", LIFT], NOW - 2 * 86_400_000)).exitCode,
+    ).toBe(0);
+    const current = [
+      "suspend-artifact",
+      artifact,
+      "--reason",
+      "malware",
+      "--facts",
+      "Current facts.",
+      "--ground",
+      "Current ground.",
+      "--withhold-notice",
+    ];
+    expect((await cli(current, NOW - 86_400_000)).exitCode).toBe(0);
+    const shown = await preview({
+      action: "send-statement",
+      targetKind: "artifact",
+      targetId: artifact,
+    });
+    const notices = shown.json.notices ?? [];
+    expect(notices.map((notice) => notice.audience)).toEqual(["managers"]);
+    const text = notices[0]?.text ?? "";
+    expect(text).toContain("Current facts.");
+    expect(text).toContain("Current ground.");
+    expect(text).not.toContain("Old facts.");
+    expect(text).toContain("Category: malware, exploits or cryptocurrency mining");
+    expect(text).toContain(`Decided: ${formatExpiry(NOW - 86_400_000)}`);
   });
 
   it("shows the report outcome in the reporter's language, and the rights request a retry resends", async () => {
@@ -1211,6 +1384,14 @@ describe("the notice preview", () => {
       ...WHY,
     });
     expect(withheldFile.json.notices?.[0]?.text).toContain(`?workspace=${slug}`);
+    // send-statement sends only about an open suspension, as the command does.
+    await db()
+      .insert(schema.ownerBrands)
+      .values({ ownerId: space?.id ?? "", name: "Acme", accentColor: "#1a2b3c", updatedAt: NOW });
+    const suspendBrand = ["suspend-brand", space?.id ?? "", "--reason", "spam", ...WHY_ARGS];
+    expect((await cli([...suspendBrand, "--withhold-notice"])).exitCode).toBe(0);
+    const suspendAccount = ["suspend-account", admin, "--reason", "spam", ...WHY_ARGS];
+    expect((await cli([...suspendAccount, "--withhold-notice"])).exitCode).toBe(0);
     const brand = await preview({
       action: "send-statement",
       targetKind: "brand",

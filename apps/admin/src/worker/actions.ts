@@ -13,8 +13,10 @@
 // - the admin log: no service exposes its batch to the panel, so the event is written `pending`
 //   before the command runs and given its outcome after (`beginAdminAction`, `finishAdminAction`);
 //   a crash in between leaves the `pending` trace;
-// - an idempotency key per attempt, unique in the log, so a retried request never runs the
-//   command twice and answers how the first one ended.
+// - an idempotency key per attempt, unique in the log and bound to the verified actor and a
+//   SHA-256 of the normalized request (`actionFingerprint`), so a retried request never runs the
+//   command twice and answers how the first one ended, with its output, while the same key with
+//   another request or another operator is refused (`409`).
 import {
   AdminAction,
   type AdminActionResult,
@@ -24,11 +26,13 @@ import {
 import {
   actionConfirmation,
   actionConfirmed,
+  actionFingerprint,
   actionNotifies,
   actionOutcome,
   actionTarget,
   errorLabel,
   logEvent,
+  logOutput,
   logReason,
   operatorInvocation,
   recentLogin,
@@ -122,25 +126,34 @@ async function run(request: Request, context: ApiContext): Promise<Response> {
   const global = context.regions.global;
   const kind = `action.${action.action}` as AdminEventKind;
   const target = actionTarget(action);
+  const requestHash = await actionFingerprint(context.email, action);
   const begun = await beginAdminAction(global, {
     actorEmail: context.email,
     kind,
     targetId: target,
     reason: logReason(action.reason),
     key: action.key,
+    requestHash,
     now: context.now,
   });
   if (!begun.started) {
     const { existing } = begun;
-    if (existing.kind !== kind || existing.targetId !== target) {
-      return refuse(409, "idempotency_conflict", "This key was used for another action.");
+    // The fingerprint covers the actor and the whole request; the kind and target are checked
+    // too, so an event recorded without one is never taken for this request.
+    if (
+      existing.requestHash !== requestHash ||
+      existing.actorEmail !== context.email ||
+      existing.kind !== kind ||
+      existing.targetId !== target
+    ) {
+      return refuse(409, "idempotency_conflict", "This key was used for another request.");
     }
     if (existing.outcome === "pending" || existing.outcome === null) {
       return refuse(409, "in_progress", "This action is still running, or it never reported back.");
     }
     return answer({
       outcome: existing.outcome,
-      output: "",
+      output: existing.output ?? "",
       replayed: true,
     } satisfies AdminActionResult);
   }
@@ -152,7 +165,7 @@ async function run(request: Request, context: ApiContext): Promise<Response> {
     await finishAdminAction(global, begun.id, "failed");
     return refuse(500, "internal", "The action failed; the admin log records it as failed.");
   }
-  const outcome = actionOutcome(result.exitCode);
-  await finishAdminAction(global, begun.id, outcome);
+  const outcome = actionOutcome(result);
+  await finishAdminAction(global, begun.id, outcome, logOutput(result.output));
   return answer({ outcome, output: result.output, replayed: false } satisfies AdminActionResult);
 }
