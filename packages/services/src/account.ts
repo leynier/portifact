@@ -228,6 +228,30 @@ export async function disconnectApp(
   return ok({ clientId: input.clientId });
 }
 
+/**
+ * The scopes the user's standing consent gives one client, for the consent page, which keeps
+ * them on when the client asks again (decision 0001, addendum of 2026-12-06). Empty when the
+ * user never approved it or disconnected it. Only consents without a reference ID: Portifact
+ * configures none, and Better Auth finds the consent the same way.
+ */
+export async function grantedConsentScopes(
+  db: GlobalDb,
+  input: { userId: string; clientId: string },
+): Promise<string[]> {
+  const [row] = await db
+    .select({ scopes: schema.oauthConsents.scopes })
+    .from(schema.oauthConsents)
+    .where(
+      and(
+        eq(schema.oauthConsents.userId, input.userId),
+        eq(schema.oauthConsents.clientId, input.clientId),
+        isNull(schema.oauthConsents.referenceId),
+      ),
+    )
+    .limit(1);
+  return row ? parseList(row.scopes) : [];
+}
+
 /** Better Auth stores array fields as JSON text; tolerate space-separated values too. */
 function parseList(value: string | null): string[] {
   if (!value) return [];

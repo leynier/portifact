@@ -17,7 +17,8 @@
     "./tokens-css": "./src/tokens/tokens-css.ts",
     "./tokens.css": "./src/tokens/tokens.css",
     "./plans": "./src/static/plans.ts",
-    "./select": "./src/static/select.ts"
+    "./select": "./src/static/select.ts",
+    "./checkbox": "./src/static/checkbox.ts"
   },
   "scripts": {
     "sync-tokens": "bun scripts/sync-tokens-css.ts && biome format --write src/tokens/tokens-css.ts",

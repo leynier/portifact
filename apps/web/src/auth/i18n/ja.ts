@@ -99,6 +99,15 @@ const messages = {
     "このページには認可リクエストが必要です。このページに移動したアプリから、もう一度やり直してください。",
   consentClientUnknown: "このページに移動したアプリは、登録されていないか無効になっています。",
   redirectHost: (host: string) => `決定後、${host}に戻ります。`,
+  consentChooseOne: "少なくとも1つの権限をオンにするか、リクエストを拒否してください。",
+  /** Why the required scope cannot be turned off on the consent page. */
+  requiredScopeHint: "常に含まれます。これがないと、アプリは扱うartifactを表示できません。",
+  /** The consent page's groups of scopes (scopes.ts). */
+  scopeGroups: {
+    artifacts: "Artifact",
+    comments: "コメント",
+    data: "artifactに保存されたデータ",
+  },
   scopes: {
     "artifacts:read": "artifact、その設定とバージョンの閲覧",
     "artifacts:write": "artifactの公開と更新",
@@ -263,6 +272,10 @@ export const ja: AuthCatalog = {
     "consent.publishedBy": "アプリの詳細の公開元",
     "consent.loopback":
       "このデバイス上のアプリに戻ります。信頼できるアプリから開始した場合にのみ許可してください。",
+    "consent.chooseHeading": "許可する操作を選択",
+    "consent.chooseLead":
+      "必要なものだけをオンにしてください。オフにしたものが後でアプリに必要になった場合は、もう一度確認されます。",
+    "consent.alsoIncluded": "このほかに含まれるもの",
     "consent.allow": "許可",
     "consent.disconnect":
       "アプリの連携は、ダッシュボードのアカウントページからいつでも解除できます。",

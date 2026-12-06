@@ -273,7 +273,7 @@ describe("the MCP endpoint", () => {
     const anonymous = await rpc(h, null, "tools/list");
     expect(anonymous.status).toBe(401);
     expect(anonymous.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="artifacts:read"`,
+      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="artifacts:read artifacts:write artifacts:share artifacts:delete annotations:read annotations:write annotations:moderate data:read data:write offline_access"`,
     );
     const apiOnly = await rpc(h, await apiToken(h, "aud@example.test"), "tools/list");
     expect(apiOnly.status).toBe(401);

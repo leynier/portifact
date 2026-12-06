@@ -104,3 +104,13 @@ These need a deployed staging Worker and the real clients, which the spike canno
 6. Real sign-in with Google and GitHub, and OTP delivery through Cloudflare Email Service, in front of the same authorization server.
 7. D1 latency of in-process introspection under load, and the token endpoint staying well under the clients' timeouts.
 8. The compatibility matrix the plan asks for, with the client versions tested.
+
+## Addendum: the person chooses the scopes at consent (2026-12-06)
+
+The maintainer decided on 2026-12-06 that the person decides what an MCP client may do on the consent page, instead of the server granting read only and stepping up later. Until then the 401 challenge, the resource metadata and `clientRegistrationDefaultScopes` named only `artifacts:read`, so every client signed in read-only and needed a second consent on its first publish, and Codex CLI never steps up by itself: its users had to know the `--scopes` flag. The maintainer's reason: one consent that shows everything and lets the person turn things on is clearer and still least privilege, because nothing beyond reading and publishing starts on.
+
+- The challenge, `scopes_supported` of the MCP resource and the registration defaults are `MCP_CLIENT_SCOPES`: every scope an MCP tool uses plus `offline_access`, never `credentials:manage` ([decision 0003](0003-credentials-scope.md)). The API resource keeps `artifacts:read`, since only the CLI is linked to it and it asks for its own list. Discovery and listing tools still need only `artifacts:read`.
+- The consent page posts the chosen subset as `scope`; Better Auth's consent endpoint refuses a scope the signed request did not carry, so a client can never be granted more than it asked for. `artifacts:read` is locked on, reading and publishing start on when a client asks for everything, a narrower request (a step-up) starts with what it asks for on, and earlier grants stay on (read through Portifact's `GET /api/auth/granted-scopes`). See "What an MCP client is granted" in [security.md](../security.md).
+- Step-up is unchanged: a tool whose scope was left off answers 403 `insufficient_scope` naming it. Better Auth replaces the consent's scopes at each consent, so a client keeps earlier grants only when it asks for them again, as the clients checked on 2026-11-08 do.
+- Clients that registered dynamically without a `scope` before this change hold `artifacts:read` as their own scopes and can request nothing more; they register again or the person removes and adds the server. Clients with a metadata document, which every client checked uses, are not affected.
+- Real clients were not re-run with this change ([MCP compatibility](../mcp-compatibility.md), "Not covered yet").

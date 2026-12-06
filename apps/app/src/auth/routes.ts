@@ -12,6 +12,7 @@ import { AUTH_BASE_PATH, authUrls } from "./config.ts";
 import { sessionOf } from "./credentials.ts";
 import type { FetchLike } from "./deps.ts";
 import { exchangeDeviceCode, recordDeviceApproval } from "./device.ts";
+import { GRANTED_SCOPES_PATH, grantedScopes } from "./granted-scopes.ts";
 import { VERIFY_HUMAN_PATH, verifyHuman } from "./human.ts";
 import { checkLimits, ENDPOINT_LIMITS, otpSendChecks, pruneOldCounters } from "./limits.ts";
 import { ssoEnabled } from "./sso.ts";
@@ -44,6 +45,8 @@ const ENDPOINTS: Record<string, { method: "GET" | "POST"; kind: EndpointKind }> 
   [ACCEPT_TERMS_PATH]: { method: "POST", kind: "browser" },
   // Portifact's own endpoint (human.ts): the login page's human check before a sign-in.
   [VERIFY_HUMAN_PATH]: { method: "POST", kind: "browser" },
+  // Portifact's own endpoint (granted-scopes.ts): what the consent page keeps on.
+  [GRANTED_SCOPES_PATH]: { method: "GET", kind: "browser" },
   "/oauth2/token": { method: "POST", kind: "client" },
   "/oauth2/revoke": { method: "POST", kind: "client" },
   "/oauth2/register": { method: "POST", kind: "client" },
@@ -144,6 +147,9 @@ export function authRoutes(authFor: (env: Env) => Auth, siteverifyFor: (env: Env
     // A device login inherits the approving session's sign-in (decision 0021): recorded at
     // approval, copied onto the tokens at the exchange.
     const auth = authFor(c.env);
+    if (path === GRANTED_SCOPES_PATH) {
+      return authHeaders(await grantedScopes(auth, c.env, request));
+    }
     if (path === "/device/approve") {
       await recordDeviceApproval(auth, c.env, request.headers, await readBody(request));
     }

@@ -102,6 +102,16 @@ const messages = {
     "Cette page nécessite une demande d’autorisation. Recommencez depuis l’app qui vous a envoyé ici.",
   consentClientUnknown: "L’app qui vous a envoyé ici n’est pas enregistrée ou est désactivée.",
   redirectHost: (host: string) => `Une fois votre choix fait, vous revenez sur ${host}.`,
+  consentChooseOne: "Activez au moins une autorisation, ou refusez la demande.",
+  /** Why the required scope cannot be turned off on the consent page. */
+  requiredScopeHint:
+    "Toujours inclus : sans cela, l’app ne peut pas voir les artifacts avec lesquels elle travaille.",
+  /** The consent page's groups of scopes (scopes.ts). */
+  scopeGroups: {
+    artifacts: "Artifacts",
+    comments: "Commentaires",
+    data: "Données enregistrées dans les artifacts",
+  },
   scopes: {
     "artifacts:read": "Voir vos artifacts, leurs paramètres et leurs versions",
     "artifacts:write": "Publier et mettre à jour des artifacts",
@@ -270,6 +280,10 @@ export const fr: AuthCatalog = {
     "consent.publishedBy": "Détails de l’app publiés par",
     "consent.loopback":
       "Elle revient vers une app sur cet appareil. Autorisez-la uniquement si vous avez lancé cette demande depuis une app de confiance.",
+    "consent.chooseHeading": "Choisissez ce que l’app peut faire",
+    "consent.chooseLead":
+      "Activez uniquement ce dont vous avez besoin. Si l’app a besoin plus tard de quelque chose que vous avez laissé désactivé, elle vous le demandera à nouveau.",
+    "consent.alsoIncluded": "Également inclus",
     "consent.allow": "Autoriser",
     "consent.disconnect":
       "Vous pouvez déconnecter des apps à tout moment depuis la page de votre compte dans le tableau de bord.",

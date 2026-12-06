@@ -14,7 +14,7 @@ import {
   AUTH_BASE_PATH,
   type AuthUrls,
   authUrls,
-  MCP_BASELINE_SCOPES,
+  MCP_CLIENT_SCOPES,
   REGISTRATION_SCOPES,
 } from "./config.ts";
 import type { AuthDeps } from "./deps.ts";
@@ -67,7 +67,10 @@ export function createAuth(env: Env, deps: AuthDeps) {
     // Metadata Documents. Unauthenticated registration only creates public clients.
     allowDynamicClientRegistration: true,
     allowUnauthenticatedClientRegistration: true,
-    clientRegistrationDefaultScopes: [...MCP_BASELINE_SCOPES],
+    // A registration without a `scope` may later request every MCP scope; the person still
+    // chooses on the consent page which the client gets. Better Auth stores these as the
+    // client's own scopes and refuses any other at authorization.
+    clientRegistrationDefaultScopes: [...MCP_CLIENT_SCOPES],
     clientRegistrationAllowedScopes: [...REGISTRATION_SCOPES],
     clientRegistrationRequirePKCE: true,
     // MCP clients that omit application_type but use loopback callbacks register as native
