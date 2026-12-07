@@ -1,6 +1,7 @@
 import { AdminUserDetail, AdminUserPage } from "@portifact/contracts/admin";
 import {
   Badge,
+  Callout,
   DetailList,
   PageHeader,
   Panel,
@@ -13,12 +14,26 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@portifact/ui";
+import { BadgeCheck } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { userSpecs } from "../action-specs.ts";
 import { ActionBar } from "../actions.tsx";
 import { getJson, postJson } from "../api.ts";
-import { count, date, yes } from "../format.ts";
-import { Loader, PagedList, PlanPanel, useLoad, usePaged } from "../parts.tsx";
+import { count, date, plural, yes } from "../format.ts";
+import {
+  ActionsPanel,
+  Columns,
+  CopyId,
+  Fact,
+  Id,
+  Loader,
+  PagedList,
+  PlanPanel,
+  Stack,
+  SuspendedBadge,
+  useLoad,
+  usePaged,
+} from "../parts.tsx";
 import { Link } from "../router.tsx";
 import { ArtifactTable } from "./artifacts.tsx";
 
@@ -66,7 +81,16 @@ export function UsersScreen() {
         description="Search by email, name or account ID. Each search is recorded in the admin log, without what was searched for."
       />
       <SearchForm label="Search users" onSearch={setQuery} />
-      <PagedList paged={paged} label="users" empty="No accounts match.">
+      <PagedList
+        paged={paged}
+        label="users"
+        empty="No accounts match."
+        emptyHint={
+          query === null
+            ? "Accounts appear here once someone signs up."
+            : "Try the whole email address or the account ID."
+        }
+      >
         {(items) => (
           <Table caption="Accounts" stacked>
             <TableHead>
@@ -81,12 +105,14 @@ export function UsersScreen() {
               {items.map((item) => (
                 <TableRow key={item.id} linked>
                   <TableCell label="Email">
-                    <Link to={`/users/${item.id}`} className={rowLinkClasses}>
+                    <Link to={`/users/${item.id}`} className={`font-medium ${rowLinkClasses}`}>
                       {item.email}
                     </Link>
                   </TableCell>
                   <TableCell label="Name">{item.name}</TableCell>
-                  <TableCell label="ID">{item.id}</TableCell>
+                  <TableCell label="ID">
+                    <Id>{item.id}</Id>
+                  </TableCell>
                   <TableCell label="Created">{date(item.createdAt)}</TableCell>
                 </TableRow>
               ))}
@@ -103,68 +129,123 @@ export function UserScreen({ id }: { id: string }) {
   const loaded = useLoad(`user:${id}:${version}`, () =>
     getJson(`/api/users/${encodeURIComponent(id)}`, AdminUserDetail),
   );
+  const back = <Link to="/users">Users</Link>;
   return (
-    <Loader loaded={loaded} label="the account">
+    <Loader loaded={loaded} label="the account" header={{ title: "Account", back }}>
       {(user) => (
         <>
           <PageHeader
             title={user.email}
-            back={<Link to="/users">Users</Link>}
+            back={back}
             meta={
-              user.suspension ? (
-                <Badge emphasis="strong">Suspended: {user.suspension.reason}</Badge>
-              ) : (
-                <Badge>Not suspended</Badge>
-              )
+              <>
+                {user.suspension ? <SuspendedBadge /> : <Badge>Not suspended</Badge>}
+                <Fact>{user.plan.plan} plan</Fact>
+                {user.emailVerified ? (
+                  <Badge emphasis="subtle" icon={<BadgeCheck className="size-3.5" />}>
+                    Email verified
+                  </Badge>
+                ) : (
+                  <Badge emphasis="quiet">Email not verified</Badge>
+                )}
+              </>
+            }
+            description={
+              <div className="flex flex-col gap-2">
+                <span>{user.name}</span>
+                <CopyId label="Account ID" id={user.id} />
+              </div>
             }
           />
-          <div className="flex flex-col gap-6">
-            <Panel title="Account">
-              <DetailList
-                framed={false}
-                items={[
-                  { term: "Name", detail: user.name },
-                  { term: "ID", detail: user.id },
-                  { term: "Email verified", detail: yes(user.emailVerified) },
-                  { term: "Created", detail: date(user.createdAt) },
-                  { term: "Terms accepted", detail: user.termsVersion ?? "None" },
-                  { term: "Active sessions", detail: count(user.activeSessions) },
-                ]}
-              />
-            </Panel>
-            <Panel title="Actions">
+          <Stack>
+            {user.suspension ? (
+              <Callout tone="error" title="Account suspended" live={false}>
+                Since {date(user.suspension.since)}. Reason: {user.suspension.reason}
+              </Callout>
+            ) : null}
+            <ActionsPanel>
               <ActionBar specs={userSpecs(user.id)} onDone={() => setVersion((v) => v + 1)} />
-            </Panel>
-            <PlanPanel plan={user.plan} />
-            <Panel title="Workspaces">
+            </ActionsPanel>
+            <Columns>
+              <Panel title="Account">
+                <DetailList
+                  framed={false}
+                  items={[
+                    { term: "Name", detail: user.name },
+                    { term: "ID", detail: <Id>{user.id}</Id> },
+                    { term: "Email verified", detail: yes(user.emailVerified) },
+                    { term: "Created", detail: date(user.createdAt) },
+                    { term: "Terms accepted", detail: user.termsVersion ?? "None" },
+                    { term: "Active sessions", detail: count(user.activeSessions) },
+                  ]}
+                />
+              </Panel>
+              <PlanPanel plan={user.plan} />
+            </Columns>
+            <Panel
+              title="Workspaces"
+              description={
+                user.workspaces.length > 0
+                  ? plural(user.workspaces.length, "membership")
+                  : undefined
+              }
+              flush={user.workspaces.length > 0}
+            >
               {user.workspaces.length === 0 ? (
                 <p className="text-sm text-text-muted">Not a member of any workspace.</p>
               ) : (
-                <ul className="flex flex-col gap-2 text-sm">
-                  {user.workspaces.map((ws) => (
-                    <li key={ws.id}>
-                      <Link to={`/workspaces/${ws.id}`}>{ws.name}</Link> ({ws.slug}, {ws.role},
-                      region {ws.region})
-                    </li>
-                  ))}
-                </ul>
+                <Table caption="Workspaces of this account" variant="flush" stacked>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>Name</TableHeaderCell>
+                      <TableHeaderCell>Slug</TableHeaderCell>
+                      <TableHeaderCell>Role</TableHeaderCell>
+                      <TableHeaderCell>Region</TableHeaderCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {user.workspaces.map((ws) => (
+                      <TableRow key={ws.id} linked>
+                        <TableCell label="Name">
+                          <Link
+                            to={`/workspaces/${ws.id}`}
+                            className={`font-medium ${rowLinkClasses}`}
+                          >
+                            {ws.name}
+                          </Link>
+                        </TableCell>
+                        <TableCell label="Slug">
+                          <Id>{ws.slug}</Id>
+                        </TableCell>
+                        <TableCell label="Role" stack="inline">
+                          <Fact>{ws.role}</Fact>
+                        </TableCell>
+                        <TableCell label="Region" stack="inline">
+                          <Fact>{ws.region}</Fact>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </Panel>
-            <Panel title="Personal artifacts">
+            <Panel
+              title="Personal artifacts"
+              actions={
+                user.artifactsNext !== null ? (
+                  <Link to={`/artifacts?owner=${encodeURIComponent(user.id)}`}>
+                    All of this account's artifacts
+                  </Link>
+                ) : undefined
+              }
+            >
               {user.artifacts.length === 0 ? (
                 <p className="text-sm text-text-muted">No artifacts in the personal space.</p>
               ) : (
-                <div className="flex flex-col gap-3">
-                  <ArtifactTable items={user.artifacts} />
-                  {user.artifactsNext !== null ? (
-                    <Link to={`/artifacts?owner=${encodeURIComponent(user.id)}`}>
-                      All of this account's artifacts
-                    </Link>
-                  ) : null}
-                </div>
+                <ArtifactTable items={user.artifacts} variant="flush" />
               )}
             </Panel>
-          </div>
+          </Stack>
         </>
       )}
     </Loader>

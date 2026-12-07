@@ -68,24 +68,24 @@ const CASES: [Record<string, unknown>, Expected][] = [
         '{"limits":{}}',
         "--no-grace",
       ],
-      confirm: "u_1",
+      confirm: "plan",
       target: "u_1",
       notifies: false,
     },
   ],
   [
     { action: "set-plan", owner: "u_1", plan: "pro" },
-    { line: ["set-plan", "u_1", "pro"], confirm: "u_1", target: "u_1", notifies: false },
+    { line: ["set-plan", "u_1", "pro"], confirm: "plan", target: "u_1", notifies: false },
   ],
   [
     { action: "remove-plan", owner: "ws_1", noGrace: false },
-    { line: ["remove-plan", "ws_1"], confirm: "ws_1", target: "ws_1", notifies: false },
+    { line: ["remove-plan", "ws_1"], confirm: "remove", target: "ws_1", notifies: false },
   ],
   [
     { action: "remove-plan", owner: "ws_1", noGrace: true },
     {
       line: ["remove-plan", "ws_1", "--no-grace"],
-      confirm: "ws_1",
+      confirm: "remove",
       target: "ws_1",
       notifies: false,
     },
@@ -120,7 +120,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--data-author",
         "v_1,u_2",
       ],
-      confirm: "abc",
+      confirm: "suspend",
       target: "abc",
       notifies: true,
     },
@@ -146,7 +146,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "Ground.",
         "--withhold-notice",
       ],
-      confirm: "abc",
+      confirm: "suspend",
       target: "abc",
       notifies: false,
     },
@@ -155,7 +155,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "reinstate-artifact", artifactId: "abc", facts: "Fixed.", dataAuthors: ["v_1"] },
     {
       line: ["reinstate-artifact", "abc", "--facts", "Fixed.", "--data-author", "v_1"],
-      confirm: "abc",
+      confirm: "reinstate",
       target: "abc",
       notifies: true,
     },
@@ -175,7 +175,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--note",
         "x",
       ],
-      confirm: "u_1",
+      confirm: "suspend",
       target: "u_1",
       notifies: true,
     },
@@ -198,7 +198,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "review",
         "--withhold-notice",
       ],
-      confirm: "u_1",
+      confirm: "reinstate",
       target: "u_1",
       notifies: false,
     },
@@ -216,7 +216,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--ground",
         "Ground.",
       ],
-      confirm: "ws_1",
+      confirm: "suspend",
       target: "ws_1",
       notifies: true,
     },
@@ -225,7 +225,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "reinstate-brand", ownerId: "ws_1", facts: "Fixed." },
     {
       line: ["reinstate-brand", "ws_1", "--facts", "Fixed."],
-      confirm: "ws_1",
+      confirm: "reinstate",
       target: "ws_1",
       notifies: true,
     },
@@ -234,7 +234,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "send-statement", targetKind: "brand", targetId: "ws_1" },
     {
       line: ["send-statement", "brand", "ws_1"],
-      confirm: "ws_1",
+      confirm: "send",
       target: "ws_1",
       notifies: true,
     },
@@ -261,7 +261,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--data-author",
         "v_1",
       ],
-      confirm: "abc",
+      confirm: "send",
       target: "abc",
       notifies: true,
     },
@@ -286,7 +286,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--ground",
         "Ground.",
       ],
-      confirm: "att_1",
+      confirm: "withhold",
       target: "abc/att_1",
       notifies: true,
     },
@@ -301,7 +301,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     },
     {
       line: ["reinstate-attachment", "abc", "att_1", "--facts", "Fixed.", "--withhold-notice"],
-      confirm: "att_1",
+      confirm: "reinstate",
       target: "abc/att_1",
       notifies: false,
     },
@@ -310,7 +310,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "remove-attachment", artifactId: "abc", attachmentId: "att_1" },
     {
       line: ["remove-attachment", "abc", "att_1"],
-      confirm: "att_1",
+      confirm: "remove",
       target: "abc/att_1",
       notifies: false,
     },
@@ -319,20 +319,20 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "hold-artifact", artifactId: "abc", ground: "Order.", until: "2027-11-12T10:00:00Z" },
     {
       line: ["hold-artifact", "abc", "--ground", "Order.", "--until", "2027-11-12T10:00:00Z"],
-      confirm: "abc",
+      confirm: "hold",
       target: "abc",
       notifies: false,
     },
   ],
   [
     { action: "release-hold", artifactId: "abc" },
-    { line: ["release-hold", "abc"], confirm: "abc", target: "abc", notifies: false },
+    { line: ["release-hold", "abc"], confirm: "release", target: "abc", notifies: false },
   ],
   [
     { action: "resolve-report", reportId: "rep_1", status: "actioned" },
     {
       line: ["resolve-report", "rep_1", "actioned"],
-      confirm: "rep_1",
+      confirm: "resolve",
       target: "rep_1",
       notifies: true,
     },
@@ -341,7 +341,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "resolve-report", reportId: "rep_1", status: "dismissed", withholdNotice: true },
     {
       line: ["resolve-report", "rep_1", "dismissed", "--withhold-notice"],
-      confirm: "rep_1",
+      confirm: "resolve",
       target: "rep_1",
       notifies: false,
     },
@@ -383,10 +383,10 @@ const CASES: [Record<string, unknown>, Expected][] = [
     },
   ],
   [
-    { action: "workspace-delete", slug: "acme", confirm: "acme" },
+    { action: "workspace-delete", slug: "acme", confirm: "delete" },
     {
       line: ["workspace-delete", "acme", "--confirm", "acme"],
-      confirm: "acme",
+      confirm: "delete",
       target: "acme",
       notifies: false,
     },
@@ -402,17 +402,17 @@ const CASES: [Record<string, unknown>, Expected][] = [
   ],
   [
     { action: "revoke-service-token", tokenId: ST },
-    { line: ["revoke-service-token", ST], confirm: ST, target: ST, notifies: false },
+    { line: ["revoke-service-token", ST], confirm: "revoke", target: ST, notifies: false },
   ],
   [
     { action: "revoke-scim-token", tokenId: SC },
-    { line: ["revoke-scim-token", SC], confirm: SC, target: SC, notifies: false },
+    { line: ["revoke-scim-token", SC], confirm: "revoke", target: SC, notifies: false },
   ],
   [
     { action: "detach-domain", hostname: "docs.example.com" },
     {
       line: ["detach-domain", "docs.example.com"],
-      confirm: "docs.example.com",
+      confirm: "detach",
       target: "docs.example.com",
       notifies: false,
     },
@@ -421,7 +421,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "block-domain", name: "evil.example" },
     {
       line: ["block-domain", "evil.example", "--note", "Checked."],
-      confirm: "evil.example",
+      confirm: "block",
       target: "evil.example",
       notifies: false,
     },
@@ -448,20 +448,20 @@ const CASES: [Record<string, unknown>, Expected][] = [
         "--hours",
         "1.5",
       ],
-      confirm: "protect100",
+      confirm: "override",
       target: "protect100",
       notifies: false,
     },
   ],
   [
     { action: "budget-override", level: "clear", steps: 2 },
-    { line: ["budget-override", "clear"], confirm: "clear", target: "clear", notifies: false },
+    { line: ["budget-override", "clear"], confirm: "override", target: "clear", notifies: false },
   ],
   [
     { action: "data-rights-resolve", requestId: "drr_1", region: "eu" },
     {
       line: ["data-rights-resolve", "drr_1", "--region", "eu"],
-      confirm: "drr_1",
+      confirm: "resolve",
       target: "drr_1",
       notifies: false,
     },
@@ -470,7 +470,7 @@ const CASES: [Record<string, unknown>, Expected][] = [
     { action: "data-rights-resolve", requestId: "drr_1", region: "default", retry: true },
     {
       line: ["data-rights-resolve", "drr_1", "--region", "default", "--retry"],
-      confirm: "drr_1",
+      confirm: "resolve",
       target: "drr_1",
       notifies: true,
     },
@@ -505,12 +505,18 @@ describe("each action", () => {
 describe("confirmation", () => {
   const suspend = { action: "suspend-account", userId: "u_1", abuseReason: "spam", ...why };
 
-  it("needs the target typed exactly", () => {
-    expect(actionConfirmed(a({ ...suspend, confirm: "u_1" }))).toBe(true);
+  it("needs the action's keyword typed exactly", () => {
+    expect(actionConfirmed(a({ ...suspend, confirm: "suspend" }))).toBe(true);
     expect(actionConfirmed(a(suspend))).toBe(false);
-    expect(actionConfirmed(a({ ...suspend, confirm: "U_1" }))).toBe(false);
-    expect(actionConfirmed(a({ ...suspend, confirm: " u_1" }))).toBe(false);
+    expect(actionConfirmed(a({ ...suspend, confirm: "u_1" }))).toBe(false);
+    expect(actionConfirmed(a({ ...suspend, confirm: "Suspend" }))).toBe(false);
+    expect(actionConfirmed(a({ ...suspend, confirm: " suspend" }))).toBe(false);
     expect(actionConfirmed(a({ ...suspend, confirm: "" }))).toBe(false);
+  });
+
+  it("passes the slug to the operator tool's own confirmation of a workspace deletion", () => {
+    const action = a({ action: "workspace-delete", slug: "acme", confirm: "delete" });
+    expect(operatorInvocation(action).options.get("confirm")).toBe("acme");
   });
 
   it("is not asked of an action that harms nobody", () => {

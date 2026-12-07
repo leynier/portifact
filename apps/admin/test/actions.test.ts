@@ -1,7 +1,7 @@
 // The admin panel's actions (decision 0030, second delivery): every action runs the operator
 // tool's own command and answers exactly what the CLI answers for the same input; it needs the
 // panel's origin, a sign-in from the last hour, a reason and, when it harms or notifies, the
-// target typed again; and every attempt leaves its admin log event with its outcome.
+// action's keyword typed; and every attempt leaves its admin log event with its outcome.
 import { env } from "cloudflare:test";
 import { type AdminAction, ATTACHMENT_LIMITS, BACKGROUND } from "@portifact/contracts";
 import { regionsFromEnv, schema, withRequestContext } from "@portifact/db";
@@ -793,11 +793,12 @@ describe("what an action needs", () => {
     const before = (await events()).length;
     const jwt = await token();
     const draft = body(suspend(artifact));
-    for (const confirm of [undefined, "", artifact.toUpperCase(), `${artifact} `]) {
+    // The target is no longer the confirmation: only the action's keyword, exactly.
+    for (const confirm of [undefined, "", artifact, "SUSPEND", "suspend "]) {
       const response = await call(post("/api/actions", { ...draft, confirm }, jwt));
       expect(response.status, String(confirm)).toBe(400);
       expect(await response.json()).toEqual({
-        error: { code: "confirmation_required", message: `Type ${artifact} exactly to confirm.` },
+        error: { code: "confirmation_required", message: "Type suspend exactly to confirm." },
       });
     }
     expect(await stateOf(artifact)).toBe("active");
@@ -1175,14 +1176,16 @@ describe("the notice preview", () => {
       ...WHY,
       withholdNotice: true,
     });
-    expect(withheld.json).toEqual({ notices: [], confirm: "u_any" });
+    expect(withheld.json).toEqual({ notices: [], confirm: "suspend", target: "u_any" });
     expect((await preview({ action: "block-domain", name: "x.example" })).json).toEqual({
       notices: [],
-      confirm: "x.example",
+      confirm: "block",
+      target: "x.example",
     });
     expect((await preview({ action: "unblock-domain", name: "x.example" })).json).toEqual({
       notices: [],
       confirm: null,
+      target: "x.example",
     });
     expect((await events()).length).toBe(before);
   });
@@ -1242,7 +1245,7 @@ describe("the notice preview", () => {
       targetKind: "account",
       targetId: owner,
     });
-    expect(nothingWithheld.json).toEqual({ notices: [], confirm: owner });
+    expect(nothingWithheld.json).toEqual({ notices: [], confirm: "send", target: owner });
   });
 
   it("shows exactly the withheld statement send-statement sends: the open suspension's, with its own category and date", async () => {
@@ -1329,7 +1332,7 @@ describe("the notice preview", () => {
           region: "default",
         })
       ).json,
-    ).toEqual({ notices: [], confirm: request });
+    ).toEqual({ notices: [], confirm: "resolve", target: request });
   });
 
   it("links a workspace's space and leaves an EU artifact's name out, as the jobs Worker does", async () => {
@@ -1460,7 +1463,7 @@ describe("the notice preview", () => {
         await token(),
       ),
     );
-    expect(await withheld.json()).toEqual({ notices: [], confirm: id });
+    expect(await withheld.json()).toEqual({ notices: [], confirm: "resolve", target: id });
   });
 
   it("answers not found for a target that does not exist, and refuses a bad request", async () => {

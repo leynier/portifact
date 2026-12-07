@@ -7,9 +7,11 @@ import {
   AdminSuppressionPage,
 } from "@portifact/contracts/admin";
 import {
+  Badge,
   DetailList,
   PageHeader,
   Panel,
+  StatGrid,
   Table,
   TableBody,
   TableCell,
@@ -17,57 +19,101 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@portifact/ui";
+import { TriangleAlert } from "lucide-react";
 import { operationSpecs } from "../action-specs.ts";
 import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
-import { count, date, usd } from "../format.ts";
-import { Loader, PagedList, useLoad, usePaged } from "../parts.tsx";
+import { count, date, usd, yes } from "../format.ts";
+import {
+  ActionsPanel,
+  BadgeList,
+  Columns,
+  Fact,
+  Id,
+  Loader,
+  OwnerLink,
+  PagedList,
+  Stack,
+  useLoad,
+  usePaged,
+} from "../parts.tsx";
 import { Link } from "../router.tsx";
+
+function overrideText(override: NonNullable<AdminBudget["override"]>): string {
+  const until = override.until === null ? "until cleared" : `until ${date(override.until)}`;
+  return `${override.level}, ${until}${override.note ? `: ${override.note}` : ""}`;
+}
 
 export function BudgetPanel({ budget }: { budget: AdminBudget | null }) {
   return (
-    <Panel title="Budget">
+    <Panel title="Budget" description="The month's projected cost and the protection it sets.">
       {budget === null ? (
         <p className="text-sm text-text-muted">No budget state yet: the jobs Worker has not run.</p>
       ) : (
-        <DetailList
-          framed={false}
-          items={[
-            { term: "Cycle", detail: date(budget.cycleStart) },
-            {
-              term: "Measured",
-              detail: budget.measuredAt > 0 ? date(budget.measuredAt) : "Never",
-            },
-            { term: "Projected", detail: usd(budget.projectedUsd) },
-            { term: "Automatic level", detail: budget.automatic },
-            {
-              term: "Effective level",
-              detail: `${budget.effective}${budget.overridden ? " (override)" : ""}`,
-            },
-            {
-              term: "Protection",
-              detail: budget.actions.length > 0 ? budget.actions.join(", ") : "None",
-            },
-            {
-              term: "Override",
-              detail: budget.override
-                ? `${budget.override.level}, ${budget.override.until === null ? "until cleared" : `until ${date(budget.override.until)}`}${budget.override.note ? `: ${budget.override.note}` : ""}`
-                : "None",
-            },
-            {
-              term: "Alerts this cycle",
-              detail:
-                budget.alerts.length === 0
-                  ? "None"
-                  : budget.alerts
-                      .map(
-                        (alert) =>
-                          `${date(alert.createdAt)} ${alert.kind} ${usd(alert.projectedUsd)}${alert.notified ? "" : " (not emailed)"}`,
-                      )
-                      .join("; "),
-            },
-          ]}
-        />
+        <div className="flex flex-col gap-6">
+          <StatGrid
+            framed={false}
+            columns={3}
+            items={[
+              {
+                label: "Projected",
+                value: usd(budget.projectedUsd),
+                detail:
+                  budget.measuredAt > 0 ? `Measured ${date(budget.measuredAt)}` : "Never measured",
+              },
+              {
+                label: "Effective level",
+                value: budget.effective,
+                detail: budget.overridden ? "Set by an override" : "Automatic",
+              },
+              { label: "Automatic level", value: budget.automatic },
+            ]}
+          />
+          <DetailList
+            framed={false}
+            items={[
+              { term: "Cycle", detail: date(budget.cycleStart) },
+              {
+                term: "Measured",
+                detail: budget.measuredAt > 0 ? date(budget.measuredAt) : "Never",
+              },
+              {
+                term: "Protection",
+                detail: <BadgeList items={budget.actions} label="Protection" />,
+              },
+              {
+                term: "Override",
+                detail: budget.override ? overrideText(budget.override) : "None",
+              },
+            ]}
+          />
+          {budget.alerts.length === 0 ? (
+            <p className="text-sm text-text-muted">No alerts this cycle.</p>
+          ) : (
+            <Table caption="Alerts this cycle" captionVisible variant="flush" stacked>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>When</TableHeaderCell>
+                  <TableHeaderCell>Kind</TableHeaderCell>
+                  <TableHeaderCell>Projected</TableHeaderCell>
+                  <TableHeaderCell>Emailed</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {budget.alerts.map((alert) => (
+                  <TableRow key={`${alert.createdAt}:${alert.kind}`}>
+                    <TableCell label="When">{date(alert.createdAt)}</TableCell>
+                    <TableCell label="Kind">{alert.kind}</TableCell>
+                    <TableCell label="Projected">
+                      <span className="tabular-nums">{usd(alert.projectedUsd)}</span>
+                    </TableCell>
+                    <TableCell label="Emailed">{yes(alert.notified)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
       )}
     </Panel>
   );
@@ -93,15 +139,23 @@ export function OperationsScreen() {
         title="Operations"
         description="The budget, the storage reconciliation, email suppressions and custom domains."
       />
-      <div className="flex flex-col gap-6">
-        <Panel title="Actions">
+      <Stack>
+        <ActionsPanel>
           <ActionBar specs={operationSpecs} />
-        </Panel>
+        </ActionsPanel>
         <Loader loaded={budget} label="the budget">
           {(answer) => <BudgetPanel budget={answer.budget} />}
         </Loader>
-        <Panel title="Storage findings">
-          <PagedList paged={findings} label="storage findings" empty="No storage findings.">
+        <Panel
+          title="Storage findings"
+          description="What the storage reconciliation reported. It never deletes or repairs."
+        >
+          <PagedList
+            paged={findings}
+            label="storage findings"
+            empty="No storage findings."
+            variant="panel"
+          >
             {(items) => (
               <Table caption="Findings" variant="flush" stacked>
                 <TableHead>
@@ -116,9 +170,14 @@ export function OperationsScreen() {
                 <TableBody>
                   {items.map((item) => (
                     <TableRow key={`${item.region}:${item.kind}:${item.r2Key}`}>
-                      <TableCell label="Kind">{item.kind}</TableCell>
+                      <TableCell label="Kind" stack="inline">
+                        <Badge>{item.kind}</Badge>
+                      </TableCell>
                       <TableCell label="Key">
-                        <span className="break-all">{item.r2Key}</span>
+                        <Id>{item.r2Key}</Id>
+                        {item.detail ? (
+                          <span className="mt-1 block text-xs text-text-muted">{item.detail}</span>
+                        ) : null}
                       </TableCell>
                       <TableCell label="Region">{item.region}</TableCell>
                       <TableCell label="First seen">{date(item.firstSeenAt)}</TableCell>
@@ -130,37 +189,90 @@ export function OperationsScreen() {
             )}
           </PagedList>
         </Panel>
-        <Panel title="Email suppressions">
-          <PagedList paged={suppressions} label="suppressions" empty="No email suppressions.">
-            {(items) => (
-              <Table caption="Suppressed addresses" variant="flush" stacked>
-                <TableHead>
-                  <TableRow>
-                    <TableHeaderCell>Address</TableHeaderCell>
-                    <TableHeaderCell>Reason</TableHeaderCell>
-                    <TableHeaderCell>Since</TableHeaderCell>
-                    <TableHeaderCell>Until</TableHeaderCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {items.map((item, position) => (
-                    // Suppressions carry no ID by design (an ID from the address's hash would
-                    // confirm a guess); the list only ever grows at its end, so the position is
-                    // stable.
-                    <TableRow key={position}>
-                      <TableCell label="Address">{item.hint}</TableCell>
-                      <TableCell label="Reason">{item.reason}</TableCell>
-                      <TableCell label="Since">{date(item.createdAt)}</TableCell>
-                      <TableCell label="Until">{date(item.expiresAt)}</TableCell>
+        <Columns>
+          <Panel
+            title="Email suppressions"
+            description="Addresses that bounced or complained, shown masked."
+          >
+            <PagedList
+              paged={suppressions}
+              label="suppressions"
+              empty="No email suppressions."
+              variant="panel"
+            >
+              {(items) => (
+                <Table caption="Suppressed addresses" variant="flush" stacked>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>Address</TableHeaderCell>
+                      <TableHeaderCell>Reason</TableHeaderCell>
+                      <TableHeaderCell>Since</TableHeaderCell>
+                      <TableHeaderCell>Until</TableHeaderCell>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </PagedList>
-        </Panel>
-        <Panel title="Custom domains">
-          <PagedList paged={domains} label="custom domains" empty="No custom domains.">
+                  </TableHead>
+                  <TableBody>
+                    {items.map((item, position) => (
+                      // Suppressions carry no ID by design (an ID from the address's hash would
+                      // confirm a guess); the list only ever grows at its end, so the position is
+                      // stable.
+                      <TableRow key={position}>
+                        <TableCell label="Address">
+                          <Id>{item.hint}</Id>
+                        </TableCell>
+                        <TableCell label="Reason" stack="inline">
+                          <Fact>{item.reason}</Fact>
+                        </TableCell>
+                        <TableCell label="Since">{date(item.createdAt)}</TableCell>
+                        <TableCell label="Until">{date(item.expiresAt)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </PagedList>
+          </Panel>
+          <Panel
+            title="Blocked domain names"
+            description="Names nobody can attach as a custom domain."
+          >
+            <PagedList
+              paged={blocked}
+              label="blocked names"
+              empty="No blocked names."
+              variant="panel"
+            >
+              {(items) => (
+                <Table caption="Blocked names" variant="flush" stacked>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>Name</TableHeaderCell>
+                      <TableHeaderCell>Note</TableHeaderCell>
+                      <TableHeaderCell>Since</TableHeaderCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {items.map((item) => (
+                      <TableRow key={item.name}>
+                        <TableCell label="Name">
+                          <Id>{item.name}</Id>
+                        </TableCell>
+                        <TableCell label="Note">{item.note ?? "None"}</TableCell>
+                        <TableCell label="Since">{date(item.createdAt)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </PagedList>
+          </Panel>
+        </Columns>
+        <Panel title="Custom domains" description="Every attached hostname and its daily check.">
+          <PagedList
+            paged={domains}
+            label="custom domains"
+            empty="No custom domains."
+            variant="panel"
+          >
             {(items) => (
               <Table caption="Domains" variant="flush" stacked>
                 <TableHead>
@@ -168,7 +280,9 @@ export function OperationsScreen() {
                     <TableHeaderCell>Hostname</TableHeaderCell>
                     <TableHeaderCell>State</TableHeaderCell>
                     <TableHeaderCell>Artifact</TableHeaderCell>
+                    <TableHeaderCell>Owner</TableHeaderCell>
                     <TableHeaderCell>Region</TableHeaderCell>
+                    <TableHeaderCell>Verified</TableHeaderCell>
                     <TableHeaderCell>Checked</TableHeaderCell>
                     <TableHeaderCell>Missed checks</TableHeaderCell>
                   </TableRow>
@@ -176,17 +290,33 @@ export function OperationsScreen() {
                 <TableBody>
                   {items.map((item) => (
                     <TableRow key={item.hostname}>
-                      <TableCell label="Hostname">{item.hostname}</TableCell>
+                      <TableCell label="Hostname">
+                        <Id>{item.hostname}</Id>
+                      </TableCell>
                       <TableCell label="State">
-                        {item.state}
-                        {item.problem ? ` (${item.problem})` : ""}
+                        <span className="flex flex-wrap gap-1.5">
+                          <Badge>{item.state}</Badge>
+                          {item.problem ? (
+                            <Badge emphasis="strong" icon={<TriangleAlert className="size-3.5" />}>
+                              {item.problem}
+                            </Badge>
+                          ) : null}
+                        </span>
                       </TableCell>
                       <TableCell label="Artifact">
-                        <Link to={`/artifacts/${item.artifactId}`}>{item.artifactId}</Link>
+                        <Link to={`/artifacts/${item.artifactId}`}>
+                          <Id>{item.artifactId}</Id>
+                        </Link>
+                      </TableCell>
+                      <TableCell label="Owner">
+                        <OwnerLink id={item.ownerId} />
                       </TableCell>
                       <TableCell label="Region">{item.region}</TableCell>
+                      <TableCell label="Verified">{date(item.verifiedAt)}</TableCell>
                       <TableCell label="Checked">{date(item.checkedAt)}</TableCell>
-                      <TableCell label="Missed checks">{count(item.missedChecks)}</TableCell>
+                      <TableCell label="Missed checks">
+                        <span className="tabular-nums">{count(item.missedChecks)}</span>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -194,31 +324,7 @@ export function OperationsScreen() {
             )}
           </PagedList>
         </Panel>
-        <Panel title="Blocked domain names">
-          <PagedList paged={blocked} label="blocked names" empty="No blocked names.">
-            {(items) => (
-              <Table caption="Blocked names" variant="flush" stacked>
-                <TableHead>
-                  <TableRow>
-                    <TableHeaderCell>Name</TableHeaderCell>
-                    <TableHeaderCell>Note</TableHeaderCell>
-                    <TableHeaderCell>Since</TableHeaderCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {items.map((item) => (
-                    <TableRow key={item.name}>
-                      <TableCell label="Name">{item.name}</TableCell>
-                      <TableCell label="Note">{item.note ?? "None"}</TableCell>
-                      <TableCell label="Since">{date(item.createdAt)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </PagedList>
-        </Panel>
-      </div>
+      </Stack>
     </>
   );
 }

@@ -123,7 +123,10 @@ jobs:
             sleep 15
           done
           exit 1
+      # Chromium's network logs (e2e/src/fixtures.ts) land next to the traces, kept only on failure.
       - run: bun run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
+        env:
+          PF_E2E_NETLOG: ${{ matrix.browser == 'chromium' && format('{0}/e2e/test-results/netlog', github.workspace) || '' }}
       # Decision 0026's grant handoff experiment (spikes/artifact-data-grant), in the same engine
       # with the browser this job installed: about half a minute, and the only place WebKit on
       # Linux runs it. It runs even when the suite above failed, so each verdict stands alone.

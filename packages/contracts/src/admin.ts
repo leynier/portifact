@@ -395,7 +395,16 @@ export type AdminSearchBody = z.infer<typeof AdminSearchBody>;
 export const AdminTargetId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 
 /** Who the panel answers: the verified Access email. */
-export const AdminWhoAmI = z.object({ email: z.string() });
+/**
+ * `/api/me`: who is signed in, when Access issued the token (milliseconds) and until when it may
+ * act (`actionLoginMaxAgeMs` after that), so the panel can say when a new sign-in is needed.
+ */
+export const AdminWhoAmI = z.object({
+  email: z.string(),
+  signedInAt: z.number().int(),
+  canActUntil: z.number().int(),
+});
+export type AdminWhoAmI = z.infer<typeof AdminWhoAmI>;
 
 /** The one body every refusal and failure of the panel answers with. */
 export const AdminError = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
@@ -424,7 +433,7 @@ const common = {
   key: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/),
   /** Why, for the admin log. Any address in it is masked before it is stored. */
   reason: Text(ADMIN_LIMITS.reasonMax),
-  /** What the operator typed to confirm: the target's ID, slug or name, exactly. */
+  /** What the operator typed to confirm: the action's keyword (`actionConfirmation`), exactly. */
   confirm: z.string().max(253).optional(),
 };
 
@@ -543,11 +552,13 @@ export const AdminNotice = z.object({
 export type AdminNotice = z.infer<typeof AdminNotice>;
 
 /**
- * `/api/actions/preview`: the notices an action would send (empty when it sends none) and what
- * the operator must type to confirm it (null when it needs no typed confirmation).
+ * `/api/actions/preview`: the notices an action would send (empty when it sends none), the
+ * keyword the operator must type to confirm it (null when it needs no typed confirmation) and
+ * the target the admin log will name, so the review shows what the action acts on.
  */
 export const AdminNoticePreview = z.object({
   notices: z.array(AdminNotice),
   confirm: z.string().nullable(),
+  target: z.string().nullable(),
 });
 export type AdminNoticePreview = z.infer<typeof AdminNoticePreview>;

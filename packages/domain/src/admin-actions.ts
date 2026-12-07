@@ -13,7 +13,11 @@ export interface OperatorInvocation {
 }
 
 interface ActionRule<A extends AdminAction> {
-  /** What the operator types to confirm, or null when the action needs no typed confirmation. */
+  /**
+   * The keyword the operator types (or pastes) to confirm, naming what the action does, or null
+   * when it needs no typed confirmation. A keyword, not the target: the review shows the target,
+   * and the keyword makes confirming a deliberate step without retyping a long ID.
+   */
   confirm(action: A): string | null;
   /** The admin log's target: an ID, slug, hostname or level, never an address. */
   target(action: A): string | null;
@@ -67,7 +71,7 @@ const lifting = (a: {
 
 const RULES: Rules = {
   "set-plan": {
-    confirm: (a) => a.owner,
+    confirm: () => "plan",
     target: (a) => a.owner,
     notifies: () => false,
     invocation: (a) =>
@@ -80,13 +84,13 @@ const RULES: Rules = {
       }),
   },
   "remove-plan": {
-    confirm: (a) => a.owner,
+    confirm: () => "remove",
     target: (a) => a.owner,
     notifies: () => false,
     invocation: (a) => run(["remove-plan", a.owner], { "no-grace": a.noGrace }),
   },
   "suspend-artifact": {
-    confirm: (a) => a.artifactId,
+    confirm: () => "suspend",
     target: (a) => a.artifactId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) =>
@@ -97,7 +101,7 @@ const RULES: Rules = {
       }),
   },
   "reinstate-artifact": {
-    confirm: (a) => a.artifactId,
+    confirm: () => "reinstate",
     target: (a) => a.artifactId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) =>
@@ -107,31 +111,31 @@ const RULES: Rules = {
       }),
   },
   "suspend-account": {
-    confirm: (a) => a.userId,
+    confirm: () => "suspend",
     target: (a) => a.userId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["suspend-account", a.userId], { ...restricting(a), note: a.note }),
   },
   "reinstate-account": {
-    confirm: (a) => a.userId,
+    confirm: () => "reinstate",
     target: (a) => a.userId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["reinstate-account", a.userId], lifting(a)),
   },
   "suspend-brand": {
-    confirm: (a) => a.ownerId,
+    confirm: () => "suspend",
     target: (a) => a.ownerId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["suspend-brand", a.ownerId], restricting(a)),
   },
   "reinstate-brand": {
-    confirm: (a) => a.ownerId,
+    confirm: () => "reinstate",
     target: (a) => a.ownerId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["reinstate-brand", a.ownerId], lifting(a)),
   },
   "send-statement": {
-    confirm: (a) => a.targetId,
+    confirm: () => "send",
     target: (a) => a.targetId,
     notifies: () => true,
     invocation: (a) =>
@@ -143,37 +147,37 @@ const RULES: Rules = {
       }),
   },
   "withhold-attachment": {
-    confirm: (a) => a.attachmentId,
+    confirm: () => "withhold",
     target: (a) => `${a.artifactId}/${a.attachmentId}`,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["withhold-attachment", a.artifactId, a.attachmentId], restricting(a)),
   },
   "reinstate-attachment": {
-    confirm: (a) => a.attachmentId,
+    confirm: () => "reinstate",
     target: (a) => `${a.artifactId}/${a.attachmentId}`,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) => run(["reinstate-attachment", a.artifactId, a.attachmentId], lifting(a)),
   },
   "remove-attachment": {
-    confirm: (a) => a.attachmentId,
+    confirm: () => "remove",
     target: (a) => `${a.artifactId}/${a.attachmentId}`,
     notifies: () => false,
     invocation: (a) => run(["remove-attachment", a.artifactId, a.attachmentId]),
   },
   "hold-artifact": {
-    confirm: (a) => a.artifactId,
+    confirm: () => "hold",
     target: (a) => a.artifactId,
     notifies: () => false,
     invocation: (a) => run(["hold-artifact", a.artifactId], { ground: a.ground, until: a.until }),
   },
   "release-hold": {
-    confirm: (a) => a.artifactId,
+    confirm: () => "release",
     target: (a) => a.artifactId,
     notifies: () => false,
     invocation: (a) => run(["release-hold", a.artifactId]),
   },
   "resolve-report": {
-    confirm: (a) => a.reportId,
+    confirm: () => "resolve",
     target: (a) => a.reportId,
     notifies: (a) => !a.withholdNotice,
     invocation: (a) =>
@@ -195,11 +199,11 @@ const RULES: Rules = {
       }),
   },
   "workspace-delete": {
-    confirm: (a) => a.slug,
+    confirm: () => "delete",
     target: (a) => a.slug,
     notifies: () => false,
-    // The operator tool asks for the slug once more; the panel passes what the operator typed.
-    invocation: (a) => run(["workspace-delete", a.slug], { confirm: a.confirm }),
+    // The operator tool asks for the slug once more; the panel confirmed with its keyword first.
+    invocation: (a) => run(["workspace-delete", a.slug], { confirm: a.slug }),
   },
   "lift-email-suppression": {
     confirm: () => null,
@@ -209,25 +213,25 @@ const RULES: Rules = {
     invocation: (a) => run(["lift-email-suppression", a.email]),
   },
   "revoke-service-token": {
-    confirm: (a) => a.tokenId,
+    confirm: () => "revoke",
     target: (a) => a.tokenId,
     notifies: () => false,
     invocation: (a) => run(["revoke-service-token", a.tokenId]),
   },
   "revoke-scim-token": {
-    confirm: (a) => a.tokenId,
+    confirm: () => "revoke",
     target: (a) => a.tokenId,
     notifies: () => false,
     invocation: (a) => run(["revoke-scim-token", a.tokenId]),
   },
   "detach-domain": {
-    confirm: (a) => a.hostname,
+    confirm: () => "detach",
     target: (a) => a.hostname,
     notifies: () => false,
     invocation: (a) => run(["detach-domain", a.hostname]),
   },
   "block-domain": {
-    confirm: (a) => a.name,
+    confirm: () => "block",
     target: (a) => a.name,
     notifies: () => false,
     // The block list's note is the reason the operator gave.
@@ -240,7 +244,7 @@ const RULES: Rules = {
     invocation: (a) => run(["unblock-domain", a.name]),
   },
   "budget-override": {
-    confirm: (a) => a.level,
+    confirm: () => "override",
     target: (a) => a.level,
     notifies: () => false,
     invocation: (a) =>
@@ -249,7 +253,7 @@ const RULES: Rules = {
         : run(["budget-override", a.level], { note: a.reason, steps: a.steps, hours: a.hours }),
   },
   "data-rights-resolve": {
-    confirm: (a) => a.requestId,
+    confirm: () => "resolve",
     target: (a) => a.requestId,
     notifies: (a) => a.retry === true,
     invocation: (a) =>

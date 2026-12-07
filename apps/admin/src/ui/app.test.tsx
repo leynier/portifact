@@ -28,11 +28,18 @@ describe("the screens", () => {
   it("shows the overview's totals, regions and budget", async () => {
     const { view } = renderAt("/");
     await heading("Overview");
-    expect(
-      await screen.findByText("1,234 requests, 99 KB (since 2026-12-06 12:00 UTC)"),
-    ).toBeTruthy();
-    expect(screen.getByText(/38 active artifacts/)).toBeTruthy();
-    expect(screen.getByText("alert50 (override)")).toBeTruthy();
+    const requests = (await screen.findByText("Requests this month")).parentElement;
+    if (!requests) throw new Error("no requests tile");
+    expect(within(requests).getByText("1,234")).toBeTruthy();
+    expect(within(requests).getByText("Since 2026-12-06 12:00 UTC")).toBeTruthy();
+    const regions = screen.getByRole("table", { name: "Totals by region" });
+    const eu = within(regions).getByRole("rowheader", { name: "eu" }).closest("tr");
+    if (!eu) throw new Error("no eu row");
+    expect(within(eu).getByText("1.0 MB")).toBeTruthy();
+    expect(within(eu).getByText("9.0 KB")).toBeTruthy();
+    expect(within(regions).getByText("38")).toBeTruthy();
+    expect(screen.getByText("alert50")).toBeTruthy();
+    expect(screen.getByText("Set by an override")).toBeTruthy();
     expect(await screen.findByText("ops@example.com")).toBeTruthy();
     await noViolations(view.container);
   });
@@ -62,8 +69,18 @@ describe("the screens", () => {
     await heading("alice@example.com");
     expect(window.location.pathname).toBe("/users/u_alice");
     expect(screen.getByText("Not suspended")).toBeTruthy();
+    expect(screen.getByText("Email verified", { selector: "span" })).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
-    expect(screen.getByText("pin, analytics")).toBeTruthy();
+    const features = screen.getByRole("list", { name: "Features" });
+    expect(
+      within(features)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["pin", "analytics"]);
+    expect(screen.getByRole("meter", { name: "Storage" })).toBeTruthy();
+    expect(screen.getByText("1.5 MB of 25 GB")).toBeTruthy();
+    const workspaces = screen.getByRole("table", { name: "Workspaces of this account" });
+    expect(within(workspaces).getByRole("link", { name: "Acme" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "All of this account's artifacts" })).toBeTruthy();
     await noViolations(view.container);
   });
@@ -74,13 +91,17 @@ describe("the screens", () => {
     table["GET /api/users/u_alice"] = () =>
       Response.json({
         ...userDetail,
+        emailVerified: false,
         suspension: { reason: "spam", since: T },
         workspaces: [],
         artifacts: [],
         artifactsNext: null,
       });
     renderAt("/users/u_alice", table);
-    expect(await screen.findByText("Suspended: spam")).toBeTruthy();
+    expect(await screen.findByText("Account suspended")).toBeTruthy();
+    expect(screen.getByText(`Since ${date(T)}. Reason: spam`)).toBeTruthy();
+    expect(screen.getByText("Suspended")).toBeTruthy();
+    expect(screen.getByText("Email not verified")).toBeTruthy();
     expect(screen.getByText("Not a member of any workspace.")).toBeTruthy();
     expect(screen.getByText("No artifacts in the personal space.")).toBeTruthy();
   });
@@ -166,9 +187,19 @@ describe("the screens", () => {
     const { view } = renderAt("/artifacts/abcdefghij");
     await heading("Launch plan");
     expect(screen.getByText("Legal hold", { selector: "span" })).toBeTruthy();
-    expect(screen.getByText("alice@example.com (account)")).toBeTruthy();
-    expect(screen.getByText("512 B reported, writers signed_in")).toBeTruthy();
-    expect(screen.getByText(/Version 2, 2.0 KB published/)).toBeTruthy();
+    expect(screen.getByText("Under a legal hold")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "alice@example.com" }).getAttribute("href")).toBe(
+      "/users/u_alice",
+    );
+    const data = screen.getByRole("region", { name: "Artifact data" });
+    expect(within(data).getByText("512 B")).toBeTruthy();
+    expect(within(data).getByText("signed_in")).toBeTruthy();
+    const versions = screen.getByRole("region", { name: "Versions and size" });
+    expect(within(versions).getByText("Version 2")).toBeTruthy();
+    expect(within(versions).getByText("2.0 KB")).toBeTruthy();
+    const views = screen.getByText("Page views").parentElement;
+    expect(views?.textContent).toBe("Page views10");
+    expect(screen.getByRole("button", { name: "Copy ID" })).toBeTruthy();
     await noViolations(view.container);
   });
 
@@ -192,9 +223,16 @@ describe("the screens", () => {
     await heading("Operations");
     expect(await screen.findByText("objects/u/abc")).toBeTruthy();
     expect(await screen.findByText("a***@example.com")).toBeTruthy();
-    expect(await screen.findByText("active (txt_missing)")).toBeTruthy();
+    const domains = await screen.findByRole("table", { name: "Domains" });
+    expect(within(domains).getByText("active")).toBeTruthy();
+    expect(within(domains).getByText("txt_missing")).toBeTruthy();
+    expect(within(domains).getByRole("link", { name: "u_alice" })).toBeTruthy();
     expect(await screen.findByText("evil.test")).toBeTruthy();
-    expect(await screen.findByText(/alert25 US\$12.50 \(not emailed\)/)).toBeTruthy();
+    const alerts = await screen.findByRole("table", { name: "Alerts this cycle" });
+    const alert = within(alerts).getByText("alert25").closest("tr");
+    if (!alert) throw new Error("no alert row");
+    expect(within(alert).getByText("US$12.50")).toBeTruthy();
+    expect(within(alert).getByText("No")).toBeTruthy();
     await noViolations(view.container);
   });
 
@@ -274,6 +312,137 @@ describe("the screens", () => {
     await heading("Page not found");
     fireEvent.click(screen.getByRole("link", { name: "Back to the overview" }));
     await heading("Overview");
+  });
+});
+
+describe("the screens' states", () => {
+  it("loads an answer again after a failure", async () => {
+    const table = answers();
+    const home = table["GET /api/home"] as () => Response;
+    let failed = false;
+    table["GET /api/home"] = () => {
+      if (failed) return home();
+      failed = true;
+      return Response.json({ error: { code: "internal", message: "Try later." } }, { status: 500 });
+    };
+    renderAt("/", table);
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Requests this month")).toBeTruthy();
+  });
+
+  it("loads a list's first page again after a failure, and says how much is shown", async () => {
+    const table = answers();
+    const log = table["GET /api/log"] as () => Response;
+    let failed = false;
+    table["GET /api/log"] = () => {
+      if (failed) return log();
+      failed = true;
+      return new Response("oops", { status: 502 });
+    };
+    const { view } = renderAt("/log", table);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "u_alice" })).toBeTruthy();
+    expect(screen.getByText("All 3 shown")).toBeTruthy();
+    expect(screen.getByText("done")).toBeTruthy();
+    await noViolations(view.container);
+  });
+
+  it("asks for a later page again after it failed", async () => {
+    const table = answers();
+    const second = table["GET /api/artifacts?cursor=cursor-1"] as () => Response;
+    let failed = false;
+    table["GET /api/artifacts?cursor=cursor-1"] = () => {
+      if (failed) return second();
+      failed = true;
+      return new Response("oops", { status: 502 });
+    };
+    renderAt("/artifacts", table);
+    expect(await screen.findByText("1 shown, more to load")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "Second" })).toBeTruthy();
+    expect(screen.getByText("All 2 shown")).toBeTruthy();
+  });
+
+  it("keeps a detail page's title and way back while it fails", async () => {
+    renderAt("/workspaces/ws_missing");
+    await heading("Workspace");
+    expect(await screen.findByText("Nothing has this ID.")).toBeTruthy();
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: "Workspaces" })).toBeTruthy();
+  });
+
+  it("explains an empty list, and clears the artifact filters", async () => {
+    const table = answers();
+    const empty = () => Response.json({ items: [], next: null });
+    table["POST /api/users"] = empty;
+    table["POST /api/workspaces"] = empty;
+    table["GET /api/artifacts?state=archived"] = empty;
+    const users = renderAt("/users", table);
+    expect(await screen.findByText("Accounts appear here once someone signs up.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search users" }), {
+      target: { value: "nobody" },
+    });
+    submitSearch();
+    expect(await screen.findByText("Try the whole email address or the account ID.")).toBeTruthy();
+    users.view.unmount();
+    const workspaces = renderAt("/workspaces", table);
+    expect(await screen.findByText(/Only the operator creates workspaces/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search workspaces" }), {
+      target: { value: "nobody" },
+    });
+    submitSearch();
+    expect(await screen.findByText("Try the slug or the workspace ID.")).toBeTruthy();
+    workspaces.view.unmount();
+    const { view } = renderAt("/artifacts?state=archived", table);
+    expect(await screen.findByText("Change or clear the filters to see more.")).toBeTruthy();
+    await noViolations(view.container);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await screen.findByRole("link", { name: "Launch plan" });
+    expect(window.location.search).toBe("");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
+  it("copies an ID from a detail page's header", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderAt("/workspaces/ws_1");
+    await heading("Acme");
+    fireEvent.click(screen.getByRole("button", { name: "Copy ID" }));
+    await screen.findByRole("button", { name: "Copied" });
+    expect(writeText).toHaveBeenCalledWith("ws_1");
+  });
+
+  it("links a suspension to its report and marks a released hold", async () => {
+    const table = answers();
+    const holds = table["GET /api/holds"] as () => Response;
+    table["GET /api/holds?all=1"] = () =>
+      Response.json({
+        items: [
+          {
+            id: "hold_3",
+            region: "default",
+            artifactId: "cccccccccc",
+            ownerId: "u_alice",
+            reason: "order",
+            createdAt: T,
+            releaseAt: null,
+            releasedAt: T,
+          },
+        ],
+        next: null,
+      });
+    table["GET /api/holds"] = holds;
+    renderAt("/moderation", table);
+    const suspensions = await screen.findByRole("region", { name: "Open suspensions" });
+    expect(await within(suspensions).findByRole("link", { name: "rep_1" })).toBeTruthy();
+    const held = screen.getByRole("region", { name: "Legal holds" });
+    await within(held).findByText("Until released");
+    fireEvent.click(within(held).getByRole("combobox", { name: "Holds shown" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Every hold" }));
+    expect(await within(held).findByText(`Released ${date(T)}`)).toBeTruthy();
+    expect(within(held).queryByText("order")).toBeNull();
   });
 });
 

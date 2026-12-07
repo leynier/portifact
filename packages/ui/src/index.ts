@@ -78,6 +78,7 @@ export {
   typeaheadMatch,
 } from "./components/select.tsx";
 export { Sheet, type SheetProps } from "./components/sheet.tsx";
+export { StatGrid, type StatGridProps, type StatItem } from "./components/stat-grid.tsx";
 export { type Step, Steps, type StepsProps } from "./components/steps.tsx";
 export {
   CodePointList,

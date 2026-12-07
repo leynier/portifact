@@ -1,8 +1,19 @@
 import { AdminHome } from "@portifact/contracts/admin";
-import { DetailList, PageHeader, Panel } from "@portifact/ui";
+import {
+  PageHeader,
+  Panel,
+  StatGrid,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableRowHeader,
+} from "@portifact/ui";
 import { getJson } from "../api.ts";
 import { bytes, count, date } from "../format.ts";
-import { Loader, useLoad } from "../parts.tsx";
+import { Columns, Loader, Stack, useLoad } from "../parts.tsx";
 import { BudgetPanel } from "./operations.tsx";
 
 export function HomeScreen() {
@@ -11,35 +22,63 @@ export function HomeScreen() {
     <>
       <PageHeader title="Overview" description="Totals across every region." />
       <Loader loaded={loaded} label="the overview">
-        {(home) => (
-          <div className="flex flex-col gap-6">
-            <Panel title="Totals">
-              <DetailList
-                framed={false}
+        {(home) => {
+          const since = `Since ${date(home.traffic.cycleStart)}`;
+          return (
+            <Stack>
+              <StatGrid
+                columns={6}
                 items={[
-                  { term: "Accounts", detail: count(home.accounts) },
-                  { term: "Workspaces", detail: count(home.workspaces) },
-                  { term: "Active artifacts", detail: count(home.activeArtifacts) },
-                  { term: "Storage", detail: bytes(home.storedBytes) },
+                  { label: "Accounts", value: count(home.accounts) },
+                  { label: "Workspaces", value: count(home.workspaces) },
+                  { label: "Active artifacts", value: count(home.activeArtifacts) },
+                  { label: "Storage", value: bytes(home.storedBytes) },
                   {
-                    term: "Traffic this month",
-                    detail: `${count(home.traffic.requests)} requests, ${bytes(home.traffic.bytes)} (since ${date(home.traffic.cycleStart)})`,
+                    label: "Requests this month",
+                    value: count(home.traffic.requests),
+                    detail: since,
                   },
+                  { label: "Traffic this month", value: bytes(home.traffic.bytes), detail: since },
                 ]}
               />
-            </Panel>
-            <Panel title="By region">
-              <DetailList
-                framed={false}
-                items={home.regions.map((region) => ({
-                  term: region.region,
-                  detail: `${count(region.activeArtifacts)} active artifacts, ${bytes(region.storedBytes)} stored, ${count(region.requests)} requests this month`,
-                }))}
-              />
-            </Panel>
-            <BudgetPanel budget={home.budget} />
-          </div>
-        )}
+              <Columns>
+                <Panel title="By region" description="This month's traffic, per region." flush>
+                  <Table caption="Totals by region" variant="flush" stacked>
+                    <TableHead>
+                      <TableRow>
+                        <TableHeaderCell>Region</TableHeaderCell>
+                        <TableHeaderCell>Active artifacts</TableHeaderCell>
+                        <TableHeaderCell>Storage</TableHeaderCell>
+                        <TableHeaderCell>Requests</TableHeaderCell>
+                        <TableHeaderCell>Traffic</TableHeaderCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {home.regions.map((region) => (
+                        <TableRow key={region.region}>
+                          <TableRowHeader>{region.region}</TableRowHeader>
+                          <TableCell label="Active artifacts">
+                            <span className="tabular-nums">{count(region.activeArtifacts)}</span>
+                          </TableCell>
+                          <TableCell label="Storage">
+                            <span className="tabular-nums">{bytes(region.storedBytes)}</span>
+                          </TableCell>
+                          <TableCell label="Requests">
+                            <span className="tabular-nums">{count(region.requests)}</span>
+                          </TableCell>
+                          <TableCell label="Traffic">
+                            <span className="tabular-nums">{bytes(region.bytes)}</span>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Panel>
+                <BudgetPanel budget={home.budget} />
+              </Columns>
+            </Stack>
+          );
+        }}
       </Loader>
     </>
   );
