@@ -4,6 +4,7 @@
 // the reason's enum. Then `/api/` answers JSON from the admin services and everything else is
 // the single-page app from the assets binding.
 import { BACKGROUND } from "@portifact/contracts";
+import { THEME_SCRIPT_HASH } from "@portifact/contracts/theme";
 import { regionsFromEnv, withRequestContext } from "@portifact/db";
 import { errorLabel, logEvent } from "@portifact/domain";
 import type { SsoFetch } from "@portifact/services";
@@ -12,12 +13,12 @@ import { apiError, handleApi } from "./api.ts";
 import type { Env } from "./env.ts";
 
 /**
- * The panel's page policy: only its own scripts, styles and API, never framed. No inline script
- * (it follows the system theme, with no theme script) and no other origin.
+ * The panel's page policy: only its own scripts, styles and API, never framed, and no other
+ * origin. The one inline script is the theme script, allowed by its exact hash.
  */
 export const ADMIN_CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  `script-src 'self' ${THEME_SCRIPT_HASH}`,
   "style-src 'self'",
   "img-src 'self'",
   "font-src 'self'",

@@ -1,10 +1,41 @@
-// What every screen shares: loading one answer, paging a list, and showing a failure.
+// What every screen shares: loading one answer, paging a list, showing a failure, and the few
+// pieces every page draws the same way (IDs, state badges, the plan, the page grid).
 
-import type { AdminPlan } from "@portifact/contracts/admin";
-import { Button, Callout, DetailList, LoadingState, Panel } from "@portifact/ui";
+import type {
+  AdminArtifactItem,
+  AdminEventItem,
+  AdminPlan,
+  AdminReportItem,
+} from "@portifact/contracts/admin";
+import {
+  Badge,
+  Button,
+  Callout,
+  CopyField,
+  DetailList,
+  EmptyState,
+  LoadingState,
+  Meter,
+  PageHeader,
+  Panel,
+} from "@portifact/ui";
+import {
+  Archive,
+  Ban,
+  CircleCheck,
+  CircleDot,
+  CircleSlash,
+  Clock,
+  Inbox,
+  Lock,
+  PencilLine,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "./api.ts";
-import { bytes, count, date } from "./format.ts";
+import { bytes, count, date, of } from "./format.ts";
+import { Link } from "./router.tsx";
 
 type Loaded<T> =
   | { state: "loading" }
@@ -17,9 +48,10 @@ const failure = (error: unknown) => ({
   notFound: error instanceof ApiError && error.status === 404,
 });
 
-/** Loads one answer whenever `key` changes. */
-export function useLoad<T>(key: string, load: () => Promise<T>): Loaded<T> {
+/** Loads one answer whenever `key` changes, or again when `retry` is called after a failure. */
+export function useLoad<T>(key: string, load: () => Promise<T>): Loaded<T> & { retry(): void } {
   const [loaded, setLoaded] = useState<Loaded<T>>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const latest = useRef(load);
   latest.current = load;
   useEffect(() => {
@@ -32,8 +64,9 @@ export function useLoad<T>(key: string, load: () => Promise<T>): Loaded<T> {
     return () => {
       live = false;
     };
-  }, [key]);
-  return loaded;
+  }, [key, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { ...loaded, retry };
 }
 
 export interface Page<T> {
@@ -51,6 +84,7 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
   const [next, setNext] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "idle" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const latest = useRef(load);
   latest.current = load;
   const generation = useRef(0);
@@ -76,7 +110,7 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, attempt]);
   const more = useCallback(() => {
     if (next === null) return;
     const started = generation.current;
@@ -95,104 +129,318 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
         setStatus("error");
       });
   }, [next]);
-  return { items, next, status, error, more };
+  // A failed first page loads again; a failed later page asks for that page again.
+  const retry = useCallback(() => {
+    if (next === null) setAttempt((n) => n + 1);
+    else more();
+  }, [next, more]);
+  return { items, next, status, error, more, retry };
 }
 
-export function Failure({ message }: { message: string }) {
+export function Failure({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Callout tone="error" title="Could not load this">
+    <Callout
+      tone="error"
+      title="Could not load this"
+      action={
+        onRetry ? (
+          <Button intent="secondary" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        ) : undefined
+      }
+    >
       {message}
     </Callout>
   );
 }
 
-/** A paged list's states: loading, failure, nothing, the list and the "Load more" button. */
+/**
+ * A paged list's states: loading, failure, nothing, the list and the "Load more" button. A list
+ * that is the whole page (`page`) says it is empty with an empty state; one inside a panel
+ * (`panel`) with a line of text, so it never draws a box inside the panel's box.
+ */
 export function PagedList<T>({
   paged,
   label,
   empty,
+  emptyHint,
+  variant = "page",
   children,
 }: {
   paged: ReturnType<typeof usePaged<T>>;
   label: string;
   empty: string;
+  emptyHint?: ReactNode;
+  variant?: "page" | "panel";
   children(items: T[]): ReactNode;
 }) {
   if (paged.status === "loading") return <LoadingState label={`Loading ${label}`} skeleton={3} />;
+  const nothing = paged.items.length === 0 && paged.status !== "error";
   return (
     <div className="flex flex-col gap-4">
-      {paged.status === "error" && paged.error ? <Failure message={paged.error} /> : null}
-      {paged.items.length === 0 && paged.status !== "error" ? (
-        <p className="text-sm text-text-muted">{empty}</p>
+      {paged.status === "error" && paged.error ? (
+        <Failure message={paged.error} onRetry={paged.retry} />
+      ) : null}
+      {nothing ? (
+        variant === "page" ? (
+          <EmptyState title={empty} icon={<Inbox className="size-5" />}>
+            {emptyHint}
+          </EmptyState>
+        ) : (
+          <p className="text-sm text-text-muted">
+            {empty}
+            {emptyHint ? <> {emptyHint}</> : null}
+          </p>
+        )
       ) : paged.items.length > 0 ? (
         children(paged.items)
       ) : null}
-      {paged.next !== null ? (
-        <div>
-          <Button intent="secondary" busy={paged.status === "more"} onClick={paged.more}>
-            Load more
-          </Button>
+      {paged.items.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {paged.next !== null ? (
+            <Button intent="secondary" busy={paged.status === "more"} onClick={paged.more}>
+              Load more
+            </Button>
+          ) : null}
+          <p className="text-xs text-text-muted tabular-nums">
+            {paged.next === null
+              ? `All ${count(paged.items.length)} shown`
+              : `${count(paged.items.length)} shown, more to load`}
+          </p>
         </div>
       ) : null}
     </div>
   );
 }
 
-/** An answer's states: loading, not found, failure or the content. */
+/**
+ * An answer's states: loading, not found, failure or the content. A detail page passes its
+ * `header`, so the page keeps its title and its way back while the answer loads or fails.
+ */
 export function Loader<T>({
   loaded,
   label,
+  header,
   children,
 }: {
-  loaded: Loaded<T>;
+  loaded: ReturnType<typeof useLoad<T>>;
   label: string;
+  header?: { title: string; back: ReactNode };
   children(value: T): ReactNode;
 }) {
-  if (loaded.state === "loading") return <LoadingState label={`Loading ${label}`} skeleton={4} />;
-  if (loaded.state === "error") {
-    return loaded.notFound ? (
-      <Callout title="Not found">Nothing has this ID.</Callout>
-    ) : (
-      <Failure message={loaded.message} />
+  if (loaded.state === "done") return <>{children(loaded.value)}</>;
+  const top = header ? <PageHeader title={header.title} back={header.back} /> : null;
+  if (loaded.state === "loading") {
+    return (
+      <>
+        {top}
+        <LoadingState label={`Loading ${label}`} skeleton={4} />
+      </>
     );
   }
-  return <>{children(loaded.value)}</>;
+  return (
+    <>
+      {top}
+      {loaded.notFound ? (
+        <Callout title="Not found">Nothing has this ID.</Callout>
+      ) : (
+        <Failure message={loaded.message} onRetry={loaded.retry} />
+      )}
+    </>
+  );
+}
+
+/** Panels side by side from `xl`, where each still gets room for its terms beside its details. */
+export function Columns({ children }: { children: ReactNode }) {
+  return <div className="grid items-start gap-6 xl:grid-cols-2">{children}</div>;
+}
+
+/** A page's sections, one under the other. */
+export function Stack({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-6">{children}</div>;
+}
+
+/** An ID as the operator tool prints it: monospaced, so similar characters stay apart. */
+export function Id({ children }: { children: string }) {
+  return <code className="font-mono text-xs break-all">{children}</code>;
+}
+
+/** An ID with a button that copies it, for the header of the page it names. */
+export function CopyId({ label, id }: { label: string; id: string }) {
+  return <CopyField compact label={label} value={id} copyLabel="Copy ID" copiedLabel="Copied" />;
+}
+
+// Accounts are Better Auth IDs; workspaces carry `WORKSPACE_ID_PREFIX` (contracts).
+const isWorkspaceId = (id: string) => id.startsWith("ws_");
+
+/** The page of an owner: a workspace or an account, told apart by the ID's prefix. */
+export function ownerPath(id: string): string {
+  return isWorkspaceId(id) ? `/workspaces/${id}` : `/users/${id}`;
+}
+
+/** An owner's ID, linked to its page. */
+export function OwnerLink({ id, className }: { id: string; className?: string }) {
+  return (
+    <Link to={ownerPath(id)} className={className}>
+      <Id>{id}</Id>
+    </Link>
+  );
+}
+
+type Emphasis = "normal" | "strong" | "quiet" | "subtle";
+const icon = "size-3.5";
+
+// States that need the operator's attention are strong; resting ones quiet. The label is always
+// the stored value, as the operator tool prints it, and the icon repeats it.
+const ARTIFACT_STATES: Record<AdminArtifactItem["state"], [Emphasis, ReactNode]> = {
+  draft: ["quiet", <PencilLine className={icon} />],
+  active: ["normal", <CircleCheck className={icon} />],
+  archived: ["quiet", <Archive className={icon} />],
+  suspended: ["strong", <Ban className={icon} />],
+  purging: ["strong", <Trash2 className={icon} />],
+  deleted: ["quiet", <Trash2 className={icon} />],
+};
+
+export function ArtifactStateBadge({ state }: { state: AdminArtifactItem["state"] }) {
+  const [emphasis, glyph] = ARTIFACT_STATES[state];
+  return (
+    <Badge emphasis={emphasis} icon={glyph}>
+      {state}
+    </Badge>
+  );
+}
+
+const REPORT_STATUSES: Record<AdminReportItem["status"], [Emphasis, ReactNode]> = {
+  open: ["strong", <CircleDot className={icon} />],
+  actioned: ["normal", <CircleCheck className={icon} />],
+  dismissed: ["quiet", <CircleSlash className={icon} />],
+};
+
+export function ReportStatusBadge({ status }: { status: AdminReportItem["status"] }) {
+  const [emphasis, glyph] = REPORT_STATUSES[status];
+  return (
+    <Badge emphasis={emphasis} icon={glyph}>
+      {status}
+    </Badge>
+  );
+}
+
+const OUTCOMES: Record<NonNullable<AdminEventItem["outcome"]>, [Emphasis, ReactNode]> = {
+  pending: ["quiet", <Clock className={icon} />],
+  done: ["normal", <CircleCheck className={icon} />],
+  refused: ["quiet", <CircleSlash className={icon} />],
+  failed: ["strong", <TriangleAlert className={icon} />],
+};
+
+export function OutcomeBadge({ outcome }: { outcome: NonNullable<AdminEventItem["outcome"]> }) {
+  const [emphasis, glyph] = OUTCOMES[outcome];
+  return (
+    <Badge emphasis={emphasis} icon={glyph}>
+      {outcome}
+    </Badge>
+  );
+}
+
+/** An open suspension or legal hold, in the page's header. */
+export function SuspendedBadge({ children = "Suspended" }: { children?: string }) {
+  return (
+    <Badge emphasis="strong" icon={<Ban className={icon} />}>
+      {children}
+    </Badge>
+  );
+}
+
+export function HoldBadge() {
+  return (
+    <Badge emphasis="strong" icon={<Lock className={icon} />}>
+      Legal hold
+    </Badge>
+  );
+}
+
+/** A plain value next to the states, such as a region or a plan. */
+export function Fact({ children }: { children: ReactNode }) {
+  return <Badge emphasis="subtle">{children}</Badge>;
+}
+
+/** Short values as a row of badges, or "None". */
+export function BadgeList({ items, label }: { items: readonly string[]; label: string }) {
+  if (items.length === 0) return <>None</>;
+  return (
+    <ul aria-label={label} className="flex flex-wrap gap-1.5">
+      {items.map((item) => (
+        <li key={item}>
+          <Fact>{item}</Fact>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The "Actions" section of a detail page, near its top so the operator finds it at once. */
+export function ActionsPanel({ children }: { children: ReactNode }) {
+  return (
+    <Panel
+      title="Actions"
+      description="Each runs the operator tool's own command and is recorded in the admin log."
+    >
+      {children}
+    </Panel>
+  );
 }
 
 /** An owner's plan and usage, as the operator tool's `plan` shows it. */
 export function PlanPanel({ plan }: { plan: AdminPlan }) {
   const usage = plan.usage;
+  const limits = { nearLimitLabel: "Near the limit", atLimitLabel: "At the limit" };
   return (
     <Panel title="Plan and usage">
-      <DetailList
-        framed={false}
-        items={[
-          { term: "Plan", detail: plan.row === null ? `${plan.plan} (no plan row)` : plan.plan },
-          { term: "Seats", detail: count(plan.seats) },
-          {
-            term: "Valid until",
-            detail: plan.validUntil === null ? "No end" : date(plan.validUntil),
-          },
-          { term: "Granted by", detail: plan.grantedBy ?? "Nobody" },
-          {
-            term: "Features",
-            detail: plan.features.length > 0 ? plan.features.join(", ") : "None",
-          },
-          {
-            term: "Grace",
-            detail: plan.graceUntil === null ? "None" : `Until ${date(plan.graceUntil)}`,
-          },
-          {
-            term: "Active artifacts",
-            detail: `${count(usage.activeArtifacts)} of ${count(usage.activeLimit)}`,
-          },
-          { term: "Storage", detail: `${bytes(usage.storedBytes)} of ${bytes(usage.bytesLimit)}` },
-          {
-            term: "Comments",
-            detail: `${count(usage.comments)} of ${count(usage.commentsLimit)}`,
-          },
-        ]}
-      />
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
+          <Meter
+            label="Active artifacts"
+            value={usage.activeArtifacts}
+            max={usage.activeLimit}
+            valueText={of(count(usage.activeArtifacts), count(usage.activeLimit))}
+            {...limits}
+          />
+          <Meter
+            label="Storage"
+            value={usage.storedBytes}
+            max={usage.bytesLimit}
+            valueText={of(bytes(usage.storedBytes), bytes(usage.bytesLimit))}
+            {...limits}
+          />
+          <Meter
+            label="Comments"
+            value={usage.comments}
+            max={usage.commentsLimit}
+            valueText={of(count(usage.comments), count(usage.commentsLimit))}
+            {...limits}
+          />
+        </div>
+        <DetailList
+          framed={false}
+          items={[
+            { term: "Plan", detail: plan.row === null ? `${plan.plan} (no plan row)` : plan.plan },
+            { term: "Seats", detail: count(plan.seats) },
+            {
+              term: "Valid until",
+              detail: plan.validUntil === null ? "No end" : date(plan.validUntil),
+            },
+            { term: "Granted by", detail: plan.grantedBy ?? "Nobody" },
+            {
+              term: "Features",
+              detail: <BadgeList items={plan.features} label="Features" />,
+            },
+            {
+              term: "Grace",
+              detail: plan.graceUntil === null ? "None" : `Until ${date(plan.graceUntil)}`,
+            },
+          ]}
+        />
+      </div>
     </Panel>
   );
 }

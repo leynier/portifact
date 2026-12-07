@@ -10,6 +10,7 @@ import { Disclosure } from "./disclosure.tsx";
 import { EmptyState } from "./empty-state.tsx";
 import { LiveRegion } from "./live-region.tsx";
 import { LoadingState } from "./loading-state.tsx";
+import { StatGrid } from "./stat-grid.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "./table.tsx";
 
 afterEach(cleanup);
@@ -195,6 +196,28 @@ describe("DetailList and Table", () => {
   });
 });
 
+describe("StatGrid", () => {
+  it("reads each figure with its label and its detail", () => {
+    render(
+      <StatGrid
+        items={[
+          { label: "Accounts", value: "1,234" },
+          { label: "Requests", value: "99", detail: "Since December 1" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByRole("term").map((node) => node.textContent)).toEqual([
+      "Accounts",
+      "Requests",
+    ]);
+    expect(screen.getAllByRole("definition").map((node) => node.textContent)).toEqual([
+      "1,234",
+      "99",
+      "Since December 1",
+    ]);
+  });
+});
+
 describe("accessibility", () => {
   it("has no axe violations across components and states", async () => {
     const { container } = render(
@@ -213,6 +236,8 @@ describe("accessibility", () => {
         <LoadingState label="Loading" />
         <LiveRegion message="Done" />
         <DetailList items={[{ term: "State", detail: "Active" }]} />
+        <StatGrid items={[{ label: "Accounts", value: "12", detail: "In every region" }]} />
+        <StatGrid framed={false} columns={6} items={[{ label: "Storage", value: "5.0 MB" }]} />
         <Table caption="Artifacts">
           <TableHead>
             <TableRow>

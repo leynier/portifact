@@ -95,13 +95,18 @@ describe("the Access check", () => {
     expect(await page.text()).toContain("Portifact admin");
     const me = await call(request("/api/me", jwt));
     expect(me.status).toBe(200);
-    expect(await me.json()).toEqual({ email: "ops@example.com" });
+    const signedInAt = (Math.floor(NOW / 1000) - 10) * 1000;
+    expect(await me.json()).toEqual({
+      email: "ops@example.com",
+      signedInAt,
+      canActUntil: signedInAt + 3_600_000,
+    });
     expect(me.headers.get("cache-control")).toBe("no-store");
   });
 
   it("accepts an audience given as a string and an email in another case", async () => {
     const me = await call(request("/api/me", await token({ aud: AUD, email: "OPS@example.com" })));
-    expect(await me.json()).toEqual({ email: "ops@example.com" });
+    expect(await me.json()).toMatchObject({ email: "ops@example.com" });
   });
 
   const refused: [string, () => Promise<string | null>][] = [

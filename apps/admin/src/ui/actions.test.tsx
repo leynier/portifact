@@ -1,6 +1,6 @@
 // The panel's action forms: the form and a reason, the review with the notice the server
-// rendered and the typed confirmation, then the operator tool's answer; an old sign-in sends the
-// operator through Access again; the same attempt keeps its key.
+// rendered, the target and the action's keyword to type or copy, then the operator tool's answer;
+// an old sign-in signs in again in a popup and retries; the same attempt keeps its key.
 import { AbuseReason } from "@portifact/contracts";
 import { axeViolations } from "@portifact/ui/testing";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -16,6 +16,7 @@ import {
 import { answers, type Call, renderAt } from "./test-support.tsx";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
@@ -34,7 +35,8 @@ const PREVIEW = {
     },
     { audience: "data_authors", subject: "Data", text: "Your data." },
   ],
-  confirm: "abcdefghij",
+  confirm: "suspend",
+  target: "abcdefghij",
 };
 
 function bodies(calls: Call[], url: string) {
@@ -53,10 +55,10 @@ function type(dialog: HTMLElement, label: string | RegExp, value: string) {
   fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
 }
 
-/** Types the confirmation once the review has loaded. */
-async function confirmWith(dialog: HTMLElement, target: string) {
-  const input = await within(dialog).findByLabelText(`Type ${target} to confirm`);
-  fireEvent.change(input, { target: { value: target } });
+/** Types the action's keyword once the review has loaded. */
+async function confirmWith(dialog: HTMLElement, keyword: string) {
+  const input = await within(dialog).findByLabelText(`Type ${keyword} to confirm`);
+  fireEvent.change(input, { target: { value: keyword } });
 }
 
 describe("an action", () => {
@@ -100,16 +102,20 @@ describe("an action", () => {
     expect(String(preview?.key)).toMatch(/^k_[0-9a-f]{32}$/);
     const run = within(dialog).getByRole("button", { name: "Suspend artifact" });
     expect((run as HTMLButtonElement).disabled).toBe(true);
-    type(dialog, "Type abcdefghij to confirm", "abcdefghi");
+    // The review names the target and offers the keyword to copy.
+    expect(within(dialog).getByText("Suspend artifact on")).toBeTruthy();
+    expect(within(dialog).getAllByText("abcdefghij").length).toBeGreaterThan(0);
+    expect(within(dialog).getByRole("button", { name: "Copy keyword" })).toBeTruthy();
+    type(dialog, "Type suspend to confirm", "abcdefghij");
     expect((run as HTMLButtonElement).disabled).toBe(true);
-    type(dialog, "Type abcdefghij to confirm", "abcdefghij");
+    type(dialog, "Type suspend to confirm", "suspend");
     expect((run as HTMLButtonElement).disabled).toBe(false);
     expect(await axeViolations(view.container)).toEqual([]);
     fireEvent.click(run);
     expect(await within(dialog).findByText(/Suspended abcdefghij \(sus_1\)/)).toBeTruthy();
     expect(within(dialog).getByText("Done")).toBeTruthy();
     const [action] = bodies(calls, "/api/actions");
-    expect(action).toEqual({ ...preview, confirm: "abcdefghij" });
+    expect(action).toEqual({ ...preview, confirm: "suspend" });
     const loads = calls.filter((call) => call.url === "/api/artifacts/abcdefghij").length;
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     // The page reads the artifact again after a change.
@@ -123,7 +129,7 @@ describe("an action", () => {
   it("says when nobody is emailed and needs no confirmation when the action asks none", async () => {
     const table = {
       ...answers(),
-      "POST /api/actions/preview": json({ notices: [], confirm: null }),
+      "POST /api/actions/preview": json({ notices: [], confirm: null, target: "evil.example" }),
       "POST /api/actions": json({
         outcome: "refused",
         output: "That name is not blocked.",
@@ -144,29 +150,118 @@ describe("an action", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   });
 
-  it("sends the operator through Access again when the sign-in is too old", async () => {
+  it("signs in again in a popup and then runs the same attempt by itself", async () => {
+    const old = 1_000_000;
+    let signedInAt = old;
+    let runs = 0;
     const table = {
       ...answers(),
-      "POST /api/actions/preview": json({ notices: [], confirm: "u_alice" }),
+      "GET /api/me": () =>
+        Response.json({
+          email: "ops@example.com",
+          signedInAt,
+          canActUntil: signedInAt + 3_600_000,
+        }),
+      "GET /cdn-cgi/access/logout": () => {
+        // Access issues a new token once the popup comes back through it.
+        signedInAt = Date.now();
+        return new Response("Logged out");
+      },
+      "POST /api/actions/preview": json({ notices: [], confirm: "remove", target: "u_alice" }),
+      "POST /api/actions": () => {
+        runs += 1;
+        return runs === 1
+          ? Response.json(
+              { error: { code: "login_required", message: "Sign in again." } },
+              { status: 401 },
+            )
+          : Response.json({ outcome: "done", output: "Removed.", replayed: false });
+      },
+    };
+    const popup = { closed: false, close: vi.fn(), location: { href: "" } };
+    const open = vi.fn(() => popup);
+    vi.stubGlobal("open", open);
+    const { calls } = renderAt("/users/u_alice", table);
+    const dialog = await openAction("Remove plan");
+    type(dialog, "Reason", "Contract ended.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await confirmWith(dialog, "remove");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
+    expect(await within(dialog).findByText("Sign in again to act")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sign in again" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(await within(dialog).findByText("Done", {}, { timeout: 4000 })).toBeTruthy();
+    expect(popup.location.href).toBe("/signed-in");
+    expect(popup.close).toHaveBeenCalled();
+    const [first, second] = bodies(calls, "/api/actions");
+    expect(second?.key).toBe(first?.key);
+    expect(second?.confirm).toBe("remove");
+  });
+
+  it("signs in in this tab when no popup opens, then reopens the form and retries", async () => {
+    let runs = 0;
+    const table = {
+      ...answers(),
+      "GET /cdn-cgi/access/logout": () => new Response("Logged out"),
+      "POST /api/actions/preview": json({ notices: [], confirm: "remove", target: "u_alice" }),
+      "POST /api/actions": () => {
+        runs += 1;
+        return runs === 1
+          ? Response.json(
+              { error: { code: "login_required", message: "Sign in again." } },
+              { status: 401 },
+            )
+          : Response.json({ outcome: "done", output: "Removed.", replayed: false });
+      },
+    };
+    vi.stubGlobal("open", () => null);
+    const first = renderAt("/users/u_alice", table);
+    const dialog = await openAction("Remove plan");
+    type(dialog, "Reason", "Contract ended.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await confirmWith(dialog, "remove");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
+    const signIn = await within(dialog).findByRole("button", { name: "Sign in again" });
+    // Only the reload is replaced: the page is already drawn.
+    const reload = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ reload } as unknown as Location);
+    fireEvent.click(signIn);
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    vi.restoreAllMocks();
+    const [sent] = bodies(first.calls, "/api/actions");
+    first.view.unmount();
+    // The page loaded again after Access: the form reopens and retries the same attempt.
+    const second = renderAt("/users/u_alice", table);
+    const again = await screen.findByRole("dialog", { name: "Remove plan" });
+    expect(await within(again).findByText("Done")).toBeTruthy();
+    expect(bodies(second.calls, "/api/actions")[0]?.key).toBe(sent?.key);
+  });
+
+  it("offers signing out of Access when it gives the earlier sign-in back", async () => {
+    const table = {
+      ...answers(),
+      "GET /api/me": () =>
+        Response.json({ email: "ops@example.com", signedInAt: 1, canActUntil: 2 }),
+      "GET /cdn-cgi/access/logout": () => new Response("Logged out"),
+      "POST /api/actions/preview": json({ notices: [], confirm: "remove", target: "u_alice" }),
       "POST /api/actions": json(
-        {
-          error: {
-            code: "login_required",
-            message:
-              "Actions need a sign-in from the last hour. Sign in again, then repeat the action.",
-          },
-        },
+        { error: { code: "login_required", message: "Sign in again." } },
         401,
       ),
     };
+    vi.stubGlobal("open", () => ({ closed: false, close: vi.fn(), location: { href: "" } }));
     renderAt("/users/u_alice", table);
     const dialog = await openAction("Remove plan");
     type(dialog, "Reason", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
-    await confirmWith(dialog, "u_alice");
+    await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
-    expect(await within(dialog).findByText("Sign in again to act")).toBeTruthy();
-    const link = within(dialog).getByRole("link", { name: "Sign out of Cloudflare Access" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in again" }));
+    const link = await within(dialog).findByRole(
+      "link",
+      { name: "Sign out of Cloudflare Access" },
+      { timeout: 4000 },
+    );
     expect(link.getAttribute("href")).toBe("/cdn-cgi/access/logout");
   });
 
@@ -174,7 +269,7 @@ describe("an action", () => {
     let attempts = 0;
     const table = {
       ...answers(),
-      "POST /api/actions/preview": json({ notices: [], confirm: "rep_1" }),
+      "POST /api/actions/preview": json({ notices: [], confirm: "resolve", target: "rep_1" }),
       "POST /api/actions": () => {
         attempts += 1;
         return attempts === 1
@@ -186,7 +281,7 @@ describe("an action", () => {
     let dialog = await openAction("Resolve report");
     type(dialog, "Reason", "Checked.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
-    await confirmWith(dialog, "rep_1");
+    await confirmWith(dialog, "resolve");
     const run = await within(dialog).findByRole("button", { name: "Resolve report" });
     fireEvent.click(run);
     expect(await within(dialog).findByText("Outcome unknown")).toBeTruthy();
@@ -212,7 +307,7 @@ describe("an action", () => {
     let runs = 0;
     const table = {
       ...answers(),
-      "POST /api/actions/preview": json({ notices: [], confirm: "rep_1" }),
+      "POST /api/actions/preview": json({ notices: [], confirm: "resolve", target: "rep_1" }),
       "POST /api/actions": () => {
         runs += 1;
         if (runs === 1) throw new TypeError("Failed to fetch");
@@ -231,7 +326,7 @@ describe("an action", () => {
     let dialog = await openAction("Resolve report");
     type(dialog, "Reason", "Checked by hand.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
-    await confirmWith(dialog, "rep_1");
+    await confirmWith(dialog, "resolve");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Resolve report" }));
     // A lost answer: the action may have run.
     expect(await within(dialog).findByText("Outcome unknown")).toBeTruthy();
@@ -268,7 +363,7 @@ describe("an action", () => {
   it("keeps the attempt across a new sign-in", async () => {
     const table = {
       ...answers(),
-      "POST /api/actions/preview": json({ notices: [], confirm: "u_alice" }),
+      "POST /api/actions/preview": json({ notices: [], confirm: "remove", target: "u_alice" }),
       "POST /api/actions": json(
         { error: { code: "login_required", message: "Sign in again." } },
         401,
@@ -278,7 +373,7 @@ describe("an action", () => {
     const dialog = await openAction("Remove plan");
     type(dialog, "Reason", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
-    await confirmWith(dialog, "u_alice");
+    await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
     expect(await within(dialog).findByText("Sign in again to act")).toBeTruthy();
     const [sent] = bodies(first.calls, "/api/actions");

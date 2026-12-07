@@ -139,7 +139,7 @@ function brandSpecs(ownerId: string): ActionSpec[] {
 function statementSpec(targetKind: "artifact" | "account" | "brand", targetId: string): ActionSpec {
   return {
     action: "send-statement",
-    label: "Send statement",
+    label: targetKind === "brand" ? "Send brand statement" : "Send statement",
     description:
       "Sends the withheld statement of the open suspension, or, with facts and a ground, records and sends a new one.",
     fields: [

@@ -147,7 +147,7 @@ const page = (items: unknown[], next: string | null = null) => ({ items, next })
 export function answers(): Record<string, () => Response> {
   const ok = (body: unknown) => () => Response.json(body);
   return {
-    "GET /api/me": ok({ email: "ops@example.com" }),
+    "GET /api/me": ok({ email: "ops@example.com", signedInAt: T, canActUntil: T + 3_600_000 }),
     "GET /api/home": ok(home),
     "GET /api/budget": ok({ budget }),
     "POST /api/users": ok(

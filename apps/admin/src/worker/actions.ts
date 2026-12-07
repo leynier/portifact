@@ -9,7 +9,7 @@
 // - a recent sign-in: the Access token's `iat` within the last hour (`recentLogin`), or
 //   `login_required`, so the operator signs in again before changing anything;
 // - a reason, kept in the admin log with any address masked, and, for an action that harms or
-//   notifies someone, the target typed again exactly (`actionConfirmed`);
+//   notifies someone, the action's keyword typed exactly (`actionConfirmed`);
 // - the admin log: no service exposes its batch to the panel, so the event is written `pending`
 //   before the command runs and given its outcome after (`beginAdminAction`, `finishAdminAction`);
 //   a crash in between leaves the `pending` trace;
@@ -91,19 +91,20 @@ async function preview(request: Request, context: ApiContext): Promise<Response>
   const action = await actionBody(request);
   if (!action) return refuse(400, "invalid_input", "Invalid request.");
   const confirm = actionConfirmation(action);
+  const target = actionTarget(action);
   if (!actionNotifies(action)) {
-    return answer({ notices: [], confirm } satisfies AdminNoticePreview);
+    return answer({ notices: [], confirm, target } satisfies AdminNoticePreview);
   }
   // A preview reads names and statements: it is recorded like a view, before it reads.
   await recordAdminEvent(context.regions.global, {
     actorEmail: context.email,
     kind: "preview.notice",
-    targetId: actionTarget(action),
+    targetId: target,
     now: context.now,
   });
   const notices = await previewNotices(context.regions, action, context.origins, context.now);
   if (notices === null) return refuse(404, "not_found", "Not found.");
-  return answer({ notices, confirm } satisfies AdminNoticePreview);
+  return answer({ notices, confirm, target } satisfies AdminNoticePreview);
 }
 
 async function run(request: Request, context: ApiContext): Promise<Response> {
