@@ -30,3 +30,13 @@ export function usd(value: number): string {
 export function yes(value: boolean): string {
   return value ? "Yes" : "No";
 }
+
+/** A count with its noun, singular for exactly one: "1 member", "1,204 members". */
+export function plural(value: number, one: string, many = `${one}s`): string {
+  return `${count(value)} ${value === 1 ? one : many}`;
+}
+
+/** Used against a limit, as a meter reads it: "1.5 MB of 25 GB". */
+export function of(used: string, limit: string): string {
+  return `${used} of ${limit}`;
+}

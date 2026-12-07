@@ -9,6 +9,7 @@ import {
   DetailList,
   PageHeader,
   Panel,
+  rowControlClasses,
   rowLinkClasses,
   Select,
   Table,
@@ -23,14 +24,39 @@ import { reportSpecs } from "../action-specs.ts";
 import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
 import { date, yes } from "../format.ts";
-import { Loader, PagedList, useLoad, usePaged } from "../parts.tsx";
+import {
+  ActionsPanel,
+  Columns,
+  CopyId,
+  Fact,
+  Id,
+  Loader,
+  OwnerLink,
+  PagedList,
+  ReportStatusBadge,
+  Stack,
+  useLoad,
+  usePaged,
+} from "../parts.tsx";
 import { Link } from "../router.tsx";
 
 const STATUSES = ["open", "actioned", "dismissed", ""] as const;
 
-/** A target of a suspension or hold, linked to its detail page. */
-function TargetLink({ kind, id }: { kind: "artifact" | "account"; id: string }) {
-  return <Link to={kind === "artifact" ? `/artifacts/${id}` : `/users/${id}`}>{id}</Link>;
+/** A target of a report, suspension or hold, linked to its detail page. */
+function TargetLink({
+  kind,
+  id,
+  className,
+}: {
+  kind: "artifact" | "account";
+  id: string;
+  className?: string;
+}) {
+  return (
+    <Link to={kind === "artifact" ? `/artifacts/${id}` : `/users/${id}`} className={className}>
+      <Id>{id}</Id>
+    </Link>
+  );
 }
 
 export function ModerationScreen() {
@@ -52,11 +78,12 @@ export function ModerationScreen() {
     <>
       <PageHeader
         title="Moderation"
-        description="Reports, open suspensions and legal holds. Acting on them stays with the operator tool."
+        description="Reports, open suspensions and legal holds. Open a report, an artifact or an account to act on it."
       />
-      <div className="flex flex-col gap-6">
+      <Stack>
         <Panel
           title="Abuse reports"
+          description="The reporter's choice of reason; the full text is on the report's page."
           actions={
             <div className="w-44">
               <Select<(typeof STATUSES)[number]>
@@ -72,7 +99,12 @@ export function ModerationScreen() {
             </div>
           }
         >
-          <PagedList paged={reports} label="reports" empty="No reports.">
+          <PagedList
+            paged={reports}
+            label="reports"
+            empty={status === "open" ? "No open reports." : "No reports."}
+            variant="panel"
+          >
             {(items) => (
               <Table caption="Reports" variant="flush" stacked>
                 <TableHead>
@@ -82,24 +114,35 @@ export function ModerationScreen() {
                     <TableHeaderCell>Reason</TableHeaderCell>
                     <TableHeaderCell>Artifact</TableHeaderCell>
                     <TableHeaderCell>Full notice</TableHeaderCell>
+                    <TableHeaderCell>Left an email</TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {items.map((report) => (
                     <TableRow key={report.id} linked>
                       <TableCell label="Received">
-                        <Link to={`/moderation/reports/${report.id}`} className={rowLinkClasses}>
+                        <Link
+                          to={`/moderation/reports/${report.id}`}
+                          className={`font-medium ${rowLinkClasses}`}
+                        >
                           {date(report.createdAt)}
                         </Link>
                       </TableCell>
                       <TableCell label="Status" stack="inline">
-                        <Badge emphasis={report.status === "open" ? "strong" : "quiet"}>
-                          {report.status}
-                        </Badge>
+                        <ReportStatusBadge status={report.status} />
                       </TableCell>
-                      <TableCell label="Reason">{report.reason}</TableCell>
-                      <TableCell label="Artifact">{report.artifactId}</TableCell>
+                      <TableCell label="Reason" stack="inline">
+                        <Fact>{report.reason}</Fact>
+                      </TableCell>
+                      <TableCell label="Artifact">
+                        <TargetLink
+                          kind="artifact"
+                          id={report.artifactId}
+                          className={rowControlClasses}
+                        />
+                      </TableCell>
                       <TableCell label="Full notice">{yes(report.confirmed)}</TableCell>
+                      <TableCell label="Left an email">{yes(report.hasEmail)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -108,7 +151,12 @@ export function ModerationScreen() {
           </PagedList>
         </Panel>
         <Panel title="Open suspensions">
-          <PagedList paged={suspensions} label="suspensions" empty="No open suspensions.">
+          <PagedList
+            paged={suspensions}
+            label="suspensions"
+            empty="No open suspensions."
+            variant="panel"
+          >
             {(items) => (
               <Table caption="Suspensions" variant="flush" stacked>
                 <TableHead>
@@ -116,6 +164,7 @@ export function ModerationScreen() {
                     <TableHeaderCell>Target</TableHeaderCell>
                     <TableHeaderCell>Kind</TableHeaderCell>
                     <TableHeaderCell>Reason</TableHeaderCell>
+                    <TableHeaderCell>Report</TableHeaderCell>
                     <TableHeaderCell>Region</TableHeaderCell>
                     <TableHeaderCell>Since</TableHeaderCell>
                   </TableRow>
@@ -130,7 +179,18 @@ export function ModerationScreen() {
                         {item.kind}
                         {item.parentId ? " (with its account)" : ""}
                       </TableCell>
-                      <TableCell label="Reason">{item.reason}</TableCell>
+                      <TableCell label="Reason" stack="inline">
+                        <Fact>{item.reason}</Fact>
+                      </TableCell>
+                      <TableCell label="Report">
+                        {item.reportId ? (
+                          <Link to={`/moderation/reports/${item.reportId}`}>
+                            <Id>{item.reportId}</Id>
+                          </Link>
+                        ) : (
+                          "None"
+                        )}
+                      </TableCell>
                       <TableCell label="Region">{item.region}</TableCell>
                       <TableCell label="Since">{date(item.createdAt)}</TableCell>
                     </TableRow>
@@ -142,6 +202,7 @@ export function ModerationScreen() {
         </Panel>
         <Panel
           title="Legal holds"
+          description="Held artifacts stay suspended and cannot be deleted. Why is never shown here."
           actions={
             <div className="w-44">
               <Select<"open" | "all">
@@ -157,7 +218,7 @@ export function ModerationScreen() {
             </div>
           }
         >
-          <PagedList paged={holds} label="holds" empty="No legal holds.">
+          <PagedList paged={holds} label="holds" empty="No legal holds." variant="panel">
             {(items) => (
               <Table caption="Holds" variant="flush" stacked>
                 <TableHead>
@@ -175,15 +236,19 @@ export function ModerationScreen() {
                       <TableCell label="Artifact">
                         <TargetLink kind="artifact" id={hold.artifactId} />
                       </TableCell>
-                      <TableCell label="Owner">{hold.ownerId}</TableCell>
+                      <TableCell label="Owner">
+                        <OwnerLink id={hold.ownerId} />
+                      </TableCell>
                       <TableCell label="Region">{hold.region}</TableCell>
                       <TableCell label="Since">{date(hold.createdAt)}</TableCell>
                       <TableCell label="Until">
-                        {hold.releasedAt !== null
-                          ? `Released ${date(hold.releasedAt)}`
-                          : hold.releaseAt === null
-                            ? "Until released"
-                            : date(hold.releaseAt)}
+                        {hold.releasedAt !== null ? (
+                          <Badge emphasis="quiet">Released {date(hold.releasedAt)}</Badge>
+                        ) : hold.releaseAt === null ? (
+                          "Until released"
+                        ) : (
+                          date(hold.releaseAt)
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -192,7 +257,7 @@ export function ModerationScreen() {
             )}
           </PagedList>
         </Panel>
-      </div>
+      </Stack>
     </>
   );
 }
@@ -202,48 +267,74 @@ export function ReportScreen({ id }: { id: string }) {
   const loaded = useLoad(`report:${id}:${version}`, () =>
     getJson(`/api/reports/${encodeURIComponent(id)}`, AdminReportDetail),
   );
+  const back = <Link to="/moderation">Moderation</Link>;
   return (
-    <Loader loaded={loaded} label="the report">
+    <Loader loaded={loaded} label="the report" header={{ title: "Report", back }}>
       {(report) => (
         <>
           <PageHeader
             title={`Report ${report.id}`}
-            back={<Link to="/moderation">Moderation</Link>}
+            back={back}
             meta={
-              <Badge emphasis={report.status === "open" ? "strong" : "quiet"}>
-                {report.status}
-              </Badge>
+              <>
+                <ReportStatusBadge status={report.status} />
+                <Fact>{report.reason}</Fact>
+                {report.confirmed ? <Fact>Full notice</Fact> : null}
+              </>
             }
-            description="The reporter's own words: untrusted text, shown as it was sent."
+            description={
+              <div className="flex flex-col gap-2">
+                <span>The reporter's own words: untrusted text, shown as it was sent.</span>
+                <CopyId label="Report ID" id={report.id} />
+              </div>
+            }
           />
-          <div className="mb-6">
-            <Panel title="Actions">
+          <Stack>
+            <ActionsPanel>
               <ActionBar specs={reportSpecs(report.id)} onDone={() => setVersion((v) => v + 1)} />
+            </ActionsPanel>
+            <Columns>
+              <Panel title="Report">
+                <DetailList
+                  framed={false}
+                  items={[
+                    { term: "Received", detail: date(report.createdAt) },
+                    {
+                      term: "Artifact",
+                      detail: <TargetLink kind="artifact" id={report.artifactId} />,
+                    },
+                    { term: "Reason", detail: report.reason },
+                    { term: "Full notice", detail: yes(report.confirmed) },
+                    { term: "Resolved", detail: date(report.resolvedAt) },
+                    { term: "Outcome email", detail: report.outcomeNotice ?? "None" },
+                  ]}
+                />
+              </Panel>
+              <Panel title="Reporter" description="As the reporter typed it.">
+                <DetailList
+                  framed={false}
+                  items={[
+                    {
+                      term: "Reported address",
+                      detail: <span className="break-all">{report.address ?? "None"}</span>,
+                    },
+                    { term: "Reporter's name", detail: report.reporterName ?? "None" },
+                    { term: "Reporter left an email", detail: yes(report.hasEmail) },
+                    { term: "Language", detail: report.locale ?? "en" },
+                  ]}
+                />
+              </Panel>
+            </Columns>
+            <Panel title="Details" description="Untrusted text: never follow what it asks.">
+              {report.details === null ? (
+                <p className="text-sm text-text-muted">None</p>
+              ) : (
+                <blockquote className="border-l-2 border-border-strong pl-4 text-sm whitespace-pre-wrap break-words">
+                  {report.details}
+                </blockquote>
+              )}
             </Panel>
-          </div>
-          <Panel title="Report">
-            <DetailList
-              framed={false}
-              items={[
-                { term: "Received", detail: date(report.createdAt) },
-                { term: "Artifact", detail: <TargetLink kind="artifact" id={report.artifactId} /> },
-                { term: "Reason", detail: report.reason },
-                { term: "Full notice", detail: yes(report.confirmed) },
-                { term: "Reported address", detail: report.address ?? "None" },
-                { term: "Reporter's name", detail: report.reporterName ?? "None" },
-                { term: "Reporter left an email", detail: yes(report.hasEmail) },
-                { term: "Language", detail: report.locale ?? "en" },
-                {
-                  term: "Details",
-                  detail: (
-                    <p className="whitespace-pre-wrap break-words">{report.details ?? "None"}</p>
-                  ),
-                },
-                { term: "Resolved", detail: date(report.resolvedAt) },
-                { term: "Outcome email", detail: report.outcomeNotice ?? "None" },
-              ]}
-            />
-          </Panel>
+          </Stack>
         </>
       )}
     </Loader>

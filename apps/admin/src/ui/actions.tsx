@@ -1,9 +1,10 @@
 // The panel's actions (decision 0030, second delivery). Each one is a form in a sheet with three
 // steps: the form and a reason; the review, which shows the exact notice the action would email
-// (rendered by the server from the jobs Worker's own templates) and asks for the target typed
-// again when the action harms or notifies someone; and the operator tool's own answer. The key
-// is made once per attempt, so a retried request never runs the action twice. An action refused
-// for an old sign-in sends the operator through Cloudflare Access again. An attempt whose outcome
+// (rendered by the server from the jobs Worker's own templates), names the target and asks for
+// the action's keyword (offered to copy) when the action harms or notifies someone; and the
+// operator tool's own answer. The key is made once per attempt, so a retried request never runs
+// the action twice. An action refused for an old sign-in signs the operator in again in a popup
+// (./sign-in.ts) and then retries the same attempt by itself. An attempt whose outcome
 // is unknown (a lost answer, a failure after the command started, `in_progress`) or that needs a
 // new sign-in is kept, key and inputs, in the tab's session storage, so reopening the form (even
 // after signing in again) retries that same attempt instead of making a new one.
@@ -17,14 +18,16 @@ import {
   Button,
   Callout,
   Checkbox,
+  CopyField,
   Select,
   type SelectOption,
   Sheet,
   TextArea,
   TextInput,
 } from "@portifact/ui";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, postJson } from "./api.ts";
+import { ACCESS_LOGOUT, type SignInOutcome, signInAgain, takeResume } from "./sign-in.ts";
 
 type FieldKind = "text" | "textarea" | "select" | "checkbox" | "number";
 
@@ -40,7 +43,8 @@ export interface FieldSpec {
 type Values = Record<string, string | boolean>;
 
 type Problem =
-  | { kind: "login" | "not_run"; message: string }
+  | { kind: "not_run"; message: string }
+  | { kind: "login"; message: string; signIn: "idle" | "waiting" | SignInOutcome }
   | { kind: "unknown"; message: string; resumed: boolean };
 
 export interface ActionSpec {
@@ -153,6 +157,9 @@ export function ActionButton({
   const key = useRef(newKey());
   /** The attempt kept for a retry, in memory too when session storage is unavailable. */
   const kept = useRef<Attempt | null>(null);
+  /** Set after signing in again: the next render runs the kept attempt with its own values. */
+  const [retry, setRetry] = useState(false);
+  const signingIn = useRef<AbortController | null>(null);
 
   const fresh = () => {
     key.current = newKey();
@@ -199,10 +206,12 @@ export function ActionButton({
     reason,
   });
   const fail = (cause: unknown) => {
-    setError({
-      kind: cause instanceof ApiError && cause.code === "login_required" ? "login" : "not_run",
-      message: cause instanceof Error ? cause.message : "Something went wrong.",
-    });
+    const message = cause instanceof Error ? cause.message : "Something went wrong.";
+    setError(
+      cause instanceof ApiError && cause.code === "login_required"
+        ? { kind: "login", message, signIn: "idle" }
+        : { kind: "not_run", message },
+    );
   };
   /** A run that failed: kept for a retry unless the server said it never ran. */
   const failRun = (cause: unknown) => {
@@ -255,6 +264,38 @@ export function ActionButton({
     } finally {
       setBusy(false);
     }
+  };
+
+  // Signing in again in this tab reloads the page: the form reopens with the kept attempt and
+  // retries it, as it would after a popup. Both effects run once per trigger on purpose.
+  useEffect(() => {
+    if (!takeResume(storageKey(spec))) return;
+    start();
+    setRetry(true);
+  }, []);
+  useEffect(() => {
+    if (!retry) return;
+    setRetry(false);
+    void run();
+  }, [retry]);
+  useEffect(() => () => signingIn.current?.abort(), []);
+
+  const signIn = async () => {
+    const attempt = { key: key.current, values, reason, confirm };
+    kept.current = attempt;
+    keepAttempt(spec, attempt);
+    const controller = new AbortController();
+    signingIn.current = controller;
+    setError((before) => (before?.kind === "login" ? { ...before, signIn: "waiting" } : before));
+    const outcome = await signInAgain(storageKey(spec), controller.signal);
+    signingIn.current = null;
+    if (outcome === "reloading") return;
+    if (outcome === "signed_in") {
+      setError(null);
+      setRetry(true);
+      return;
+    }
+    setError((before) => (before?.kind === "login" ? { ...before, signIn: outcome } : before));
   };
 
   const set = (name: string, value: string | boolean) =>
@@ -324,19 +365,15 @@ export function ActionButton({
                 action. Retrying sends this same attempt, which never runs twice.
               </p>
             </Callout>
+          ) : error?.kind === "login" ? (
+            <SignInAgain
+              problem={error}
+              onSignIn={() => void signIn()}
+              onCancel={() => signingIn.current?.abort()}
+            />
           ) : error ? (
-            <Callout
-              tone="error"
-              title={error.kind === "login" ? "Sign in again to act" : "The action did not run"}
-            >
+            <Callout tone="error" title="The action did not run">
               <p>{error.message}</p>
-              {error.kind === "login" ? (
-                <p className="mt-2">
-                  <a href="/cdn-cgi/access/logout">Sign out of Cloudflare Access</a>, then open this
-                  page again: Access asks you to sign in and issues a new token. Reading keeps
-                  working meanwhile, and this form keeps this attempt for the retry.
-                </p>
-              ) : null}
             </Callout>
           ) : null}
           {state.step === "form" ? (
@@ -363,6 +400,7 @@ export function ActionButton({
           ) : null}
           {state.step === "review" ? (
             <Review
+              label={spec.label}
               preview={state.preview}
               confirm={confirm}
               onConfirm={setConfirm}
@@ -432,11 +470,13 @@ function Field({
 }
 
 function Review({
+  label,
   preview,
   confirm,
   onConfirm,
   danger,
 }: {
+  label: string;
   preview: AdminNoticePreview;
   confirm: string;
   onConfirm(value: string): void;
@@ -444,8 +484,14 @@ function Review({
 }) {
   return (
     <>
+      {preview.target !== null ? (
+        <div className="flex flex-col gap-1 rounded-md border border-border bg-surface p-3">
+          <span className="text-xs text-text-muted">{label} on</span>
+          <code className="break-all font-mono text-sm">{preview.target}</code>
+        </div>
+      ) : null}
       {preview.notices.length === 0 ? (
-        <p className="text-sm">Nobody is emailed by this action.</p>
+        <p className="text-sm text-text-muted">Nobody is emailed by this action.</p>
       ) : (
         <>
           <p className="text-sm">
@@ -468,18 +514,81 @@ function Review({
         </>
       )}
       {preview.confirm !== null ? (
-        <TextInput
-          label={`Type ${preview.confirm} to confirm`}
-          description={
-            danger ? "This affects someone else and may not be undone." : "This is recorded."
-          }
-          autoComplete="off"
-          spellCheck={false}
-          value={confirm}
-          onChange={(event) => onConfirm(event.target.value)}
-        />
+        <div className="flex flex-col gap-3">
+          <CopyField
+            label="Keyword"
+            value={preview.confirm}
+            copyLabel="Copy keyword"
+            copiedLabel="Copied"
+          />
+          <TextInput
+            label={`Type ${preview.confirm} to confirm`}
+            description={
+              danger ? "This affects someone else and may not be undone." : "This is recorded."
+            }
+            autoComplete="off"
+            spellCheck={false}
+            value={confirm}
+            onChange={(event) => onConfirm(event.target.value)}
+          />
+        </div>
       ) : null}
     </>
+  );
+}
+
+const SIGN_IN_NOTES: Record<"cancelled" | "timeout" | "still_old", string> = {
+  cancelled: "Signing in was cancelled. The attempt is kept; sign in again to retry it.",
+  timeout: "The sign-in did not finish in five minutes. The attempt is kept; try again.",
+  still_old:
+    "Access gave back the earlier sign-in, so actions are still refused. Sign out of Access entirely below, sign in, and open this form again: the attempt is kept.",
+};
+
+/** An action refused for an old sign-in: sign in again in a popup, then the attempt retries. */
+function SignInAgain({
+  problem,
+  onSignIn,
+  onCancel,
+}: {
+  problem: Extract<Problem, { kind: "login" }>;
+  onSignIn(): void;
+  onCancel(): void;
+}) {
+  const waiting = problem.signIn === "waiting";
+  const note =
+    problem.signIn === "cancelled" || problem.signIn === "timeout" || problem.signIn === "still_old"
+      ? SIGN_IN_NOTES[problem.signIn]
+      : null;
+  return (
+    <Callout
+      tone="error"
+      title="Sign in again to act"
+      action={
+        waiting ? (
+          <Button intent="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : (
+          <Button onClick={onSignIn}>Sign in again</Button>
+        )
+      }
+    >
+      <p>
+        Actions need a sign-in from the last hour. Sign in again in a small window: this form stays
+        as it is and runs this same attempt as soon as you are back.
+      </p>
+      {waiting ? (
+        <p className="mt-2" role="status">
+          Waiting for the sign-in window to finish.
+        </p>
+      ) : null}
+      {note ? <p className="mt-2">{note}</p> : null}
+      {problem.signIn === "still_old" ? (
+        <p className="mt-2">
+          <a href={ACCESS_LOGOUT}>Sign out of Cloudflare Access</a>
+        </p>
+      ) : null}
+    </Callout>
   );
 }
 

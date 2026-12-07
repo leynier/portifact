@@ -4,14 +4,16 @@
 // recorded fails the request, so no view goes unrecorded. Lists whose search is free text
 // (accounts, workspaces) take it in a POST body, so it never appears in a URL; nothing records it.
 // Actions (`POST /api/actions`, ./actions.ts) need the panel's exact origin, a recent sign-in, a
-// reason and, when they harm or notify someone, the target typed again.
+// reason and, when they harm or notify someone, the action's keyword typed.
 import {
+  ADMIN_LIMITS,
   type AdminEventKind,
   AdminSearchBody,
   AdminTargetId,
   ArtifactState,
   Region,
 } from "@portifact/contracts";
+import type { AdminWhoAmI } from "@portifact/contracts/admin";
 import type { Regions } from "@portifact/db";
 import { adminQuery } from "@portifact/domain";
 import {
@@ -151,7 +153,11 @@ export async function handleApi(request: Request, context: ApiContext): Promise<
 
   switch (resource) {
     case "me":
-      return json({ email: context.email });
+      return json({
+        email: context.email,
+        signedInAt: context.issuedAt,
+        canActUntil: context.issuedAt + ADMIN_LIMITS.actionLoginMaxAgeMs,
+      } satisfies AdminWhoAmI);
     case "home":
       return json(await getAdminHome(regions, now));
     case "budget":

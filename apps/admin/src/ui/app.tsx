@@ -1,7 +1,15 @@
-// The admin panel's shell (decision 0030): English only, metadata only; actions run the operator tool's commands. Signing out
-// is Cloudflare Access's own logout.
+// The admin panel's shell (decision 0030): English only, metadata only; actions run the operator
+// tool's commands. The sidebar is the dashboard's: the Portifact wordmark (with "Admin"), the
+// theme and the signed-in account, whose sign-out is Cloudflare Access's own logout.
 import { AdminWhoAmI } from "@portifact/contracts/admin";
-import { AppShell, type AppShellNavItem } from "@portifact/ui";
+import {
+  AppShell,
+  type AppShellNavItem,
+  SidebarAccount,
+  ThemedImage,
+  ThemeSwitcher,
+  useSidebarCollapsed,
+} from "@portifact/ui";
 import {
   Boxes,
   Building2,
@@ -11,6 +19,11 @@ import {
   ShieldAlert,
   Users,
 } from "lucide-react";
+import { useState } from "react";
+import symbol from "../../../../assets/brand/symbol.svg";
+import symbolDark from "../../../../assets/brand/symbol-dark.svg";
+import wordmark from "../../../../assets/brand/wordmark.svg";
+import wordmarkDark from "../../../../assets/brand/wordmark-dark.svg";
 import { getJson } from "./api.ts";
 import { useLoad } from "./parts.tsx";
 import { Link, RouterProvider, usePath } from "./router.tsx";
@@ -21,6 +34,8 @@ import { ModerationScreen, ReportScreen } from "./screens/moderation.tsx";
 import { OperationsScreen } from "./screens/operations.tsx";
 import { UserScreen, UsersScreen } from "./screens/users.tsx";
 import { WorkspaceScreen, WorkspacesScreen } from "./screens/workspaces.tsx";
+import { SessionScreen, SignedInScreen } from "./session.tsx";
+import { ACCESS_LOGOUT, SIGNED_IN_PATH } from "./sign-in.ts";
 
 const SECTIONS = [
   { key: "home", label: "Overview", to: "/", icon: <LayoutDashboard className="size-4" /> },
@@ -74,6 +89,8 @@ export function screenFor(path: string) {
       return key === undefined ? <OperationsScreen /> : null;
     case "log":
       return key === undefined ? <LogScreen /> : null;
+    case "session":
+      return key === undefined ? <SessionScreen /> : null;
     default:
       return null;
   }
@@ -97,19 +114,75 @@ function Screens() {
   );
 }
 
-function Account() {
-  const me = useLoad("me", () => getJson("/api/me", AdminWhoAmI));
+const THEME_LABELS = { system: "System", light: "Light", dark: "Dark" } as const;
+
+/** The theme choice, as the dashboard's sidebar shows it (stacked in the collapsed rail). */
+function Theme() {
+  const collapsed = useSidebarCollapsed();
   return (
-    <div className="flex flex-col gap-2 px-2.5 text-sm">
-      <span className="truncate text-text-muted">
-        {me.state === "done" ? me.value.email : "Signed in with Cloudflare Access"}
-      </span>
-      <a href="/cdn-cgi/access/logout">Sign out</a>
+    <div className={collapsed ? "flex justify-center" : "flex"}>
+      <ThemeSwitcher
+        legend="Theme"
+        labels={THEME_LABELS}
+        compact
+        orientation={collapsed ? "vertical" : "horizontal"}
+      />
     </div>
   );
 }
 
+function Account() {
+  const me = useLoad("me", () => getJson("/api/me", AdminWhoAmI));
+  const [signingOut, setSigningOut] = useState(false);
+  return (
+    <div className="flex flex-col gap-3">
+      <Theme />
+      {me.state === "done" ? (
+        <SidebarAccount
+          name=""
+          email={me.value.email}
+          profileLabel="Your session"
+          renderProfileLink={(props) => <Link to="/session" section="/session" {...props} />}
+          signOutLabel="Sign out of Cloudflare Access"
+          signingOut={signingOut}
+          onSignOut={() => {
+            setSigningOut(true);
+            window.location.assign(ACCESS_LOGOUT);
+          }}
+        />
+      ) : (
+        <span className="px-1.5 text-sm text-text-muted">Signed in with Cloudflare Access</span>
+      )}
+    </div>
+  );
+}
+
+/** The wordmark and "Admin", so the panel reads as Portifact's own and never as the app. */
+function Brand() {
+  return (
+    <Link
+      to="/"
+      aria-label="Portifact admin, overview"
+      className="flex items-center gap-2 no-underline"
+    >
+      <ThemedImage
+        src={wordmark}
+        darkSrc={wordmarkDark}
+        alt=""
+        width={148}
+        height={40}
+        className="h-7 w-auto"
+      />
+      <span className="rounded-xs bg-text px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-canvas">
+        Admin
+      </span>
+    </Link>
+  );
+}
+
 export function App() {
+  // The sign-in popup's landing page stands alone, without the shell.
+  if (window.location.pathname === SIGNED_IN_PATH) return <SignedInScreen />;
   return (
     <RouterProvider>
       <AppShell
@@ -122,18 +195,17 @@ export function App() {
           expandSidebar: "Expand the sidebar",
           resizeSidebar: "Resize the sidebar",
         }}
-        brand={
-          <Link to="/" className="font-semibold text-text no-underline">
-            Portifact admin
-          </Link>
-        }
+        brand={<Brand />}
         compactBrand={
-          <Link
-            to="/"
-            className="font-semibold text-text no-underline"
-            aria-label="Portifact admin"
-          >
-            P
+          <Link to="/" aria-label="Portifact admin, overview" className="no-underline">
+            <ThemedImage
+              src={symbol}
+              darkSrc={symbolDark}
+              alt=""
+              width={32}
+              height={32}
+              className="size-8"
+            />
           </Link>
         }
         navigation={navigation}

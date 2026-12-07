@@ -10,7 +10,7 @@ import {
 } from "@portifact/ui";
 import { getJson, listPath } from "../api.ts";
 import { date } from "../format.ts";
-import { PagedList, usePaged } from "../parts.tsx";
+import { Fact, Id, OutcomeBadge, PagedList, usePaged } from "../parts.tsx";
 import { Link } from "../router.tsx";
 
 const TARGETS: Record<string, string> = {
@@ -30,7 +30,12 @@ export function LogScreen() {
         title="Admin log"
         description="Every detail page opened, every search, every notice previewed and every action taken here, kept two years. Searches are recorded by kind only; an action keeps its reason, with addresses masked, and how it ended."
       />
-      <PagedList paged={paged} label="the admin log" empty="Nothing recorded yet.">
+      <PagedList
+        paged={paged}
+        label="the admin log"
+        empty="Nothing recorded yet."
+        emptyHint="Opening a detail page, searching or acting adds an entry here."
+      >
         {(items) => (
           <Table caption="Admin log" stacked>
             <TableHead>
@@ -48,20 +53,30 @@ export function LogScreen() {
                 const base = TARGETS[event.kind];
                 return (
                   <TableRow key={event.id}>
-                    <TableCell label="When">{date(event.at)}</TableCell>
+                    <TableCell label="When">
+                      <span className="whitespace-nowrap">{date(event.at)}</span>
+                    </TableCell>
                     <TableCell label="Who">{event.actorEmail}</TableCell>
-                    <TableCell label="What">{event.kind}</TableCell>
+                    <TableCell label="What" stack="inline">
+                      <Fact>{event.kind}</Fact>
+                    </TableCell>
                     <TableCell label="Target">
                       {event.targetId === null ? (
                         "None"
                       ) : base ? (
-                        <Link to={`${base}${event.targetId}`}>{event.targetId}</Link>
+                        <Link to={`${base}${event.targetId}`}>
+                          <Id>{event.targetId}</Id>
+                        </Link>
                       ) : (
-                        event.targetId
+                        <Id>{event.targetId}</Id>
                       )}
                     </TableCell>
-                    <TableCell label="Outcome">{event.outcome ?? "None"}</TableCell>
-                    <TableCell label="Reason">{event.reason ?? "None"}</TableCell>
+                    <TableCell label="Outcome" stack="inline">
+                      {event.outcome === null ? "None" : <OutcomeBadge outcome={event.outcome} />}
+                    </TableCell>
+                    <TableCell label="Reason">
+                      <span className="break-words">{event.reason ?? "None"}</span>
+                    </TableCell>
                   </TableRow>
                 );
               })}
