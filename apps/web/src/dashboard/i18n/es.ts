@@ -65,6 +65,8 @@ export const es = {
   "dataGrant.viewer.savingHint":
     "Te conoce por tu nombre visible y un ID para este artifact. Puedes detenerlo cuando quieras.",
   "dataGrant.viewer.stop": "Dejar de guardar en mi nombre",
+  "dataGrant.viewer.marker": "Guardando como tú",
+  "dataGrant.close": "Cerrar",
   "dataGrant.viewer.stopped": "Esta página ya no guarda en tu nombre",
   "sharedData.download": "Descargar lo que guardé",
   "sharedData.downloadNamed": "Descargar lo que guardaste en {name}",

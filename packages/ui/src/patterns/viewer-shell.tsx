@@ -17,6 +17,11 @@ export interface ViewerShellProps {
    * link and the owner's settings or the report link.
    */
   actions: ReactNode;
+  /**
+   * Small markers of the visitor's own state on the artifact, shown at every width before the
+   * comments toggle, such as that the page saves what they enter.
+   */
+  status?: ReactNode;
   /** The comments toggle, shown at every width. */
   toggle?: ReactNode;
   /** Controls about the visitor after a divider, from `sm`: the dashboard and the account. */
@@ -61,6 +66,7 @@ export function ViewerShell({
   skipLinkLabel,
   brand,
   actions,
+  status,
   toggle,
   account,
   overflow,
@@ -93,6 +99,7 @@ export function ViewerShell({
           </div>
           <div className="flex shrink-0 items-center gap-1 text-sm sm:gap-1.5">
             <div className="hidden items-center gap-1 sm:flex">{actions}</div>
+            {status}
             {toggle}
             {overflow ? <div className="flex sm:hidden">{overflow}</div> : null}
             {account ? (

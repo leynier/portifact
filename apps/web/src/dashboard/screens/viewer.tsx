@@ -110,7 +110,7 @@ import {
   useAttachmentUploads,
 } from "../review/attachments.tsx";
 import { useIssueChoices } from "../review/create-issue.tsx";
-import { DataGrantPanel, useDataGrant } from "../review/data-grant.tsx";
+import { DataGrantMarker, DataGrantPanel, useDataGrant } from "../review/data-grant.tsx";
 import { DraftPanel, useDraft } from "../review/draft.tsx";
 import { useHumanCheck } from "../review/human-check.tsx";
 import { StructureEditor } from "../review/structure-editor.tsx";
@@ -345,6 +345,8 @@ interface LayoutProps {
   onSidebar(open: boolean): void;
   /** Open threads on the current version, shown on the comments toggle. */
   openCount?: number | undefined;
+  /** Markers of the visitor's own state on the artifact, such as an open data grant. */
+  status?: ReactNode;
 }
 
 /** The bar, the frame and the sidebar, the same for every visitor. */
@@ -357,6 +359,7 @@ function ViewerLayout({
   sidebarOpen,
   onSidebar,
   openCount,
+  status,
 }: LayoutProps) {
   const t = useT();
   const announce = useAnnounce();
@@ -519,6 +522,7 @@ function ViewerLayout({
           <IconLink label={settings.label} icon={settings.icon} href={settings.href} />
         </>
       }
+      status={status}
       toggle={
         sidebar !== null ? (
           <Button
@@ -664,14 +668,12 @@ function AnonymousViewer({
       account={{ kind: "anonymous", here }}
       frame={
         <>
-          <div className="flex flex-col gap-3 p-3 empty:hidden">
-            <DataGrantPanel
-              artifactId={info.artifactId}
-              origin={info.origin}
-              grant={dataGrant}
-              signInPath={here}
-            />
-          </div>
+          <DataGrantPanel
+            artifactId={info.artifactId}
+            origin={info.origin}
+            grant={dataGrant}
+            signInPath={here}
+          />
           <ArtifactFrame info={info} src={pageUrl(info.origin, target)} frame={frame} />
         </>
       }
@@ -1529,8 +1531,8 @@ function ReviewSession({
 
   const frameArea = (
     <>
+      <DataGrantPanel artifactId={info.artifactId} origin={info.origin} grant={dataGrant} />
       <div className="flex flex-col gap-3 p-3 empty:hidden">
-        <DataGrantPanel artifactId={info.artifactId} origin={info.origin} grant={dataGrant} />
         <BridgeNotice state={state} info={info} target={target} onRestart={onRestart} />
         {outdated ? (
           <Callout
@@ -1717,6 +1719,7 @@ function ReviewSession({
       target={target}
       account={{ kind: "signed-in" }}
       frame={frameArea}
+      status={<DataGrantMarker artifactId={info.artifactId} />}
       sidebar={sidebar}
       sidebarOpen={sidebarOpen}
       onSidebar={setSidebarOpen}

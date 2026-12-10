@@ -7,7 +7,7 @@ import type { DataGrantControl } from "@portifact/contracts";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { DataGrantPanel, useDataGrant } from "./review/data-grant.tsx";
+import { DataGrantMarker, DataGrantPanel, useDataGrant } from "./review/data-grant.tsx";
 import { type FakeServer, fakeServer, renderInDashboard } from "./test-support.tsx";
 
 const ID = "k7d2qm4xab";
@@ -28,6 +28,7 @@ function Harness() {
   const grant = useDataGrant({ artifactId: ID, origin: ORIGIN, frame });
   return (
     <div>
+      <DataGrantMarker artifactId={ID} />
       <DataGrantPanel artifactId={ID} origin={ORIGIN} grant={grant} />
       <iframe ref={frame} title="artifact" data-testid="frame" />
     </div>
@@ -62,6 +63,10 @@ describe("the viewer's frame grant", () => {
     post(frame, { type: "portifact:data-grant-begin", nonceHash: NONCE_HASH });
     post(frame, { type: "portifact:data-grant-request", to: "/board" });
     const allow = await screen.findByRole("button", { name: "Allow" });
+    // The ask is a popup over the page, named by the control's own heading.
+    expect(
+      screen.getByRole("dialog", { name: `Let ${ID}.portifact.dev save what you enter?` }),
+    ).toBeTruthy();
     // The person's control in the viewer carries the same notice and statement as the page.
     const statement = document.getElementById(allow.getAttribute("aria-describedby") ?? "");
     expect(statement?.textContent).toMatch(/^By choosing Allow, you confirm that you are 18/);
@@ -109,6 +114,17 @@ describe("the viewer's frame grant", () => {
     expect(server.bodies).toEqual([]);
   });
 
+  it("declines when the popup is dismissed with Escape", async () => {
+    const { server, frame } = setup();
+    post(frame, { type: "portifact:data-grant-request" });
+    const dialog = await screen.findByRole("dialog");
+    await screen.findByRole("button", { name: "Allow" });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Allow" })).toBeNull());
+    expect(frame.src).toBe("");
+    expect(server.bodies).toEqual([]);
+  });
+
   it("shows an open grant and stops it from the viewer", async () => {
     const server = fakeServer();
     server.dataGrantControls[ID] = CONTROL;
@@ -125,14 +141,18 @@ describe("the viewer's frame grant", () => {
       },
     ];
     renderInDashboard(<Harness />, server);
-    expect(await screen.findByText("This page saves what you enter")).toBeTruthy();
+    // A marker, not a banner: the popup opens only from it.
+    const marker = await screen.findByRole("button", { name: "Saving as you" });
+    expect(screen.queryByRole("button", { name: "Stop saving as me" })).toBeNull();
+    fireEvent.click(marker);
+    expect(screen.getByRole("dialog", { name: "This page saves what you enter" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop saving as me" }));
-    await waitFor(() => expect(screen.queryByText("This page saves what you enter")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Saving as you" })).toBeNull());
     expect(server.dataGrants[0]?.openGrants).toBe(0);
   });
 
   it("shows nothing when the person has no open grant", async () => {
     setup();
-    await waitFor(() => expect(screen.queryByText("This page saves what you enter")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Saving as you" })).toBeNull());
   });
 });
