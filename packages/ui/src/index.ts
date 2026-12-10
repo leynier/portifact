@@ -10,6 +10,7 @@ export { CodeSample, type CodeSampleProps } from "./components/code-sample.tsx";
 export { ConfirmDialog, type ConfirmDialogProps } from "./components/confirm-dialog.tsx";
 export { CopyField, type CopyFieldProps } from "./components/copy-field.tsx";
 export { type DetailItem, DetailList, type DetailListProps } from "./components/detail-list.tsx";
+export { Dialog, type DialogProps } from "./components/dialog.tsx";
 export {
   DiffView,
   type DiffViewHunk,

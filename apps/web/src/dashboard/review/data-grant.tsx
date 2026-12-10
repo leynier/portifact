@@ -9,10 +9,10 @@
 // (delivery 9) gets the anonymous control with the human check where the artifact is open to
 // anyone, and is asked to sign in otherwise.
 import { TERMS_VERSION } from "@portifact/contracts/terms-version";
-import { Button, buttonClasses, Callout, LoadingState } from "@portifact/ui";
+import { Button, buttonClasses, Dialog, LoadingState } from "@portifact/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, ExternalLink, LogIn, Unplug } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { CircleAlert, Database, ExternalLink, LogIn, Unplug } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { loginUrl } from "../../auth/query.ts";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
 import {
@@ -137,6 +137,8 @@ export function useDataGrant({
     phase,
     allow,
     decline: () => setPhase({ kind: "idle" }),
+    /** Closes the failure's popup: the page may ask again. */
+    dismissFailure: () => issue.reset(),
     failed: issue.isError,
     error: issue.error,
     anonymous,
@@ -147,15 +149,17 @@ export const dataGrantStatusQuery = (artifactId: string) =>
   ["data-grant-status", artifactId] as const;
 
 /**
- * While the person's grant on the artifact is open: a note that the page saves as them, and a
- * way to stop it here (decision 0026, "Revocation from the dashboard, the viewer or sign-out").
- * Off, or on an error, nothing is shown.
+ * While the person's grant on the artifact is open: a marker in the bar that the page saves as
+ * them, which opens a popup to stop it (decision 0026, "Revocation from the dashboard, the viewer
+ * or sign-out"). Off, or on an error, nothing is shown.
  */
-function OpenGrantNotice({ artifactId }: { artifactId: string }) {
+export function DataGrantMarker({ artifactId }: { artifactId: string }) {
   const t = useT();
   const announce = useAnnounce();
   const { api } = useDashboard();
   const queryClient = useQueryClient();
+  const titleId = useId();
+  const [open, setOpen] = useState(false);
   const status = useQuery({
     queryKey: dataGrantStatusQuery(artifactId),
     queryFn: () => api.dataGrantStatus(artifactId),
@@ -165,31 +169,104 @@ function OpenGrantNotice({ artifactId }: { artifactId: string }) {
   const revoke = useMutation({
     mutationFn: () => api.revokeDataGrants(artifactId),
     onSuccess: () => {
+      setOpen(false);
       announce(t("dataGrant.viewer.stopped"));
       void queryClient.invalidateQueries({ queryKey: dataGrantStatusQuery(artifactId) });
     },
   });
   if (!status.data || status.data.openGrants === 0) return null;
   return (
-    <Callout
-      title={t("dataGrant.viewer.saving")}
-      action={
-        <Button
-          intent="danger"
-          icon={<Unplug className="size-4" />}
-          busy={revoke.isPending}
-          onClick={() => revoke.mutate()}
+    <>
+      <Button
+        size="sm"
+        intent="secondary"
+        icon={<Database className="size-4" />}
+        aria-haspopup="dialog"
+        title={t("dataGrant.viewer.saving")}
+        onClick={() => setOpen(true)}
+      >
+        <span className="max-sm:sr-only">{t("dataGrant.viewer.marker")}</span>
+      </Button>
+      <Dialog
+        open={open}
+        labelledBy={titleId}
+        onClose={revoke.isPending ? undefined : () => setOpen(false)}
+        closeLabel={t("dataGrant.close")}
+      >
+        <GrantMessage
+          titleId={titleId}
+          title={t("dataGrant.viewer.saving")}
+          icon={<Database className="size-5" />}
+          actions={
+            <>
+              <Button intent="secondary" onClick={() => setOpen(false)} disabled={revoke.isPending}>
+                {t("dataGrant.close")}
+              </Button>
+              <Button
+                intent="danger"
+                icon={<Unplug className="size-4" />}
+                busy={revoke.isPending}
+                onClick={() => revoke.mutate()}
+              >
+                {t("dataGrant.viewer.stop")}
+              </Button>
+            </>
+          }
         >
-          {t("dataGrant.viewer.stop")}
-        </Button>
-      }
-    >
-      {t("dataGrant.viewer.savingHint")}
-    </Callout>
+          {t("dataGrant.viewer.savingHint")}
+        </GrantMessage>
+      </Dialog>
+    </>
   );
 }
 
-/** What the viewer draws above its frame for the grant: the control, progress or the fallback. */
+/** One state of the grant popup: an icon, the heading that names the popup, a text and actions. */
+function GrantMessage({
+  titleId,
+  title,
+  icon,
+  tone = "default",
+  actions,
+  children,
+}: {
+  titleId: string;
+  title: string;
+  icon: ReactNode;
+  tone?: "default" | "error";
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col gap-4 pr-8">
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={`inline-flex size-9 shrink-0 items-center justify-center rounded-md ${
+            tone === "error" ? "border-2 border-text bg-canvas" : "bg-selection"
+          }`}
+        >
+          {icon}
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight">
+            {title}
+          </h2>
+          <p className="text-sm text-text-muted">{children}</p>
+        </div>
+      </div>
+      {actions ? <div className="flex flex-wrap justify-end gap-3">{actions}</div> : null}
+    </section>
+  );
+}
+
+/** The consent controls name the popup with their own heading. */
+const CONSENT_TITLE = "data-grant-title";
+
+/**
+ * The grant's popup in the viewer: the page's ask with the consent control, progress after
+ * Allow, and the fallbacks. Nothing shows while nothing is asked; the open grant is the bar's
+ * `DataGrantMarker`.
+ */
 export function DataGrantPanel({
   artifactId,
   origin,
@@ -204,6 +281,7 @@ export function DataGrantPanel({
 }) {
   const t = useT();
   const { api } = useDashboard();
+  const titleId = useId();
   const asking = grant.phase.kind === "asking";
   const control = useQuery({
     queryKey: dataGrantControlQuery(artifactId, null),
@@ -218,72 +296,97 @@ export function DataGrantPanel({
     retry: false,
   });
   const { phase } = grant;
+  const closeLabel = t("dataGrant.close");
+
+  let labelledBy = titleId;
+  let onClose: (() => void) | undefined = grant.decline;
+  let content: ReactNode = null;
   if (phase.kind === "idle") {
     if (grant.failed) {
-      return (
-        <Callout
-          tone="error"
+      onClose = grant.dismissFailure;
+      content = (
+        <GrantMessage
+          titleId={titleId}
           title={t("dataGrant.failed")}
           icon={<CircleAlert className="size-5" />}
+          tone="error"
+          actions={
+            <Button intent="secondary" onClick={grant.dismissFailure}>
+              {closeLabel}
+            </Button>
+          }
         >
           {grant.anonymous ? anonymousFailure(t, grant.error) : t("dataGrant.unavailableHint")}
-        </Callout>
+        </GrantMessage>
       );
     }
-    // "Data you shared" is a person's: a visitor without an account has nothing to stop here.
-    return grant.anonymous ? null : <OpenGrantNotice artifactId={artifactId} />;
-  }
-  if (phase.kind === "beginning" || phase.kind === "redeeming") {
-    return <LoadingState label={t("dataGrant.frame.saving")} />;
-  }
-  if (phase.kind === "unavailable") {
-    return (
-      <Callout
+  } else if (phase.kind === "beginning" || phase.kind === "redeeming") {
+    // The frame is on its way to the artifact's origin and back: nothing to close until then.
+    onClose = undefined;
+    content = (
+      <>
+        <h2 id={titleId} className="sr-only">
+          {t("dataGrant.frame.saving")}
+        </h2>
+        <LoadingState label={t("dataGrant.frame.saving")} />
+      </>
+    );
+  } else if (phase.kind === "unavailable") {
+    content = (
+      <GrantMessage
+        titleId={titleId}
         title={t("dataGrant.frame.unavailable")}
         icon={<CircleAlert className="size-5" />}
-        action={
-          <a
-            href={`${origin}${phase.to}`}
-            target="_blank"
-            rel="noopener"
-            className={buttonClasses({ intent: "secondary" })}
-          >
-            <ExternalLink aria-hidden="true" className="size-4" />
-            {t("dataGrant.frame.openTab")}
-          </a>
+        actions={
+          <>
+            <Button intent="secondary" onClick={grant.decline}>
+              {t("dataGrant.notNow")}
+            </Button>
+            <a
+              href={`${origin}${phase.to}`}
+              target="_blank"
+              rel="noopener"
+              className={buttonClasses({ intent: "primary" })}
+              onClick={grant.decline}
+            >
+              <ExternalLink aria-hidden="true" className="size-4" />
+              {t("dataGrant.frame.openTab")}
+            </a>
+          </>
         }
       >
         {t("dataGrant.frame.unavailableHint")}
-      </Callout>
+      </GrantMessage>
     );
-  }
-  if (grant.anonymous) {
+  } else if (grant.anonymous) {
     // The page's request is only a hint: an artifact not open to people without an account asks
     // them to sign in instead.
     if (anonymousControl.isError) {
-      return (
-        <Callout
+      content = (
+        <GrantMessage
+          titleId={titleId}
           title={t("dataGrant.anonymous.signInTitle")}
           icon={<LogIn className="size-5" />}
-          action={
-            <div className="flex flex-wrap gap-2">
+          actions={
+            <>
+              <Button intent="secondary" onClick={grant.decline}>
+                {t("dataGrant.notNow")}
+              </Button>
               <a href={loginUrl(signInPath)} className={buttonClasses({ intent: "primary" })}>
                 <LogIn aria-hidden="true" className="size-4" />
                 {t("dataGrant.anonymous.signIn")}
               </a>
-              <Button intent="secondary" onClick={grant.decline}>
-                {t("dataGrant.notNow")}
-              </Button>
-            </div>
+            </>
           }
         >
           {t("dataGrant.anonymous.closed")}
-        </Callout>
+        </GrantMessage>
       );
-    }
-    if (!anonymousControl.data) return <LoadingState label={t("dataGrant.loading")} />;
-    return (
-      <div className="rounded-lg border border-border bg-canvas p-4 shadow-sm">
+    } else if (!anonymousControl.data) {
+      content = <Loading titleId={titleId} label={t("dataGrant.loading")} />;
+    } else {
+      labelledBy = CONSENT_TITLE;
+      content = (
         <AnonymousConsentControl
           control={anonymousControl.data}
           busy={false}
@@ -292,34 +395,56 @@ export function DataGrantPanel({
           onAllow={(token) => grant.allow(token)}
           onDecline={grant.decline}
         />
-      </div>
-    );
-  }
-  if (control.isError) {
-    return (
-      <Callout
-        tone="error"
+      );
+    }
+  } else if (control.isError) {
+    content = (
+      <GrantMessage
+        titleId={titleId}
         title={t("dataGrant.unavailable")}
         icon={<CircleAlert className="size-5" />}
-        action={
+        tone="error"
+        actions={
           <Button intent="secondary" onClick={grant.decline}>
             {t("dataGrant.notNow")}
           </Button>
         }
       >
         {t("dataGrant.unavailableHint")}
-      </Callout>
+      </GrantMessage>
     );
-  }
-  if (!control.data) return <LoadingState label={t("dataGrant.loading")} />;
-  return (
-    <div className="rounded-lg border border-border bg-canvas p-4 shadow-sm">
+  } else if (!control.data) {
+    content = <Loading titleId={titleId} label={t("dataGrant.loading")} />;
+  } else {
+    labelledBy = CONSENT_TITLE;
+    content = (
       <ConsentControl
         control={control.data}
         busy={false}
         onAllow={() => grant.allow()}
         onDecline={grant.decline}
       />
-    </div>
+    );
+  }
+  return (
+    <Dialog
+      open={content !== null}
+      labelledBy={labelledBy}
+      onClose={onClose}
+      closeLabel={closeLabel}
+    >
+      {content}
+    </Dialog>
+  );
+}
+
+function Loading({ titleId, label }: { titleId: string; label: string }) {
+  return (
+    <>
+      <h2 id={titleId} className="sr-only">
+        {label}
+      </h2>
+      <LoadingState label={label} />
+    </>
   );
 }

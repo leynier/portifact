@@ -63,6 +63,8 @@ export const ptBR = {
   "dataGrant.viewer.savingHint":
     "Ela conhece você pelo nome de exibição e um ID para este artifact. Você pode parar a qualquer momento.",
   "dataGrant.viewer.stop": "Parar de salvar em meu nome",
+  "dataGrant.viewer.marker": "Salvando como você",
+  "dataGrant.close": "Fechar",
   "dataGrant.viewer.stopped": "Esta página não salva mais em seu nome",
   "sharedData.download": "Baixar o que salvei",
   "sharedData.downloadNamed": "Baixar o que você salvou em {name}",
