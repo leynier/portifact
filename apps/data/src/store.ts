@@ -121,6 +121,7 @@ import {
   requestHash,
   resolveQuarantine,
   resolveReviewed,
+  rollPending,
   type SettleDecision,
   sequenceAdvances,
   sequenceScope,
@@ -165,6 +166,9 @@ export interface ChargeEntry {
   cost: Cost;
   usedBefore: number;
   dayAfter: number;
+  /** The read class's counter today before and after the charge, pending reads included. */
+  readBefore: number;
+  readAfter: number;
   folded: number;
   failed: boolean;
 }
@@ -651,6 +655,19 @@ export class DocumentsStore {
     return this.#dayRow(today)[charge] + (charge === "read" ? pending : 0);
   }
 
+  /**
+   * For the tests' charge entries only (`meters.record`): the read class's counter today with the
+   * pending reads the next counter write folds into today (`rollPending`), so a charge's read part
+   * is exactly the change. Read straight from SQLite, unmeasured like `inspect`: it is not
+   * metering's work and must not count as the counter write's own statements.
+   */
+  #readToday(now: number): number {
+    const [row] = this.#hasSchema()
+      ? (this.#sql.exec("SELECT read FROM pf_days WHERE day = ?", dayOf(now)).toArray() as Row[])
+      : [];
+    return num(row?.read) + rollPending(this.pending, now).current.rows;
+  }
+
   #rightsUsed(author: string, now: number): number {
     const [row] = this.#read(
       "SELECT used FROM pf_rights WHERE author = ? AND day = ?",
@@ -756,8 +773,14 @@ export class DocumentsStore {
           folded: charge === "protected" ? this.pending.deferred : 0,
         }))
       : null;
+    const readBefore = before === null ? 0 : this.#readToday(now);
     const cost = { ...this.#cost };
-    const day = this.#meter({ kind: "charged", charge, author }, now, bound, failed);
+    const day = this.#meter(
+      { kind: "charged", charge, author, operation: kind },
+      now,
+      bound,
+      failed,
+    );
     if (before === null || day === null) return;
     const dayAfter = this.#keeping(() =>
       author === null ? day[charge] : this.#rightsUsed(author, now),
@@ -768,6 +791,8 @@ export class DocumentsStore {
       cost,
       usedBefore: before.used,
       dayAfter,
+      readBefore,
+      readAfter: this.#readToday(now),
       folded: before.folded,
       failed,
     });
@@ -1985,6 +2010,7 @@ export class DocumentsStore {
     kind: OperationKind,
     empty: () => T,
     work: () => T,
+    answering = false,
   ): Answer<T> {
     return this.#running(context.now, () => {
       const answer = this.#answer(() => {
@@ -1999,6 +2025,7 @@ export class DocumentsStore {
             callerReads: this.#attempt(caller, context.now),
             used: this.#used("read", context.now),
             barred: caller.kind === "visitor" && this.#barred(caller.author),
+            answering,
           });
           if (plan.decision === "empty") return empty();
           if (plan.decision === "refused") fail(plan.refusal);
@@ -2132,7 +2159,12 @@ export class DocumentsStore {
     );
   }
 
-  describe(envelope: DataEnvelope, caller: Caller, context: Context): Answer<DataDescription> {
+  describe(
+    envelope: DataEnvelope,
+    caller: Caller,
+    context: Context,
+    options: { answering?: boolean } = {},
+  ): Answer<DataDescription> {
     const emptyDescription = (): DataDescription => ({
       generation: envelope.generation,
       revision: 0,
@@ -2140,36 +2172,46 @@ export class DocumentsStore {
       today: emptyDay(dayOf(context.now)),
       connections: 0,
     });
-    return this.#readCommand(envelope, caller, context, "describe", emptyDescription, () => {
-      // Declaration order, sorted here: a sort in SQL reads every row twice.
-      const fields = byPosition(
-        this.#read("SELECT collection, field, state, cursor, position FROM pf_fields"),
-      ).map(fieldOf);
-      const collections = byPosition(
-        this.#read("SELECT name, mode, unique_key, documents, bytes, position FROM pf_collections"),
-      ).map((row) =>
-        describeCollection(
-          str(row.name),
-          {
-            mode: str(row.mode) as CollectionMode,
-            uniqueKey: optional(row.unique_key),
-            documents: num(row.documents),
-            bytes: num(row.bytes),
-          },
-          fields,
-        ),
-      );
-      const control = this.#readControl() as DataControl;
-      const decided = describe(caller, {
-        generation: control.generation,
-        revision: control.payloadRevision,
-        collections,
-        today: this.#dayRow(dayOf(context.now)),
-        connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
-      });
-      if (!decided.ok) fail(decided);
-      return decided.value;
-    });
+    return this.#readCommand(
+      envelope,
+      caller,
+      context,
+      "describe",
+      emptyDescription,
+      () => {
+        // Declaration order, sorted here: a sort in SQL reads every row twice.
+        const fields = byPosition(
+          this.#read("SELECT collection, field, state, cursor, position FROM pf_fields"),
+        ).map(fieldOf);
+        const collections = byPosition(
+          this.#read(
+            "SELECT name, mode, unique_key, documents, bytes, position FROM pf_collections",
+          ),
+        ).map((row) =>
+          describeCollection(
+            str(row.name),
+            {
+              mode: str(row.mode) as CollectionMode,
+              uniqueKey: optional(row.unique_key),
+              documents: num(row.documents),
+              bytes: num(row.bytes),
+            },
+            fields,
+          ),
+        );
+        const control = this.#readControl() as DataControl;
+        const decided = describe(caller, {
+          generation: control.generation,
+          revision: control.payloadRevision,
+          collections,
+          today: this.#dayRow(dayOf(context.now)),
+          connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
+        });
+        if (!decided.ok) fail(decided);
+        return decided.value;
+      },
+      options.answering === true,
+    );
   }
 
   #exportCommand(
@@ -2692,6 +2734,7 @@ export class DocumentsStore {
             openForAuthor: open.filter((socket) => socket.attachment.author === author).length,
             limits: context.limits,
             usedGrowth: this.#used("growth", now),
+            usedRead: this.#used("read", now),
             connectsThisMinute: num(connects?.count),
           });
           if (refused !== null) fail(refused);

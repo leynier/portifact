@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
 import {
+  ADMISSION_LIMITS,
   EMPTY_METRICS,
   type PlatformMetrics,
   PROTECTION_ACTIONS,
@@ -236,7 +237,7 @@ describe("measuring and recording the budget", () => {
     expect(first.assessment.projectedUsd).toBe(11.2);
     // Past the data admission limit, data writes pause whatever the spend.
     const admitted = await recordBudgetMeasurement(db().global, {
-      metrics: metrics({ dataRowsWritten: 100_000_000 }),
+      metrics: metrics({ dataRowsWritten: ADMISSION_LIMITS.dataRowsWritten }),
       analytics: "ok",
       now: Date.UTC(2026, 10, 30, 23),
     });
@@ -252,7 +253,7 @@ describe("measuring and recording the budget", () => {
     expect(
       (await getBudgetState(db().global, Date.UTC(2026, 10, 30, 23, 1)))?.metrics,
     ).toMatchObject({
-      dataRowsWritten: 100_000_000,
+      dataRowsWritten: ADMISSION_LIMITS.dataRowsWritten,
       dataStoredBytes: 6 * GB,
     });
   });

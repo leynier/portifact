@@ -27,7 +27,13 @@ import {
 
 export type Terminal =
   /** Work that ran (or failed after it began), an export page, or protected work. */
-  | { kind: "charged"; charge: ChargeClass; author?: string | null }
+  | {
+      kind: "charged";
+      charge: ChargeClass;
+      author?: string | null;
+      /** The operation kind, which decides how its reads are charged (`chargeSplit`). */
+      operation?: string | null;
+    }
   /** A read, a replay, an empty answer, or a refusal at any stage (`refused`). */
   | { kind: "uncharged"; refused: boolean }
   /** An alarm's pruning: protected work, deferred to the next counter write (`deferred`). */
@@ -101,7 +107,15 @@ export function meter(input: MeterInput): MeterResult {
       return { days, rights: null, pending: counted(pending, input.cost, false, input.now) };
     }
     const author = input.terminal.author ?? null;
-    days.push(charged(input.day(today), input.terminal.charge, input.cost, pending));
+    days.push(
+      charged(
+        input.day(today),
+        input.terminal.charge,
+        input.cost,
+        pending,
+        input.terminal.operation ?? null,
+      ),
+    );
     return {
       days,
       rights:
