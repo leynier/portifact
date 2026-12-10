@@ -45,6 +45,7 @@ import {
   adminEventCutoff,
   budgetCycle,
   type CursorKeys,
+  dataLimitsUnmetered,
   decodeCursor,
   encodeCursor,
   trafficCycle,
@@ -354,6 +355,16 @@ function planView(state: OwnerPlanState): AdminPlan {
     grantedBy: row?.grantedBy ?? null,
     features: [...e.features],
     graceUntil: e.grace?.until ?? null,
+    stored:
+      row === null
+        ? null
+        : {
+            seats: row.seats,
+            validUntil: row.validUntil,
+            note: row.note,
+            overrides: row.overrides === null ? null : JSON.stringify(row.overrides),
+          },
+    dataLimitsLifted: dataLimitsUnmetered(e.data.perArtifact),
     usage: {
       activeArtifacts: account?.activeArtifacts ?? 0,
       activeLimit: e.limits.activeArtifacts,

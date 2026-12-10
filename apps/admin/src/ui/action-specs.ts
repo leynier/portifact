@@ -1,7 +1,9 @@
 // What each page offers to change (decision 0030, second delivery): the forms of the operator
 // tool's commands that change state, with the values the page already knows filled in. Backup
 // and restore commands are not here and never will be: they stay in the CLI.
-import { AbuseReason } from "@portifact/contracts";
+import { AbuseReason, PlanName, PlanOverrides } from "@portifact/contracts";
+import type { AdminPlan } from "@portifact/contracts/admin";
+import { withDataLimitsLifted } from "@portifact/domain";
 import type { SelectOption } from "@portifact/ui";
 import type { ActionSpec, FieldSpec } from "./actions.tsx";
 
@@ -79,7 +81,79 @@ function shaped(values: Record<string, string | boolean>, list?: string) {
   return out;
 }
 
-function planSpecs(owner: string): ActionSpec[] {
+/** A stored end as `set-plan --until` takes it: the date alone at midnight UTC, else the instant. */
+function untilText(validUntil: number): string {
+  const iso = new Date(validUntil).toISOString();
+  return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
+}
+
+/** The stored row as `set-plan` values, or null when it cannot be sent back as it is. */
+function storedGrant(plan: AdminPlan, now: number) {
+  if (plan.row === null || plan.stored === null) {
+    // No row: the owner is on free, with one seat and nothing else.
+    return { plan: "free" as const, seats: 1, overrides: null };
+  }
+  const name = PlanName.safeParse(plan.row);
+  const { seats, validUntil, note, overrides } = plan.stored;
+  // An ended row cannot be granted again with its own end, and unreadable overrides cannot be
+  // merged: both are changed with "Set plan" instead.
+  if (!name.success || (validUntil !== null && validUntil <= now)) return null;
+  let parsed: PlanOverrides | null = null;
+  if (overrides !== null) {
+    try {
+      const read = PlanOverrides.safeParse(JSON.parse(overrides));
+      if (!read.success) return null;
+      parsed = read.data;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    plan: name.data,
+    seats,
+    ...(validUntil === null ? {} : { until: untilText(validUntil) }),
+    ...(note === null || note.trim() === "" ? {} : { note }),
+    overrides: parsed,
+  };
+}
+
+/**
+ * Lifts or restores artifact data's metered counts with the owner's own `set-plan` command: the
+ * plan, seats, end and note as stored, and the stored overrides with only the exemption's keys
+ * added or removed. It lowers nothing a grace holds, so it never passes `--no-grace`.
+ */
+export function dataLimitsSpec(owner: string, plan: AdminPlan, now: number): ActionSpec | null {
+  const grant = storedGrant(plan, now);
+  if (grant === null) return null;
+  const lifted = plan.dataLimitsLifted;
+  const { overrides, ...rest } = grant;
+  const next = withDataLimitsLifted(overrides, !lifted);
+  return {
+    action: "set-plan",
+    label: lifted ? "Restore data limits" : "Lift data limits",
+    description: lifted
+      ? "Gives artifact data's daily and per-minute counts back the plan's values. It runs set-plan with the plan, seats, end, note and other overrides kept as they are."
+      : "Lifts artifact data's daily and per-minute counts for this owner. Sizes, collections, indexed fields and connections keep the plan's values, and budget protection still applies. It runs set-plan with the plan, seats, end, note and other overrides kept as they are.",
+    fields: [],
+    fixed: { owner, ...rest, ...(next === null ? {} : { overrides: JSON.stringify(next) }) },
+  };
+}
+
+/** Set plan's form starts from the stored row, so changing one value keeps the others. */
+function setPlanInitial(plan: AdminPlan): Record<string, string> {
+  if (plan.row === null || plan.stored === null) return {};
+  const { seats, validUntil, note, overrides } = plan.stored;
+  return {
+    ...(PlanName.safeParse(plan.row).success ? { plan: plan.row } : {}),
+    seats: String(seats),
+    ...(validUntil === null ? {} : { until: untilText(validUntil) }),
+    ...(note === null ? {} : { note }),
+    ...(overrides === null ? {} : { overrides }),
+  };
+}
+
+function planSpecs(owner: string, plan: AdminPlan, now: number): ActionSpec[] {
+  const data = dataLimitsSpec(owner, plan, now);
   return [
     {
       action: "set-plan",
@@ -95,13 +169,15 @@ function planSpecs(owner: string): ActionSpec[] {
           name: "overrides",
           label: "Overrides (JSON, optional)",
           kind: "textarea",
-          description: '{"limits":{...},"features":{...}}, totals after seats.',
+          description: '{"limits":{...},"features":{...},"data":{...}}, totals after seats.',
         },
         noGrace,
       ],
       fixed: { owner },
+      initial: setPlanInitial(plan),
       shape: (values) => ({ plan: "pro", ...shaped(values) }),
     },
+    ...(data === null ? [] : [data]),
     {
       action: "remove-plan",
       label: "Remove plan",
@@ -159,7 +235,7 @@ function statementSpec(targetKind: "artifact" | "account" | "brand", targetId: s
   };
 }
 
-export function userSpecs(userId: string): ActionSpec[] {
+export function userSpecs(userId: string, plan: AdminPlan, now = Date.now()): ActionSpec[] {
   return [
     {
       action: "suspend-account",
@@ -180,7 +256,7 @@ export function userSpecs(userId: string): ActionSpec[] {
       shape: (values) => shaped(values),
     },
     statementSpec("account", userId),
-    ...planSpecs(userId),
+    ...planSpecs(userId, plan, now),
     ...brandSpecs(userId),
   ];
 }
@@ -204,9 +280,14 @@ const tokenSpecs = (fixed: Record<string, unknown> = {}): ActionSpec[] => [
   },
 ];
 
-export function workspaceSpecs(workspaceId: string, slug: string): ActionSpec[] {
+export function workspaceSpecs(
+  workspaceId: string,
+  slug: string,
+  plan: AdminPlan,
+  now = Date.now(),
+): ActionSpec[] {
   return [
-    ...planSpecs(workspaceId),
+    ...planSpecs(workspaceId, plan, now),
     ...brandSpecs(workspaceId),
     ...tokenSpecs(),
     {
