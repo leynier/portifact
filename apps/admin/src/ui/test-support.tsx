@@ -23,6 +23,13 @@ export const plan: AdminPlan = {
   grantedBy: "operator",
   features: ["pin", "analytics"],
   graceUntil: null,
+  stored: {
+    seats: 1,
+    validUntil: null,
+    note: "Customer since 2026",
+    overrides: '{"limits":{"activeArtifacts":300}}',
+  },
+  dataLimitsLifted: false,
   usage: {
     activeArtifacts: 2,
     activeLimit: 200,
@@ -105,7 +112,15 @@ export const workspaceDetail: AdminWorkspaceDetail = {
   membersMore: true,
   invitations: 1,
   artifacts: 4,
-  plan: { ...plan, row: null, plan: "free", features: [], validUntil: T, graceUntil: T },
+  plan: {
+    ...plan,
+    row: null,
+    plan: "free",
+    features: [],
+    validUntil: T,
+    graceUntil: T,
+    stored: null,
+  },
 };
 
 export const artifactDetail: AdminArtifactDetail = {

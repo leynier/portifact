@@ -66,6 +66,8 @@ export const ru = {
   "dataGrant.viewer.savingHint":
     "Она знает вас по отображаемому имени и идентификатору для этого artifact. Вы можете остановить это в любой момент.",
   "dataGrant.viewer.stop": "Не сохранять от моего имени",
+  "dataGrant.viewer.marker": "Сохраняет от вашего имени",
+  "dataGrant.close": "Закрыть",
   "dataGrant.viewer.stopped": "Эта страница больше не сохраняет от вашего имени",
   "sharedData.download": "Скачать то, что я сохранил(а)",
   "sharedData.downloadNamed": "Скачать то, что вы сохранили в {name}",

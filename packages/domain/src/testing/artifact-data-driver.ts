@@ -176,6 +176,7 @@ export interface DataObject {
     envelope: DataEnvelope,
     caller: Caller,
     context: Context,
+    options?: { answering?: boolean },
   ): MaybePromise<Answer<DataDescription>>;
   exportPage(
     envelope: DataEnvelope,

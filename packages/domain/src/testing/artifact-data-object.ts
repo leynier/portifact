@@ -113,6 +113,7 @@ import {
   requestHash,
   resolveQuarantine,
   resolveReviewed,
+  rollPending,
   type SettleDecision,
   sequenceAdvances,
   sequenceScope,
@@ -248,6 +249,9 @@ export interface ChargeEntry {
   cost: Cost;
   usedBefore: number;
   dayAfter: number;
+  /** The read class's counter today before and after the charge, pending reads included. */
+  readBefore: number;
+  readAfter: number;
   /** Deferred housekeeping folded into a protected charge. */
   folded: number;
   failed: boolean;
@@ -563,6 +567,14 @@ export class MemoryObject implements DataObject {
     return this.#dayRow(today)[charge] + (charge === "read" ? pending : 0);
   }
 
+  /**
+   * For the tests' charge entries: the read class's counter today with the pending reads the next
+   * counter write folds into today (`rollPending`), so a charge's read part is exactly the change.
+   */
+  #readToday(now: number): number {
+    return this.#dayRow(dayOf(now)).read + rollPending(this.pending, now).current.rows;
+  }
+
   #rightsUsed(author: string, now: number): number {
     return this.durable.rights.get(key2(author, dayOf(now))) ?? 0;
   }
@@ -662,9 +674,15 @@ export class MemoryObject implements DataObject {
     const before = this.#keeping(() => ({
       used: author === null ? this.#used(charge, now) : this.#rightsUsed(author, now),
       folded: charge === "protected" ? this.pending.deferred : 0,
+      read: this.#readToday(now),
     }));
     const cost = { ...this.#cost };
-    const day = this.#meter({ kind: "charged", charge, author }, now, bound, failed) as DayCounters;
+    const day = this.#meter(
+      { kind: "charged", charge, author, operation: kind },
+      now,
+      bound,
+      failed,
+    ) as DayCounters;
     const dayAfter = this.#keeping(() =>
       author === null ? day[charge] : this.#rightsUsed(author, now),
     );
@@ -674,6 +692,8 @@ export class MemoryObject implements DataObject {
       cost,
       usedBefore: before.used,
       dayAfter,
+      readBefore: before.read,
+      readAfter: this.#keeping(() => this.#readToday(now)),
       folded: before.folded,
       failed,
     });
@@ -1657,6 +1677,7 @@ export class MemoryObject implements DataObject {
     kind: OperationKind,
     empty: () => T,
     work: () => T,
+    answering = false,
   ): Answer<T> {
     return this.#running(() => {
       const answer = this.#answer(() => {
@@ -1668,6 +1689,7 @@ export class MemoryObject implements DataObject {
           callerReads: this.#attempt(caller, context.now),
           used: this.#used("read", context.now),
           barred: caller.kind === "visitor" && this.#barred(caller.author),
+          answering,
         });
         if (plan.decision === "empty") return empty();
         if (plan.decision === "refused") fail(plan.refusal);
@@ -1829,7 +1851,12 @@ export class MemoryObject implements DataObject {
     );
   }
 
-  describe(envelope: DataEnvelope, caller: Caller, context: Context): Answer<DataDescription> {
+  describe(
+    envelope: DataEnvelope,
+    caller: Caller,
+    context: Context,
+    options: { answering?: boolean } = {},
+  ): Answer<DataDescription> {
     const emptyDescription = (): DataDescription => ({
       generation: envelope.generation,
       revision: 0,
@@ -1837,22 +1864,30 @@ export class MemoryObject implements DataObject {
       today: emptyDay(dayOf(context.now)),
       connections: 0,
     });
-    return this.#readCommand(envelope, caller, context, "describe", emptyDescription, () => {
-      const fields = this.durable.fields;
-      const collections = [...this.durable.collections.entries()].map(([name, facts]) =>
-        describeCollection(name, facts, fields),
-      );
-      const control = this.durable.control as DataControl;
-      const decided = describe(caller, {
-        generation: control.generation,
-        revision: control.payloadRevision,
-        collections,
-        today: this.#dayRow(dayOf(context.now)),
-        connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
-      });
-      if (!decided.ok) fail(decided);
-      return decided.value;
-    });
+    return this.#readCommand(
+      envelope,
+      caller,
+      context,
+      "describe",
+      emptyDescription,
+      () => {
+        const fields = this.durable.fields;
+        const collections = [...this.durable.collections.entries()].map(([name, facts]) =>
+          describeCollection(name, facts, fields),
+        );
+        const control = this.durable.control as DataControl;
+        const decided = describe(caller, {
+          generation: control.generation,
+          revision: control.payloadRevision,
+          collections,
+          today: this.#dayRow(dayOf(context.now)),
+          connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
+        });
+        if (!decided.ok) fail(decided);
+        return decided.value;
+      },
+      options.answering === true,
+    );
   }
 
   #exportCommand(
@@ -2347,6 +2382,7 @@ export class MemoryObject implements DataObject {
             openForAuthor: open.filter((socket) => socket.attachment.author === author).length,
             limits: context.limits,
             usedGrowth: this.#used("growth", now),
+            usedRead: this.#used("read", now),
             connectsThisMinute:
               this.durable.rates.get(key2(rate.subject, rate.kind, rate.window)) ?? 0,
           });

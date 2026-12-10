@@ -9,9 +9,17 @@ import {
   AdminReportDetail,
   AdminUserDetail,
   AdminWorkspaceDetail,
+  PLANS,
+  type PlanOverrides,
+  UNMETERED_DATA_COUNT,
 } from "@portifact/contracts";
 import { regionsFromEnv, schema } from "@portifact/db";
-import { decodeCursor, encodeCursor } from "@portifact/domain";
+import {
+  decodeCursor,
+  encodeCursor,
+  overridesLiftDataLimits,
+  withDataLimitsLifted,
+} from "@portifact/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   type AdminPage,
@@ -41,6 +49,7 @@ import {
   recordAdminEvent,
 } from "../src/admin.ts";
 import { setBudgetOverride } from "../src/budget.ts";
+import { setOwnerPlan } from "../src/plans.ts";
 import { createWorkspace } from "../src/workspaces.ts";
 import { DAY, NOW, publishSite, session, user } from "./fixtures.ts";
 
@@ -937,5 +946,59 @@ describe("what a notice preview reads", () => {
     expect(await adminRightsRequestFacts(regions(), "eu", id)).toBeNull();
     const oneRegion = { ...regions(), all: () => [regions().get("default")] };
     expect(await adminRightsRequestFacts(oneRegion, "eu", id)).toBeNull();
+  });
+});
+
+describe("the data limits exemption on the plan panel", () => {
+  it("shows the stored row and whether data limits are lifted, and toggling starts no grace", async () => {
+    const owner = await user("Exempt");
+    const db = regions().get("default").db;
+    const until = NOW + 90 * DAY;
+    const base = { limits: { activeArtifacts: 300 }, features: { webhooks: true } };
+    const grant = (overrides: PlanOverrides | null, at: number) =>
+      setOwnerPlan(db, {
+        ownerId: owner.id,
+        plan: "pro",
+        seats: 2,
+        validUntil: until,
+        overrides,
+        grantedBy: "operator",
+        note: "customer",
+        now: at,
+      });
+    expect((await grant(base, NOW)).ok).toBe(true);
+    const before = (await getAdminUser(regions(), owner.id, NOW)) as AdminUserDetail;
+    expect(before.plan.dataLimitsLifted).toBe(false);
+    expect(before.plan.stored).toEqual({
+      seats: 2,
+      validUntil: until,
+      note: "customer",
+      overrides: JSON.stringify(base),
+    });
+
+    // What the panel's toggle sends: the same row with the exemption merged into its overrides.
+    const lifted = withDataLimitsLifted(base, true);
+    const on = await grant(lifted, NOW + 1);
+    expect(on.ok).toBe(true);
+    if (!on.ok) return;
+    expect(on.value.row?.grace ?? null).toBeNull();
+    expect(on.value.entitlements.grace ?? null).toBeNull();
+    expect(on.value.entitlements.data.perArtifact.rowsWrittenPerDay).toBe(UNMETERED_DATA_COUNT);
+    expect(on.value.entitlements.data.perArtifact.bytesPerArtifact).toBe(
+      PLANS.pro.data.perArtifact.bytesPerArtifact,
+    );
+    const shown = (await getAdminUser(regions(), owner.id, NOW + 1)) as AdminUserDetail;
+    expect(shown.plan.dataLimitsLifted).toBe(true);
+    expect(overridesLiftDataLimits(JSON.parse(shown.plan.stored?.overrides ?? "null"))).toBe(true);
+
+    // Restoring the plan's data limits lowers only them, which a grace never holds.
+    const off = await grant(withDataLimitsLifted(lifted, false), NOW + 2);
+    expect(off.ok).toBe(true);
+    if (!off.ok) return;
+    expect(off.value.row?.grace ?? null).toBeNull();
+    expect(off.value.entitlements.data.perArtifact).toEqual(PLANS.pro.data.perArtifact);
+    const after = (await getAdminUser(regions(), owner.id, NOW + 2)) as AdminUserDetail;
+    expect(after.plan.dataLimitsLifted).toBe(false);
+    expect(after.plan.stored?.overrides).toBe(JSON.stringify(base));
   });
 });

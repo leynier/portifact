@@ -118,14 +118,16 @@ export interface PlanDefinition {
 
 /**
  * Artifact data's values: option B of decision 0026 ("The plan limits"), fixed by delivery 8's
- * measurements ("Delivery 8 measurements"), which lowered Pro's growth and cleanup from 2,000 to
- * 1,500 rows a day so its measured worst month stays under its price. Every plan keeps the
- * record's per-author rates, the per-caller read rate and the rights class. Cleanup equals growth
- * and export is 40 times growth, as in the record's arithmetic.
+ * measurements ("Delivery 8 measurements") and raised by the addendum of 2026-12-10 ("Fair
+ * charging and higher limits"): growth and cleanup ten times delivery 8's values, now that a
+ * write's own class counts only the rows it wrote, and the per-author write and delete rates at
+ * 120 a minute. Paid plans' worst month is no longer under their price; budget protection's data
+ * step and the `dataRowsWritten` admission limit are the bound. Cleanup equals growth; export
+ * keeps delivery 8's values, which a full export of each plan's data already fits.
  */
 const DATA_RATES = {
-  writesPerAuthorPerMinute: 30,
-  deletesPerAuthorPerMinute: 60,
+  writesPerAuthorPerMinute: 120,
+  deletesPerAuthorPerMinute: 120,
   readsPerCallerPerMinute: 300,
   rightsRowsPerDay: 500,
   connectionsPerAuthor: 4,
@@ -142,8 +144,8 @@ const FREE_DATA: DataPlanLimits = {
     collections: 10,
     indexedFields: 3,
     rowsReadPerDay: 500_000,
-    rowsWrittenPerDay: 5_000,
-    cleanupRowsPerDay: 5_000,
+    rowsWrittenPerDay: 50_000,
+    cleanupRowsPerDay: 50_000,
     exportRowsPerDay: 200_000,
     liveMessagesPerDay: 2_000,
     connectionsPerArtifact: 10,
@@ -160,8 +162,8 @@ const PRO_DATA: DataPlanLimits = {
     collections: 20,
     indexedFields: 5,
     rowsReadPerDay: 500_000,
-    rowsWrittenPerDay: 1_500,
-    cleanupRowsPerDay: 1_500,
+    rowsWrittenPerDay: 15_000,
+    cleanupRowsPerDay: 15_000,
     exportRowsPerDay: 60_000,
     liveMessagesPerDay: 5_000,
     connectionsPerArtifact: 10,
@@ -178,8 +180,8 @@ const TEAM_DATA: DataPlanLimits = {
     collections: 32,
     indexedFields: 8,
     rowsReadPerDay: 1_000_000,
-    rowsWrittenPerDay: 2_000,
-    cleanupRowsPerDay: 2_000,
+    rowsWrittenPerDay: 20_000,
+    cleanupRowsPerDay: 20_000,
     exportRowsPerDay: 80_000,
     liveMessagesPerDay: 10_000,
     connectionsPerArtifact: 25,

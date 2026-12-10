@@ -818,7 +818,10 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
       });
       expect((await object.view()).durable.documents.size).toBe(1);
       for (const entry of (await object.view()).charges) {
-        expect(entry.dayAfter - entry.usedBefore).toBe(protocols.measuredCharge(entry.cost));
+        const split = protocols.chargeSplit(entry.charge, entry.cost, entry.kind);
+        expect(entry.dayAfter - entry.usedBefore).toBe(split.own);
+        expect(entry.readAfter - entry.readBefore).toBe(split.read);
+        expect(split.own + split.read).toBe(protocols.measuredCharge(entry.cost));
         expect(entry.cost.rowsRead + entry.cost.rowsWritten).toBeGreaterThan(0);
       }
       expect((await object.view()).charges.filter((entry) => entry.failed)).toHaveLength(2);
@@ -828,6 +831,84 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
           `${visitorId("alice")}\u0000writes\u0000${protocols.minuteOf(NOW)}`,
         ),
       ).toBe(3);
+    });
+
+    it("fair charging: a mutation pays its class only for what it wrote, and its reads go to the read class", async () => {
+      const { object, base } = await withCollection("own");
+      await object.alarm(NOW);
+      const today = protocols.dayOf(NOW);
+      const day = async () => {
+        const view = await object.view();
+        const row = view.durable.days.get(today);
+        return {
+          growth: row?.growth ?? 0,
+          cleanup: row?.cleanup ?? 0,
+          read: (row?.read ?? 0) + (view.pending.day === today ? view.pending.rows : 0),
+        };
+      };
+      const before = await day();
+      const created = value<{ _id: string }>(
+        await object.create(op(base), alice, "items", { n: 1 }, ctx),
+      );
+      value(await object.replace(op(base), alice, "items", created._id, { n: 2, more: "x" }, ctx));
+      value(await object.replace(op(base), alice, "items", created._id, { n: 3 }, ctx));
+      const after = await day();
+      const charges = (await object.view()).charges.filter(
+        (entry) => entry.kind === "create" || entry.kind === "replace",
+      );
+      expect(charges.map((entry) => entry.charge)).toEqual(["growth", "growth", "cleanup"]);
+      const sum = (pick: (entry: (typeof charges)[number]) => number, charge?: string) =>
+        charges
+          .filter((entry) => charge === undefined || entry.charge === charge)
+          .reduce((total, entry) => total + pick(entry), 0);
+      const self = ARTIFACT_DATA.chargeSelf;
+      // Growth and cleanup grew by exactly the rows written plus the charge's own two writes.
+      expect(after.growth - before.growth).toBe(
+        sum((entry) => entry.cost.rowsWritten + self.written, "growth"),
+      );
+      expect(after.cleanup - before.cleanup).toBe(
+        sum((entry) => entry.cost.rowsWritten + self.written, "cleanup"),
+      );
+      // Every row the writes read, and the charge's own two reads, landed on the read class.
+      expect(after.read - before.read).toBe(sum((entry) => entry.cost.rowsRead + self.read));
+      for (const entry of charges) {
+        expect(entry.cost.rowsRead).toBeGreaterThan(0);
+        expect(entry.readAfter - entry.readBefore).toBe(entry.cost.rowsRead + self.read);
+      }
+    });
+
+    it("fair charging: a spent read class refuses writes and deletes, never a person's own delete, an erasure or the answer of done work", async () => {
+      const tight = { ...ROOMY, rowsReadPerDay: 1 };
+      const { object, base } = await withCollection("append", { limits: tight });
+      const limit = context({ limits: tight });
+      // The declaration's reads went to the read class: it is spent now.
+      const first = await object.create(op(base), alice, "items", { n: 1 }, limit);
+      expect(first).toMatchObject({ ok: false, code: "quota_exceeded" });
+      value(await object.create(op(base), alice, "items", { n: 1 }, ctx));
+      const mine = value<{ _id: string }>(
+        await object.create(op(base), alice, "items", { n: 2 }, ctx),
+      );
+      expect(await object.bulkRemove(op(base), OWNER, "items", [mine._id], limit)).toMatchObject({
+        ok: false,
+        code: "quota_exceeded",
+      });
+      expect(await object.describe(base, OWNER, limit)).toMatchObject({
+        ok: false,
+        code: "quota_exceeded",
+      });
+      // The owner side's description of a change it made always comes back.
+      value(await object.describe(base, OWNER, limit, { answering: true }));
+      // A visitor deleting what they created pays their own allowance, never the read class.
+      value(await object.remove(op(base), alice, "items", mine._id, limit));
+      value(await object.eraseAuthorChunk(op(base), visitorId("alice"), 10, limit));
+      const chunk = (await object.view()).charges.find(
+        (entry) => entry.kind === "erase_author_chunk",
+      );
+      expect(chunk?.charge).toBe("cleanup");
+      expect((chunk?.dayAfter ?? 0) - (chunk?.usedBefore ?? 0)).toBe(
+        protocols.measuredCharge(chunk?.cost ?? { rowsRead: 0, rowsWritten: 0 }),
+      );
+      expect((chunk?.readAfter ?? 0) - (chunk?.readBefore ?? 0)).toBe(0);
     });
 
     it("A21: a spent class refuses before any work and writes nothing; refusals are counted", async () => {
@@ -858,7 +939,7 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
       for (const entry of growth) expect(entry.usedBefore).toBeLessThan(tight.rowsWrittenPerDay);
       const last = growth.at(-1) as (typeof growth)[number];
       expect(last.dayAfter - tight.rowsWrittenPerDay).toBeLessThanOrEqual(
-        protocols.measuredCharge(last.cost),
+        protocols.chargeSplit(last.charge, last.cost, last.kind).own,
       );
       for (const entry of (await object.view()).charges) {
         const kind = entry.kind as keyof typeof OPERATION_ROW_BOUNDS;

@@ -820,6 +820,45 @@ describe("PR #270 review", () => {
     ).toMatchObject({ ok: false, code: "invalid_input" });
   });
 
+  it("answers a committed declaration and a charged export page even when they spend the read class", async () => {
+    const { dayOf, emptyDay } = await import("@portifact/domain/artifact-data");
+    const { deps, of } = harness();
+    const { owner, artifactId } = await ownedArtifact();
+    await declared(deps, owner.id, artifactId);
+    const object = of(artifactId);
+    const limit = PLANS.free.data.perArtifact.rowsReadPerDay;
+    const oneRowLeft = () => {
+      object.pending = { ...object.pending, rows: 0 };
+      object.durable.days.set(dayOf(NOW), { ...emptyDay(dayOf(NOW)), read: limit - 1 });
+    };
+    oneRowLeft();
+    // The declaration's reads spend the read class; its description still comes back.
+    const declaration = value(
+      await declareDataCollection(db(), deps, {
+        userId: owner.id,
+        artifactId,
+        now: NOW,
+        idempotencyKey: key(),
+        declaration: { name: "tags", mode: "append" },
+      }),
+    );
+    expect(declaration.collection.name).toBe("tags");
+    const input = { userId: owner.id, artifactId, now: NOW };
+    // A description the caller asks for is refused: the read class is spent.
+    expect(await describeArtifactData(db(), deps, input)).toMatchObject({
+      ok: false,
+      code: "quota_exceeded",
+    });
+    // An export page spends export; its header's description always comes back.
+    oneRowLeft();
+    object.durable.days.set(dayOf(NOW), { ...emptyDay(dayOf(NOW)), read: limit });
+    const page = value(await exportArtifactData(db(), deps, { ...input, after: null }));
+    expect(page.header?.collections.map((collection) => collection.name).sort()).toEqual([
+      "tags",
+      "votes",
+    ]);
+  });
+
   it("bounds audit work after the mutation class is exhausted", async () => {
     const { dayOf, emptyDay } = await import("@portifact/domain/artifact-data");
     const { PLANS } = await import("@portifact/contracts");

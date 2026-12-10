@@ -97,6 +97,13 @@ describe("review 257 invariant reproductions", () => {
   const lostRows = (object: RealObject) => object.run((store) => store.meters.lost);
   const growthOf = async (object: RealObject) =>
     [...(await object.view()).durable.days.values()].reduce((sum, day) => sum + day.growth, 0);
+  /** The read class over every day, with the reads still pending in memory. */
+  const readOf = async (object: RealObject) => {
+    const view = await object.view();
+    return (
+      [...view.durable.days.values()].reduce((sum, day) => sum + day.read, 0) + view.pending.rows
+    );
+  };
   const faulty = (object: RealObject, statement: ((sql: string) => boolean) | null) =>
     object.run((store) => {
       store.faults = statement === null ? {} : { statement };
@@ -188,6 +195,7 @@ describe("review 257 invariant reproductions", () => {
   it("B1: a fault while computing the next alarm does not fail the command that committed", async () => {
     const object = await fixture();
     const growth = await growthOf(object);
+    const read = await readOf(object);
     let armed = true;
     await faulty(object, (sql) => {
       if (armed && sql.startsWith("SELECT at AS age FROM pf_ended")) {
@@ -199,11 +207,15 @@ describe("review 257 invariant reproductions", () => {
     const sets = object.recorder.sets.length;
     const answer = await object.create(op(base), OWNER, "items", { n: 1 }, ctx);
     await object.setFaults({});
-    // The create committed and was charged to growth; only the scheduler's own rows are lost.
+    // The create committed and was charged: its writes to growth and its reads to the read class
+    // (decision 0026, addendum of 2026-12-10); only the scheduler's own rows are lost.
     const doc = value<{ _id: string }>(answer);
     expect((await object.view()).durable.documents.size).toBe(1);
     const charged = await growthOf(object);
-    expect(charged - growth).toBe(answer.cost.rowsRead + answer.cost.rowsWritten + 4);
+    expect(charged - growth).toBe(answer.cost.rowsWritten + ARTIFACT_DATA.chargeSelf.written);
+    expect((await readOf(object)) - read).toBe(
+      answer.cost.rowsRead + ARTIFACT_DATA.chargeSelf.read,
+    );
     const lost = await lostRows(object);
     expect(lost).toBeGreaterThan(0);
     expect(lost).toBeLessThan(10);

@@ -19,6 +19,7 @@ export * from "./cloudflare-hosts.ts";
 export * from "./comment-notices.ts";
 export * from "./content-search.ts";
 export * from "./custom-domains.ts";
+export * from "./data-exemption.ts";
 export * from "./data-export.ts";
 export * from "./data-records.ts";
 export * from "./data-writers.ts";

@@ -90,15 +90,18 @@ describe("artifact data in PLANS", () => {
     const sizes = PLAN_NAMES.map((plan) => PLANS[plan].data.perArtifact.bytesPerArtifact);
     expect(sizes).toEqual([5_000_000, 25_000_000, 50_000_000, 50_000_000]);
     expect(PLAN_NAMES.map((plan) => PLANS[plan].data.artifacts)).toEqual([1, 10, 50, 50]);
-    // Delivery 8's measurements lowered Pro's growth so its worst month stays under its price.
+    // The addendum of 2026-12-10 raised growth ten times delivery 8's values.
     expect(PLAN_NAMES.map((plan) => PLANS[plan].data.perArtifact.rowsWrittenPerDay)).toEqual([
-      5_000, 1_500, 2_000, 2_000,
+      50_000, 15_000, 20_000, 20_000,
+    ]);
+    // Export keeps delivery 8's values (40 times its growth).
+    expect(PLAN_NAMES.map((plan) => PLANS[plan].data.perArtifact.exportRowsPerDay)).toEqual([
+      200_000, 60_000, 80_000, 80_000,
     ]);
     for (const plan of PLAN_NAMES) {
       const limits = PLANS[plan].data.perArtifact;
-      // Decision 0026's arithmetic: cleanup equals growth, export is 40 times growth.
+      // Decision 0026's arithmetic: cleanup equals growth.
       expect(limits.cleanupRowsPerDay, plan).toBe(limits.rowsWrittenPerDay);
-      expect(limits.exportRowsPerDay, plan).toBe(40 * limits.rowsWrittenPerDay);
     }
   });
 

@@ -67,6 +67,8 @@ export const de = {
   "dataGrant.viewer.savingHint":
     "Sie kennt dich über deinen Anzeigenamen und eine ID für dieses Artifact. Du kannst das jederzeit beenden.",
   "dataGrant.viewer.stop": "Nicht mehr in meinem Namen speichern",
+  "dataGrant.viewer.marker": "Speichert in deinem Namen",
+  "dataGrant.close": "Schließen",
   "dataGrant.viewer.stopped": "Diese Seite speichert nicht mehr in deinem Namen",
   "sharedData.download": "Herunterladen, was ich gespeichert habe",
   "sharedData.downloadNamed": "Herunterladen, was du in {name} gespeichert hast",

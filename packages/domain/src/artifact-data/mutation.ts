@@ -24,7 +24,7 @@ import type {
 } from "@portifact/contracts/artifact-data";
 import { ARTIFACT_DATA, ERASURE_ACTOR } from "@portifact/contracts/artifact-data";
 import { barrierRefusal } from "./author-erasure.ts";
-import { minuteOf, rateRefusal, spentRefusal } from "./charging.ts";
+import { minuteOf, rateRefusal, readsChargedToRead, spentRefusal } from "./charging.ts";
 import { admit, newControl } from "./control.ts";
 import { type Refusal, refuse } from "./decision.ts";
 import {
@@ -334,6 +334,12 @@ export function planMutation(
     const used = rightsAuthor === null ? reads.used(charge) : reads.rights(rightsAuthor);
     const spent = spentRefusal(charge, used, request.limits);
     if (spent !== null) return refused(spent);
+    // Its reads go to the read class (`chargeSplit`), so a spent read class refuses it too: what
+    // a day's writes read is bounded by the read class, whatever they read per row written.
+    if (readsChargedToRead(charge, request.kind)) {
+      const reading = spentRefusal("read", reads.used("read"), request.limits);
+      if (reading !== null) return refused(reading);
+    }
   }
   const rate = rateOf(request);
   if (rate !== null) {
@@ -435,6 +441,12 @@ export function planRead(input: {
   used: number;
   /** The caller is a visitor whose author was erased. */
   barred: boolean;
+  /**
+   * The owner side reads the answer of work it already did (`OwnerDataCommand`'s `answering`):
+   * counted as a read like any other, never refused by a spent read class, so work that committed
+   * or was charged always gets its answer.
+   */
+  answering?: boolean;
 }): { decision: "empty" } | { decision: "refused"; refusal: Refusal } | { decision: "proceed" } {
   const verdict = admit(input.stored, input.envelope, { kind: "request", create: false });
   if (!verdict.ok) return { decision: "refused", refusal: verdict };
@@ -448,6 +460,7 @@ export function planRead(input: {
       refusal: refuse("rate_limited", "too many reads, try again in a minute"),
     };
   }
+  if (input.answering === true && input.caller.kind === "owner") return { decision: "proceed" };
   const spent = spentRefusal("read", input.used, input.limits);
   if (spent !== null) return { decision: "refused", refusal: spent };
   return { decision: "proceed" };
@@ -490,7 +503,8 @@ export function planExport(input: {
 
 /**
  * A live connection: admission, the plan's connection counts and deadline (`connectDecision`), the
- * growth class (a connect spends growth) and the per-author connect rate. Refusals write nothing.
+ * growth class (a connect spends growth, and its reads the read class) and the per-author connect
+ * rate. Refusals write nothing.
  */
 export function planConnect(input: {
   stored: DataControl | null;
@@ -502,6 +516,8 @@ export function planConnect(input: {
   openForAuthor: number;
   limits: ArtifactDataLimits;
   usedGrowth: number;
+  /** The read class's counter today, pending reads included: a connect's reads go there. */
+  usedRead: number;
   connectsThisMinute: number;
 }): Refusal | null {
   const verdict = admit(input.stored, input.envelope, { kind: "request", create: false });
@@ -510,6 +526,7 @@ export function planConnect(input: {
   if (!decided.ok) return decided;
   return (
     spentRefusal("growth", input.usedGrowth, input.limits) ??
+    spentRefusal("read", input.usedRead, input.limits) ??
     rateRefusal(input.connectsThisMinute, input.limits.connectsPerAuthorPerMinute)
   );
 }

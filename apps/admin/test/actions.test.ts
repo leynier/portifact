@@ -3,9 +3,19 @@
 // panel's origin, a sign-in from the last hour, a reason and, when it harms or notifies, the
 // action's keyword typed; and every attempt leaves its admin log event with its outcome.
 import { env } from "cloudflare:test";
-import { type AdminAction, ATTACHMENT_LIMITS, BACKGROUND } from "@portifact/contracts";
+import {
+  type AdminAction,
+  ATTACHMENT_LIMITS,
+  BACKGROUND,
+  UNMETERED_DATA_LIMITS,
+} from "@portifact/contracts";
 import { regionsFromEnv, schema, withRequestContext } from "@portifact/db";
-import { actionConfirmation, actionFingerprint, operatorInvocation } from "@portifact/domain";
+import {
+  actionConfirmation,
+  actionFingerprint,
+  operatorInvocation,
+  withDataLimitsLifted,
+} from "@portifact/domain";
 import { formatExpiry, reportOutcomeEmail } from "@portifact/emails";
 import { runOperator } from "@portifact/jobs/operator";
 import { suppressEmail } from "@portifact/services";
@@ -1116,6 +1126,50 @@ describe("the admin log of an action", () => {
       .from(schema.artifacts)
       .where(eq(schema.artifacts.id, artifact));
     expect(row?.state).toBe("active");
+  });
+});
+
+describe("lifting an owner's data limits", () => {
+  it("runs set-plan with the merged overrides, keeps the row's values and starts no grace", async () => {
+    const owner = await user();
+    const base = { limits: { activeArtifacts: 300 } };
+    const grant = (overrides: unknown) =>
+      act({
+        action: "set-plan",
+        owner,
+        plan: "team",
+        seats: 3,
+        until: "2027-06-30",
+        note: "Pilot",
+        ...(overrides === null ? {} : { overrides: JSON.stringify(overrides) }),
+      });
+    const row = async () =>
+      (
+        await db()
+          .select({
+            plan: schema.ownerPlans.plan,
+            seats: schema.ownerPlans.seats,
+            note: schema.ownerPlans.note,
+            overrides: schema.ownerPlans.overrides,
+            grace: schema.ownerPlans.grace,
+          })
+          .from(schema.ownerPlans)
+          .where(eq(schema.ownerPlans.ownerId, owner))
+      )[0];
+    expect((await grant(base)).json).toMatchObject({ outcome: "done" });
+    const lifted = withDataLimitsLifted(base, true);
+    expect((await grant(lifted)).json).toMatchObject({ outcome: "done" });
+    expect(await row()).toEqual({
+      plan: "team",
+      seats: 3,
+      note: "Pilot",
+      overrides: { ...base, data: { perArtifact: UNMETERED_DATA_LIMITS } },
+      grace: null,
+    });
+    expect((await grant(withDataLimitsLifted(lifted, false))).json).toMatchObject({
+      outcome: "done",
+    });
+    expect(await row()).toMatchObject({ overrides: base, grace: null });
   });
 });
 

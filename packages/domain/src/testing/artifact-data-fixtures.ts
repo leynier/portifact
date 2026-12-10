@@ -3,7 +3,10 @@
 import type { ArtifactDataLimits, DataEnvelope } from "@portifact/contracts/artifact-data";
 import type { Caller } from "../artifact-data/documents.ts";
 
-/** Plan B's Free numbers per artifact (decision 0026, "Open questions"). */
+/**
+ * Plan B's Free numbers per artifact as delivery 8 fixed them (decision 0026, "Open questions"):
+ * small limits the tests spend quickly. `PLANS.free.data` holds the values in force.
+ */
 export const FREE: ArtifactDataLimits = {
   bytesPerArtifact: 5_000_000,
   documentBytes: 16 * 1024,

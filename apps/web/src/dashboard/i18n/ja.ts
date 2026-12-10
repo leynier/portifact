@@ -64,6 +64,8 @@ export const ja = {
   "dataGrant.viewer.savingHint":
     "表示名とこの artifact 専用の ID であなたを認識します。いつでも止められます。",
   "dataGrant.viewer.stop": "自分として保存するのをやめる",
+  "dataGrant.viewer.marker": "あなたとして保存中",
+  "dataGrant.close": "閉じる",
   "dataGrant.viewer.stopped": "このページはあなたとして保存しなくなりました",
   "sharedData.download": "保存した内容をダウンロード",
   "sharedData.downloadNamed": "{name} に保存した内容をダウンロード",

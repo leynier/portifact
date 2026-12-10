@@ -361,6 +361,31 @@ describe("planMutation", () => {
     });
   });
 
+  it("refuses a write or delete whose reads go to a spent read class, never an erasure or a person's own delete", () => {
+    const reading = { used: { read: ROOMY.rowsReadPerDay } };
+    for (const [kind, caller] of [
+      ["create", a],
+      ["create", OWNER],
+      ["declare", OWNER],
+    ] as const) {
+      expect(plan(kind, caller, reading)).toMatchObject({
+        decision: "refused",
+        refusal: { code: "quota_exceeded" },
+      });
+    }
+    expect(plan("bulk_remove", OWNER, reading, { documentIds: ["d"] })).toMatchObject({
+      refusal: { code: "quota_exceeded" },
+    });
+    // Rights and erasure keep their whole charge on their class, so reads never stop them.
+    expect(plan("remove", a, reading)).toMatchObject({ decision: "proceed", charge: "rights" });
+    expect(plan("erase_author_chunk", { kind: "erasure" }, reading)).toMatchObject({
+      decision: "proceed",
+    });
+    expect(plan("create", a, { used: { read: ROOMY.rowsReadPerDay - 1 } })).toMatchObject({
+      decision: "proceed",
+    });
+  });
+
   it("counts visitors' writes and deletes per minute, and nobody else's", () => {
     const window = Math.floor(NOW / 60_000);
     expect(plan("create", a)).toMatchObject({ rate: { subject: author, kind: "writes", window } });
