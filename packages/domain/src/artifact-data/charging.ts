@@ -87,7 +87,7 @@ export function spentRefusal(
   return refuse("rate_limited", `this artifact's ${charge} allowance for today is spent`);
 }
 
-/** What one operation adds to its class: every row it read and wrote, plus the charge's own. */
+/** What one operation measured in all: every row it read and wrote, plus the charge's own. */
 export function measuredCharge(cost: Cost): number {
   return (
     cost.rowsRead +
@@ -98,17 +98,49 @@ export function measuredCharge(cost: Cost): number {
 }
 
 /**
- * The day's counters after charging one operation's measured work to its class, with the reads
- * and refusals counted in memory since the last write folded in. Counters only grow.
+ * Whether an operation's reads are charged to the read class rather than its own (decision 0026,
+ * addendum of 2026-12-10, "Fair charging"): a mutation of the growth or cleanup class pays its
+ * class only for the rows it wrote, and the rows it read go to `read`, like any read. An author
+ * erasure chunk keeps its whole charge on cleanup: it is never refused, and its reads must not
+ * spend the page's read allowance (the erasure job's replays are protected for the same reason).
+ * Export, rights and protected work keep their whole charge on their own class.
+ */
+export function readsChargedToRead(charge: ChargeClass, operation: string | null): boolean {
+  return (charge === "growth" || charge === "cleanup") && operation !== "erase_author_chunk";
+}
+
+/**
+ * How one charged operation's measured work splits between its own class and the read class:
+ * `own + read` is always `measuredCharge(cost)`, so nothing measured is lost or counted twice.
+ */
+export function chargeSplit(
+  charge: ChargeClass,
+  cost: Cost,
+  operation: string | null = null,
+): { own: number; read: number } {
+  if (!readsChargedToRead(charge, operation)) return { own: measuredCharge(cost), read: 0 };
+  return {
+    own: cost.rowsWritten + ARTIFACT_DATA.chargeSelf.written,
+    read: cost.rowsRead + ARTIFACT_DATA.chargeSelf.read,
+  };
+}
+
+/**
+ * The day's counters after charging one operation's measured work (`chargeSplit`: a mutation's
+ * writes to its class and its reads to `read`, everything else to its class), with the reads and
+ * refusals counted in memory since the last write folded in. Counters only grow.
  */
 export function charged(
   day: DayCounters,
   charge: ChargeClass,
   cost: Cost,
   pending: PendingReads,
+  operation: string | null = null,
 ): DayCounters {
   const next = flushed(day, pending);
-  next[charge] += measuredCharge(cost);
+  const split = chargeSplit(charge, cost, operation);
+  next[charge] += split.own;
+  next.read += split.read;
   return next;
 }
 

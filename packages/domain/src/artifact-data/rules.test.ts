@@ -31,6 +31,7 @@ import {
   COUNTER_WRITE_ROWS,
   cancelErase,
   charged,
+  chargeSplit,
   checkHorizon,
   chunkLeavesMore,
   chunkSize,
@@ -110,6 +111,7 @@ import {
   rateRefusal,
   reaches,
   readScope,
+  readsChargedToRead,
   readyFields,
   receives,
   reconcile,
@@ -872,12 +874,40 @@ describe("charging", () => {
   it("charges measured work plus the charge's own rows, folding pending reads in", () => {
     expect(measuredCharge({ rowsRead: 3, rowsWritten: 5 })).toBe(12);
     const pending = { day: 1, rows: 7, refused: 2, since: 0, deferred: 0 };
+    // A mutation pays its class for what it wrote (1 + 2) and the read class for what it read (1 + 2).
     expect(charged(emptyDay(1), "cleanup", { rowsRead: 1, rowsWritten: 1 }, pending)).toEqual({
       ...emptyDay(1),
-      cleanup: 6,
-      read: 7,
+      cleanup: 3,
+      read: 10,
       refused: 2,
     });
+    expect(
+      charged(emptyDay(1), "growth", { rowsRead: 9, rowsWritten: 4 }, noPendingReads(86_400_000)),
+    ).toEqual({ ...emptyDay(1), growth: 6, read: 11 });
+    // An author erasure chunk keeps its whole charge on cleanup.
+    expect(
+      charged(
+        emptyDay(1),
+        "cleanup",
+        { rowsRead: 9, rowsWritten: 4 },
+        noPendingReads(86_400_000),
+        "erase_author_chunk",
+      ),
+    ).toEqual({ ...emptyDay(1), cleanup: 17 });
+    // Export, rights and protected work keep their whole charge on their class.
+    for (const charge of ["export", "rights", "protected"] as const) {
+      expect(chargeSplit(charge, { rowsRead: 9, rowsWritten: 4 }, "export_page")).toEqual({
+        own: 17,
+        read: 0,
+      });
+    }
+    expect(chargeSplit("growth", { rowsRead: 9, rowsWritten: 4 }, "connect")).toEqual({
+      own: 6,
+      read: 11,
+    });
+    expect(readsChargedToRead("cleanup", "bulk_remove")).toBe(true);
+    expect(readsChargedToRead("cleanup", "erase_author_chunk")).toBe(false);
+    expect(readsChargedToRead("read", null)).toBe(false);
     expect(
       charged(
         { ...emptyDay(1), read: 3 },
@@ -2084,7 +2114,7 @@ describe("pipelines", () => {
         now: NOW,
       }),
     ).toEqual({
-      days: [{ ...emptyDay(today), growth: 7, read: 3, refused: 1 }],
+      days: [{ ...emptyDay(today), growth: 4, read: 6, refused: 1 }],
       rights: null,
       pending: noPendingReads(NOW),
     });

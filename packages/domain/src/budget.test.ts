@@ -221,7 +221,7 @@ describe("budget levels and protection", () => {
       Date.UTC(2026, 10, 30),
     );
     expect(both.actions).toEqual(["stop_new_artifacts", "block_uploads", "pause_data_writes"]);
-    expect(ADMISSION_LIMITS.dataRowsWritten).toBe(100_000_000);
+    expect(ADMISSION_LIMITS.dataRowsWritten).toBe(110_000_000);
   });
 
   it("earns every alert up to the projected spend", () => {

@@ -113,6 +113,7 @@ import {
   requestHash,
   resolveQuarantine,
   resolveReviewed,
+  rollPending,
   type SettleDecision,
   sequenceAdvances,
   sequenceScope,
@@ -248,6 +249,9 @@ export interface ChargeEntry {
   cost: Cost;
   usedBefore: number;
   dayAfter: number;
+  /** The read class's counter today before and after the charge, pending reads included. */
+  readBefore: number;
+  readAfter: number;
   /** Deferred housekeeping folded into a protected charge. */
   folded: number;
   failed: boolean;
@@ -563,6 +567,14 @@ export class MemoryObject implements DataObject {
     return this.#dayRow(today)[charge] + (charge === "read" ? pending : 0);
   }
 
+  /**
+   * For the tests' charge entries: the read class's counter today with the pending reads the next
+   * counter write folds into today (`rollPending`), so a charge's read part is exactly the change.
+   */
+  #readToday(now: number): number {
+    return this.#dayRow(dayOf(now)).read + rollPending(this.pending, now).current.rows;
+  }
+
   #rightsUsed(author: string, now: number): number {
     return this.durable.rights.get(key2(author, dayOf(now))) ?? 0;
   }
@@ -662,9 +674,15 @@ export class MemoryObject implements DataObject {
     const before = this.#keeping(() => ({
       used: author === null ? this.#used(charge, now) : this.#rightsUsed(author, now),
       folded: charge === "protected" ? this.pending.deferred : 0,
+      read: this.#readToday(now),
     }));
     const cost = { ...this.#cost };
-    const day = this.#meter({ kind: "charged", charge, author }, now, bound, failed) as DayCounters;
+    const day = this.#meter(
+      { kind: "charged", charge, author, operation: kind },
+      now,
+      bound,
+      failed,
+    ) as DayCounters;
     const dayAfter = this.#keeping(() =>
       author === null ? day[charge] : this.#rightsUsed(author, now),
     );
@@ -674,6 +692,8 @@ export class MemoryObject implements DataObject {
       cost,
       usedBefore: before.used,
       dayAfter,
+      readBefore: before.read,
+      readAfter: this.#keeping(() => this.#readToday(now)),
       folded: before.folded,
       failed,
     });

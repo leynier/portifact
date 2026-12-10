@@ -53,14 +53,18 @@ export const PROTECTION_STEPS: readonly { action: ProtectionAction; fromUsd: num
 /**
  * Global admission limits per cycle (plan section 12). Reaching one stops admitting new content
  * whatever the projected spend: serving what is published takes priority over new content.
- * `dataRowsWritten` is artifact data's (decision 0026): the rows the documents objects wrote.
+ * `dataRowsWritten` is artifact data's (decision 0026): the rows the documents objects wrote, raised
+ * from 100 to 110 million by the addendum of 2026-12-10 so one Team workspace spending every data
+ * limit (about 63 million a month) does not pause every owner's data writes. It stays below the
+ * spend that would brake publishing: at 110 million, data rows cost US$60 past what is included,
+ * which with the fixed costs projects under the US$75 brake, so reaching it pauses only data writes.
  */
 export const ADMISSION_LIMITS = {
   storedBytes: 800 * GB,
   r2ClassA: 2 * MILLION,
   workerRequests: 20 * MILLION,
   emails: 20_000,
-  dataRowsWritten: 100 * MILLION,
+  dataRowsWritten: 110 * MILLION,
 } as const;
 export type AdmissionMetric = keyof typeof ADMISSION_LIMITS;
 

@@ -12,7 +12,7 @@ import {
 } from "@portifact/contracts/artifact-data";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { classLimit, measuredCharge, withinBound } from "../../artifact-data/charging.ts";
+import { chargeSplit, classLimit, withinBound } from "../../artifact-data/charging.ts";
 import type { Caller } from "../../artifact-data/documents.ts";
 import { COUNTER_WRITE_ROWS } from "../../artifact-data/metering.ts";
 import type { DataObject, MakeObject, MaybePromise } from "../artifact-data-driver.ts";
@@ -229,10 +229,13 @@ export function propertiesSuite(
         expect(now[field]).toBeGreaterThanOrEqual(counters[field]);
       }
     }
-    // Every charge equals what its operation measured; refused work was never charged, so an
-    // unprotected operation only ran below its class's limit: the overshoot is one operation.
+    // Every charge equals what its operation measured, split between its class and the read class
+    // (a mutation's reads go to `read`); refused work was never charged, so an unprotected
+    // operation only ran below its class's limit: the overshoot is one operation.
     for (const entry of (await object.view()).charges.slice(step.chargesBefore)) {
-      expect(entry.dayAfter - entry.usedBefore).toBe(measuredCharge(entry.cost) + entry.folded);
+      const split = chargeSplit(entry.charge, entry.cost, entry.kind);
+      expect(entry.dayAfter - entry.usedBefore).toBe(split.own + entry.folded);
+      expect(entry.readAfter - entry.readBefore, JSON.stringify(entry)).toBe(split.read);
       if (entry.charge !== "protected" && entry.kind !== "erase_author_chunk")
         expect(entry.usedBefore).toBeLessThan(classLimit(entry.charge, step.limits));
     }
