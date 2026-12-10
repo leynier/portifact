@@ -22,7 +22,12 @@ type Context = { now: number; limits: ArtifactDataLimits };
  * `Answer` of its own value type, which RPC carries as it is.
  */
 export interface OwnerCommandTarget {
-  describe(envelope: DataEnvelope, caller: Caller, context: Context): unknown;
+  describe(
+    envelope: DataEnvelope,
+    caller: Caller,
+    context: Context,
+    options?: { answering?: boolean },
+  ): unknown;
   declare(
     envelope: DataEnvelope,
     caller: Caller,
@@ -102,7 +107,12 @@ export function runOwnerCommand(
   const caller: Caller = { kind: "owner", actor };
   switch (command.kind) {
     case "describe":
-      return target.describe(envelope, caller, context);
+      return target.describe(
+        envelope,
+        caller,
+        context,
+        command.answering === true ? { answering: true } : {},
+      );
     case "declare":
       return target.declare(envelope, caller, command.declaration, context);
     case "index_step":

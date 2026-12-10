@@ -2032,6 +2032,14 @@ describe("pipelines", () => {
     });
     expect(planRead({ ...input, caller: OWNER, callerReads: 3 })).toEqual({ decision: "proceed" });
     expect(planRead({ ...input, used: 10 })).toMatchObject({ refusal: { code: "quota_exceeded" } });
+    // The owner side's answer of work already done is never refused by a spent read class; a
+    // visitor cannot claim it.
+    expect(planRead({ ...input, caller: OWNER, used: 10, answering: true })).toEqual({
+      decision: "proceed",
+    });
+    expect(planRead({ ...input, used: 10, answering: true })).toMatchObject({
+      refusal: { code: "quota_exceeded" },
+    });
     expect(planRead({ ...input, barred: true })).toMatchObject({ refusal: { code: "forbidden" } });
   });
 
@@ -2084,6 +2092,7 @@ describe("pipelines", () => {
       openForAuthor: 0,
       limits: { ...FREE, rowsWrittenPerDay: 10, connectsPerAuthorPerMinute: 2 },
       usedGrowth: 9,
+      usedRead: 0,
       connectsThisMinute: 1,
     };
     expect(planConnect(input)).toBeNull();
@@ -2092,6 +2101,10 @@ describe("pipelines", () => {
       code: "stale",
     });
     expect(planConnect({ ...input, usedGrowth: 10 })).toMatchObject({ code: "quota_exceeded" });
+    // A connect's reads go to the read class, so a spent read class refuses it too.
+    expect(planConnect({ ...input, usedRead: FREE.rowsReadPerDay })).toMatchObject({
+      code: "quota_exceeded",
+    });
     expect(planConnect({ ...input, connectsThisMinute: 2 })).toMatchObject({
       code: "rate_limited",
     });

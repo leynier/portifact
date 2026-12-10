@@ -1677,6 +1677,7 @@ export class MemoryObject implements DataObject {
     kind: OperationKind,
     empty: () => T,
     work: () => T,
+    answering = false,
   ): Answer<T> {
     return this.#running(() => {
       const answer = this.#answer(() => {
@@ -1688,6 +1689,7 @@ export class MemoryObject implements DataObject {
           callerReads: this.#attempt(caller, context.now),
           used: this.#used("read", context.now),
           barred: caller.kind === "visitor" && this.#barred(caller.author),
+          answering,
         });
         if (plan.decision === "empty") return empty();
         if (plan.decision === "refused") fail(plan.refusal);
@@ -1849,7 +1851,12 @@ export class MemoryObject implements DataObject {
     );
   }
 
-  describe(envelope: DataEnvelope, caller: Caller, context: Context): Answer<DataDescription> {
+  describe(
+    envelope: DataEnvelope,
+    caller: Caller,
+    context: Context,
+    options: { answering?: boolean } = {},
+  ): Answer<DataDescription> {
     const emptyDescription = (): DataDescription => ({
       generation: envelope.generation,
       revision: 0,
@@ -1857,22 +1864,30 @@ export class MemoryObject implements DataObject {
       today: emptyDay(dayOf(context.now)),
       connections: 0,
     });
-    return this.#readCommand(envelope, caller, context, "describe", emptyDescription, () => {
-      const fields = this.durable.fields;
-      const collections = [...this.durable.collections.entries()].map(([name, facts]) =>
-        describeCollection(name, facts, fields),
-      );
-      const control = this.durable.control as DataControl;
-      const decided = describe(caller, {
-        generation: control.generation,
-        revision: control.payloadRevision,
-        collections,
-        today: this.#dayRow(dayOf(context.now)),
-        connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
-      });
-      if (!decided.ok) fail(decided);
-      return decided.value;
-    });
+    return this.#readCommand(
+      envelope,
+      caller,
+      context,
+      "describe",
+      emptyDescription,
+      () => {
+        const fields = this.durable.fields;
+        const collections = [...this.durable.collections.entries()].map(([name, facts]) =>
+          describeCollection(name, facts, fields),
+        );
+        const control = this.durable.control as DataControl;
+        const decided = describe(caller, {
+          generation: control.generation,
+          revision: control.payloadRevision,
+          collections,
+          today: this.#dayRow(dayOf(context.now)),
+          connections: [...this.sockets.values()].filter((socket) => socket.closed === null).length,
+        });
+        if (!decided.ok) fail(decided);
+        return decided.value;
+      },
+      options.answering === true,
+    );
   }
 
   #exportCommand(
@@ -2367,6 +2382,7 @@ export class MemoryObject implements DataObject {
             openForAuthor: open.filter((socket) => socket.attachment.author === author).length,
             limits: context.limits,
             usedGrowth: this.#used("growth", now),
+            usedRead: this.#used("read", now),
             connectsThisMinute:
               this.durable.rates.get(key2(rate.subject, rate.kind, rate.window)) ?? 0,
           });

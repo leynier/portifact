@@ -522,9 +522,14 @@ async function describe(
   deps: OwnerDataDeps,
   input: OwnerDataInput,
   counted: boolean,
+  answering = false,
 ): Promise<Result<DataDescriptionView>> {
   const empty = (): Result<DataDescription | null> => ok(null);
-  const result = await read(db, deps, input, { kind: "describe" }, empty, "read", counted);
+  // A change's own answer is never refused by a spent read class (`answering`).
+  const command: OwnerDataCommand = answering
+    ? { kind: "describe", answering: true }
+    : { kind: "describe" };
+  const result = await read(db, deps, input, command, empty, "read", counted);
   if (!result.ok) return result;
   const { value, found } = result.value;
   const limits = found.limits;
@@ -668,7 +673,8 @@ export async function exportArtifactData(
         deps,
         input,
         { ...found, row: found.row },
-        { kind: "describe" },
+        // The page was charged: its header always comes back.
+        { kind: "describe", answering: true },
       );
       if (!described.ok) return described;
       description = described.value.value as DataDescription;
@@ -713,8 +719,9 @@ export async function declareDataCollection(
   if (!result.value.replayed && (result.value.value as { building: number }).building > 0) {
     await buildDataIndexes(db, deps, { ...input, idempotencyKey: `${input.idempotencyKey}:build` });
   }
-  // Part of the change, not a read the caller asked for: never counted against the read limit.
-  const described = await describe(db, deps, input, false);
+  // Part of the change, not a read the caller asked for: never counted against the read limit,
+  // and the answer of a declaration that committed, so never refused by a spent read class.
+  const described = await describe(db, deps, input, false, true);
   if (!described.ok) return described;
   const collection = described.value.collections.find(
     (item) => item.name === input.declaration.name,

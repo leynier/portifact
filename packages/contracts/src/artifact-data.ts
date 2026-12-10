@@ -636,7 +636,15 @@ export const OwnerActor = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "Invalid ac
 
 /** One owner-side command (`ownerCommand` on the documents object), parsed at the boundary. */
 export const OwnerDataCommand = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("describe") }),
+  z.strictObject({
+    kind: z.literal("describe"),
+    /**
+     * The description is the answer of work already done (a declaration, an export's first
+     * page): metered as a read, never refused by a spent read class (decision 0026, addendum of
+     * 2026-12-10).
+     */
+    answering: z.literal(true).optional(),
+  }),
   z.strictObject({ kind: z.literal("declare"), declaration: CollectionDeclaration }),
   z.strictObject({ kind: z.literal("index_step") }),
   z.strictObject({

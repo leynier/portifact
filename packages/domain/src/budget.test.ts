@@ -1,3 +1,4 @@
+import { PLANS } from "@portifact/contracts/plans";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -221,7 +222,54 @@ describe("budget levels and protection", () => {
       Date.UTC(2026, 10, 30),
     );
     expect(both.actions).toEqual(["stop_new_artifacts", "block_uploads", "pause_data_writes"]);
-    expect(ADMISSION_LIMITS.dataRowsWritten).toBe(110_000_000);
+    expect(ADMISSION_LIMITS.dataRowsWritten).toBe(100_000_000);
+  });
+
+  it("lets one Team workspace spend every data limit for a month without pausing data writes", () => {
+    const team = PLANS.team.data;
+    const day = team.perArtifact;
+    // Decision 0026, addendum of 2026-12-10: growth, cleanup, rights and live reservations.
+    const month =
+      31 *
+      team.artifacts *
+      (day.rowsWrittenPerDay +
+        day.cleanupRowsPerDay +
+        day.rightsRowsPerDay +
+        (2 * day.liveMessagesPerDay) / 100);
+    expect(month).toBe(63_085_000);
+    for (const start of [Date.UTC(2026, 1, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)]) {
+      const { end } = budgetCycle(start);
+      for (let now = start; now < end; now += 3_600_000) {
+        const rows = Math.round((month * (now - start)) / (end - start));
+        expect(assessBudget({ ...empty, dataRowsWritten: rows }, now).actions).toEqual([]);
+      }
+    }
+  });
+
+  it("pauses only data writes at the admission limit whenever the projection is under the brake, and data writes always pause", () => {
+    // Every hour of a leap February, a 30-day and a 31-day month. Reaching the limit early in a
+    // cycle projects past the US$75 brake, so the spend ladder brakes publishing too: no admission
+    // value avoids that (the projection is the limit times the cycle over the time elapsed), which
+    // is why the addendum of 2026-12-10 keeps 100 million rather than raising it.
+    let alone = 0;
+    for (const start of [Date.UTC(2028, 1, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)]) {
+      const { end } = budgetCycle(start);
+      for (let now = start; now < end; now += 3_600_000) {
+        const metrics = { ...empty, dataRowsWritten: ADMISSION_LIMITS.dataRowsWritten };
+        const assessment = assessBudget(metrics, now);
+        expect(assessment.actions).toContain("pause_data_writes");
+        if (projectSpend(metrics, now).totalUsd < 75) {
+          expect(assessment.actions).toEqual(["pause_data_writes"]);
+          alone += 1;
+        }
+      }
+    }
+    // The last days of each cycle: about 4 days a month at 100 million (fewer at any higher value).
+    expect(alone).toBeGreaterThan(3 * 3 * 24);
+    // At 110 million, 00:00 UTC on November 28 already brakes publishing (the review's case).
+    expect(
+      assessBudget({ ...empty, dataRowsWritten: 110_000_000 }, Date.UTC(2026, 10, 28)).actions,
+    ).toContain("stop_new_artifacts");
   });
 
   it("earns every alert up to the projected spend", () => {

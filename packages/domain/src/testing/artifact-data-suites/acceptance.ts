@@ -877,18 +877,29 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
       }
     });
 
-    it("fair charging: a spent read class does not stop a write, and an author erasure chunk keeps its reads on cleanup", async () => {
+    it("fair charging: a spent read class refuses writes and deletes, never a person's own delete, an erasure or the answer of done work", async () => {
       const tight = { ...ROOMY, rowsReadPerDay: 1 };
       const { object, base } = await withCollection("append", { limits: tight });
       const limit = context({ limits: tight });
-      const first = value<{ _id: string }>(
-        await object.create(op(base), alice, "items", { n: 1 }, limit),
+      // The declaration's reads went to the read class: it is spent now.
+      const first = await object.create(op(base), alice, "items", { n: 1 }, limit);
+      expect(first).toMatchObject({ ok: false, code: "quota_exceeded" });
+      value(await object.create(op(base), alice, "items", { n: 1 }, ctx));
+      const mine = value<{ _id: string }>(
+        await object.create(op(base), alice, "items", { n: 2 }, ctx),
       );
-      expect(await object.get(base, alice, "items", first._id, limit)).toMatchObject({
+      expect(await object.bulkRemove(op(base), OWNER, "items", [mine._id], limit)).toMatchObject({
         ok: false,
         code: "quota_exceeded",
       });
-      value(await object.create(op(base), alice, "items", { n: 2 }, limit));
+      expect(await object.describe(base, OWNER, limit)).toMatchObject({
+        ok: false,
+        code: "quota_exceeded",
+      });
+      // The owner side's description of a change it made always comes back.
+      value(await object.describe(base, OWNER, limit, { answering: true }));
+      // A visitor deleting what they created pays their own allowance, never the read class.
+      value(await object.remove(op(base), alice, "items", mine._id, limit));
       value(await object.eraseAuthorChunk(op(base), visitorId("alice"), 10, limit));
       const chunk = (await object.view()).charges.find(
         (entry) => entry.kind === "erase_author_chunk",
