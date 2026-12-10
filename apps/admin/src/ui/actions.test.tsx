@@ -1,19 +1,20 @@
 // The panel's action forms: the form and a reason, the review with the notice the server
 // rendered, the target and the action's keyword to type or copy, then the operator tool's answer;
 // an old sign-in signs in again in a popup and retries; the same attempt keeps its key.
-import { AbuseReason } from "@portifact/contracts";
+import { AbuseReason, UNMETERED_DATA_LIMITS } from "@portifact/contracts";
 import { axeViolations } from "@portifact/ui/testing";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   artifactSpecs,
   createWorkspaceSpec,
+  dataLimitsSpec,
   operationSpecs,
   reportSpecs,
   userSpecs,
   workspaceSpecs,
 } from "./action-specs.ts";
-import { answers, type Call, renderAt } from "./test-support.tsx";
+import { answers, type Call, plan, renderAt, T, userDetail } from "./test-support.tsx";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -436,7 +437,7 @@ describe("the forms' bodies", () => {
     expect(statement?.shape?.({ facts: "F", ground: "G", source: "" })).toEqual({
       statement: { facts: "F", ground: "G" },
     });
-    const setPlan = userSpecs("u_1").find((s) => s.action === "set-plan");
+    const setPlan = userSpecs("u_1", plan).find((s) => s.action === "set-plan");
     expect(
       setPlan?.shape?.({ plan: "team", seats: "4", until: "", noGrace: false, note: " n " }),
     ).toEqual({ plan: "team", seats: 4, note: "n" });
@@ -454,8 +455,8 @@ describe("the forms' bodies", () => {
       { status: "dismissed", withholdNotice: true },
     );
     const names = [
-      ...userSpecs("u_1"),
-      ...workspaceSpecs("ws_1", "acme"),
+      ...userSpecs("u_1", plan),
+      ...workspaceSpecs("ws_1", "acme", plan),
       ...artifactSpecs("a"),
       ...reportSpecs("r"),
       ...operationSpecs,
@@ -463,5 +464,134 @@ describe("the forms' bodies", () => {
     ].map((spec) => spec.action);
     // Every action of the contract is offered somewhere.
     expect(new Set(names).size).toBe(25);
+  });
+});
+
+describe("lifting an owner's data limits", () => {
+  const stored = plan.stored ?? { seats: 1, validUntil: null, note: null, overrides: null };
+  const lifted = JSON.stringify({
+    limits: { activeArtifacts: 300 },
+    data: { perArtifact: UNMETERED_DATA_LIMITS },
+  });
+
+  it("keeps the stored plan, seats, end, note and other overrides and adds only the exemption", () => {
+    const until = Date.UTC(2027, 0, 31);
+    const spec = dataLimitsSpec(
+      "u_1",
+      { ...plan, row: "team", stored: { ...stored, seats: 4, validUntil: until } },
+      T,
+    );
+    expect(spec?.label).toBe("Lift data limits");
+    expect(spec?.fields).toEqual([]);
+    expect(spec?.fixed).toEqual({
+      owner: "u_1",
+      plan: "team",
+      seats: 4,
+      until: "2027-01-31",
+      note: "Customer since 2026",
+      overrides: lifted,
+    });
+    // Never ends a grace: it lowers nothing a grace holds.
+    expect(spec?.fixed).not.toHaveProperty("noGrace");
+    const instant = Date.UTC(2027, 0, 31, 15, 30);
+    expect(
+      dataLimitsSpec("u_1", { ...plan, stored: { ...stored, validUntil: instant } }, T)?.fixed
+        .until,
+    ).toBe("2027-01-31T15:30:00.000Z");
+  });
+
+  it("restores the plan's values, dropping overrides that become empty", () => {
+    const exempt = { ...plan, dataLimitsLifted: true };
+    expect(
+      dataLimitsSpec("u_1", { ...exempt, stored: { ...stored, overrides: lifted } }, T),
+    ).toMatchObject({
+      label: "Restore data limits",
+      fixed: { plan: "pro", overrides: '{"limits":{"activeArtifacts":300}}' },
+    });
+    const only = JSON.stringify({ data: { perArtifact: UNMETERED_DATA_LIMITS } });
+    const spec = dataLimitsSpec("u_1", { ...exempt, stored: { ...stored, overrides: only } }, T);
+    expect(spec?.fixed).not.toHaveProperty("overrides");
+  });
+
+  it("puts an owner without a plan row on free with one seat, and is not offered for an ended or unreadable row", () => {
+    expect(dataLimitsSpec("ws_1", { ...plan, row: null, stored: null }, T)?.fixed).toEqual({
+      owner: "ws_1",
+      plan: "free",
+      seats: 1,
+      overrides: JSON.stringify({ data: { perArtifact: UNMETERED_DATA_LIMITS } }),
+    });
+    const ended = { ...plan, stored: { ...stored, validUntil: T - 1 } };
+    expect(dataLimitsSpec("u_1", ended, T)).toBeNull();
+    expect(userSpecs("u_1", ended, T).map((s) => s.label)).not.toContain("Lift data limits");
+    const unreadable = { ...plan, stored: { ...stored, overrides: '{"nope":1}' } };
+    expect(dataLimitsSpec("u_1", unreadable, T)).toBeNull();
+    expect(dataLimitsSpec("u_1", { ...plan, stored: { ...stored, overrides: "{" } }, T)).toBeNull();
+    expect(dataLimitsSpec("u_1", { ...plan, row: "legacy" }, T)).toBeNull();
+  });
+
+  it("shows the badge and runs set-plan with the merged overrides from the account's page", async () => {
+    const table = {
+      ...answers(),
+      "GET /api/users/u_alice": json({ ...userDetail, plan: { ...plan } }),
+      "POST /api/actions/preview": json({ notices: [], confirm: "plan", target: "u_alice" }),
+      "POST /api/actions": json({
+        outcome: "done",
+        output: "Granted pro to u_alice.",
+        replayed: false,
+      }),
+    };
+    const { calls, view } = renderAt("/users/u_alice", table);
+    const panel = await screen.findByRole("region", { name: "Plan and usage" });
+    expect(within(panel).getByText("The plan's")).toBeTruthy();
+    expect(within(panel).queryByText("No data limits")).toBeNull();
+    const dialog = await openAction("Lift data limits");
+    type(dialog, "Reason", "Customer pilot.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await confirmWith(dialog, "plan");
+    expect(await axeViolations(view.container)).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Lift data limits" }));
+    expect(await within(dialog).findByText("Granted pro to u_alice.")).toBeTruthy();
+    const [action] = bodies(calls, "/api/actions");
+    expect(action).toMatchObject({
+      action: "set-plan",
+      owner: "u_alice",
+      plan: "pro",
+      seats: 1,
+      note: "Customer since 2026",
+      overrides: lifted,
+      reason: "Customer pilot.",
+      confirm: "plan",
+    });
+    expect(action).not.toHaveProperty("until");
+    expect(action).not.toHaveProperty("noGrace");
+  });
+
+  it("shows an exempt owner's badge and offers to restore", async () => {
+    const table = {
+      ...answers(),
+      "GET /api/users/u_alice": json({
+        ...userDetail,
+        plan: { ...plan, dataLimitsLifted: true, stored: { ...plan.stored, overrides: lifted } },
+      }),
+    };
+    renderAt("/users/u_alice", table);
+    const panel = await screen.findByRole("region", { name: "Plan and usage" });
+    expect(within(panel).getByText("No data limits")).toBeTruthy();
+    expect(within(panel).getByText(lifted)).toBeTruthy();
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    expect(within(actions).getByRole("button", { name: "Restore data limits" })).toBeTruthy();
+    expect(within(actions).queryByRole("button", { name: "Lift data limits" })).toBeNull();
+  });
+
+  it("starts Set plan from the stored row", async () => {
+    renderAt("/users/u_alice", answers());
+    const dialog = await openAction("Set plan");
+    expect((within(dialog).getByLabelText("Seats") as HTMLInputElement).value).toBe("1");
+    expect((within(dialog).getByLabelText(/Note on the plan/) as HTMLInputElement).value).toBe(
+      "Customer since 2026",
+    );
+    expect((within(dialog).getByLabelText(/Overrides/) as HTMLTextAreaElement).value).toBe(
+      '{"limits":{"activeArtifacts":300}}',
+    );
   });
 });

@@ -57,6 +57,8 @@ export interface ActionSpec {
   fields: FieldSpec[];
   /** The values the page already knows, such as the artifact's ID. */
   fixed: Record<string, unknown>;
+  /** What the form's fields start with, such as the plan as stored; selects else start first. */
+  initial?: Values;
   /** Builds the fields the contract expects, when the form's values need reshaping. */
   shape?(values: Values): Record<string, unknown>;
 }
@@ -168,7 +170,7 @@ export function ActionButton({
     for (const field of spec.fields) {
       if (field.kind === "select") initial[field.name] = field.options?.[0]?.value ?? "";
     }
-    setValues(initial);
+    setValues({ ...initial, ...spec.initial });
     setReason("");
     setConfirm("");
     setState({ step: "form" });
@@ -301,7 +303,7 @@ export function ActionButton({
   const set = (name: string, value: string | boolean) =>
     setValues((before) => ({ ...before, [name]: value }));
   const expected = state.step === "review" ? state.preview.confirm : null;
-  const formId = `action-${spec.action}`;
+  const formId = `action-${spec.action}-${spec.label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
 
   const footer =
     state.step === "form" ? (

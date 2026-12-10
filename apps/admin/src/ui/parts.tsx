@@ -26,6 +26,7 @@ import {
   CircleDot,
   CircleSlash,
   Clock,
+  Gauge,
   Inbox,
   Lock,
   PencilLine,
@@ -437,6 +438,25 @@ export function PlanPanel({ plan }: { plan: AdminPlan }) {
             {
               term: "Grace",
               detail: plan.graceUntil === null ? "None" : `Until ${date(plan.graceUntil)}`,
+            },
+            {
+              term: "Data limits",
+              detail: plan.dataLimitsLifted ? (
+                <Badge emphasis="strong" icon={<Gauge />}>
+                  No data limits
+                </Badge>
+              ) : (
+                "The plan's"
+              ),
+            },
+            {
+              term: "Overrides",
+              detail:
+                plan.stored?.overrides == null ? (
+                  "None"
+                ) : (
+                  <code className="break-all font-mono text-xs">{plan.stored.overrides}</code>
+                ),
             },
           ]}
         />

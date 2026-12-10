@@ -130,7 +130,7 @@ export function WorkspaceScreen({ id }: { id: string }) {
           <Stack>
             <ActionsPanel>
               <ActionBar
-                specs={workspaceSpecs(ws.id, ws.slug)}
+                specs={workspaceSpecs(ws.id, ws.slug, ws.plan)}
                 onDone={() => setVersion((v) => v + 1)}
               />
             </ActionsPanel>

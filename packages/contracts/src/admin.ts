@@ -102,6 +102,21 @@ export const AdminPlan = z.object({
   grantedBy: z.string().nullable(),
   features: z.array(z.string()),
   graceUntil: ms.nullable(),
+  /**
+   * The stored row's own values, which a change that keeps the plan sends back to `set-plan`
+   * (an expired row's too, unlike `seats` and `validUntil`, which say what applies now); null
+   * without a row. `overrides` is the stored JSON, or null without any.
+   */
+  stored: z
+    .object({
+      seats: z.number().int(),
+      validUntil: ms.nullable(),
+      note: z.string().nullable(),
+      overrides: z.string().nullable(),
+    })
+    .nullable(),
+  /** Whether artifact data's metered counts are lifted for the owner now (`dataLimitsUnmetered`). */
+  dataLimitsLifted: z.boolean(),
   usage: z.object({
     activeArtifacts: z.number().int(),
     activeLimit: z.number().int(),

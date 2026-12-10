@@ -164,7 +164,10 @@ export function UserScreen({ id }: { id: string }) {
               </Callout>
             ) : null}
             <ActionsPanel>
-              <ActionBar specs={userSpecs(user.id)} onDone={() => setVersion((v) => v + 1)} />
+              <ActionBar
+                specs={userSpecs(user.id, user.plan)}
+                onDone={() => setVersion((v) => v + 1)}
+              />
             </ActionsPanel>
             <Columns>
               <Panel title="Account">
