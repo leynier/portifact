@@ -65,7 +65,7 @@ test("a reader suggests a style for an element, and the owner's acceptance lists
   await page.getByRole("button", { name: "Style", exact: true }).click();
   const panel = page.getByRole("region", { name: "Suggest a style for the element" });
   await expect(panel.getByText("We ship on Monday.")).toBeVisible();
-  const value = panel.getByRole("textbox", { name: "New value of property 1" });
+  const value = panel.getByRole("textbox", { name: "Text color", exact: true });
   await value.fill("transparent");
   await expect(panel.getByText("This value is not allowed for this property.")).toBeVisible();
   await value.fill("navy");

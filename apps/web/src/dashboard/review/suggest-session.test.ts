@@ -7,7 +7,6 @@ import {
   SUGGEST_OFF,
   type SuggestAction,
   type SuggestState,
-  styleRowProblem,
   suggestReducer,
   type TextTarget,
 } from "./suggest-session.ts";
@@ -236,7 +235,7 @@ describe("Suggest mode's style panel", () => {
     ).toBe(before);
     expect(styling()).toMatchObject({
       mode: "styling",
-      changes: [{ property: "color", after: "" }],
+      changes: [],
     });
     expect(editModeOf(styling())).toEqual({ active: false, kind: "text" });
   });
@@ -253,19 +252,10 @@ describe("Suggest mode's style panel", () => {
     expect(suggestReducer(styling(), { type: "pick-ended" }).mode).toBe("styling");
   });
 
-  it("holds one to eight rows, each a property not chosen yet, and builds the edit only when all are valid", () => {
+  it("tracks only changed properties, replaces in place and allows resets at the limit", () => {
     let state = styling();
     expect(editOf(state)).toBeNull();
-    state = suggestReducer(state, { type: "style", index: 0, change: { after: "red" } });
-    expect(editOf(state)?.operations[0]).toEqual({
-      kind: "style",
-      target: element,
-      changes: [{ property: "color", before: null, after: "red" }],
-    });
-    expect(suggestReducer(state, { type: "style-remove", index: 0 })).toBe(state);
-    for (let i = 0; i < 10; i++) state = suggestReducer(state, { type: "style-add" });
-    if (state.mode !== "styling") throw new Error("not styling");
-    expect(state.changes.map((row) => row.property)).toEqual([
+    for (const property of [
       "color",
       "background-color",
       "font-size",
@@ -274,42 +264,40 @@ describe("Suggest mode's style panel", () => {
       "text-align",
       "text-decoration-line",
       "text-transform",
-    ]);
+      "border-radius",
+    ] as const) {
+      state = suggestReducer(state, { type: "style", property, after: "invalid" });
+    }
+    if (state.mode !== "styling") throw new Error("not styling");
+    expect(state.changes).toHaveLength(8);
+    expect(state.changes.at(-1)?.property).toBe("text-transform");
     expect(editOf(state)).toBeNull();
-    state = suggestReducer(state, {
-      type: "style",
-      index: 1,
-      change: { property: "color", after: "blue" },
-    });
-    if (state.mode !== "styling") throw new Error("not styling");
-    expect(styleRowProblem(state.changes, 0)).toBeNull();
-    expect(styleRowProblem(state.changes, 1)).toBe("duplicate");
-    expect(styleRowProblem(state.changes, 2)).toBe("invalid");
-    expect(styleRowProblem(state.changes, 9)).toBeNull();
-    state = suggestReducer(state, { type: "style-remove", index: 1 });
-    if (state.mode !== "styling") throw new Error("not styling");
-    expect(state.changes).toHaveLength(7);
+    const changed = suggestReducer(state, { type: "style", property: "color", after: "red" });
+    if (changed.mode !== "styling") throw new Error("not styling");
+    expect(changed.changes[0]?.after).toBe("red");
+    expect(changed.changes).toHaveLength(8);
+    const reset = suggestReducer(changed, { type: "style", property: "color", after: "" });
+    if (reset.mode !== "styling") throw new Error("not styling");
+    expect(reset.changes).toHaveLength(7);
   });
 
   it("reviews only a valid style, keeps the note and ends with the page", () => {
     let state = styling();
     expect(suggestReducer(state, { type: "review" })).toBe(state);
-    state = suggestReducer(state, { type: "style", index: 0, change: { after: "#fff" } });
+    state = suggestReducer(state, { type: "style", property: "color", after: "#fff" });
     state = suggestReducer(state, { type: "note", note: "Lighter" });
     state = suggestReducer(state, { type: "review" });
     expect(state).toMatchObject({ mode: "styling", reviewing: true, note: "Lighter" });
     expect(suggestReducer(state, { type: "back" })).toMatchObject({ reviewing: false });
     // Changing a row leaves the review.
     expect(
-      suggestReducer(state, { type: "style", index: 0, change: { after: "#000" } }),
+      suggestReducer(state, { type: "style", property: "color", after: "#000" }),
     ).toMatchObject({ reviewing: false });
     const ended = suggestReducer(state, { type: "page-change" });
     expect(ended).toMatchObject({ mode: "choosing", pick: null, epoch: state.epoch + 1 });
     // Style actions do nothing outside the panel.
     for (const action of [
-      { type: "style", index: 0, change: { after: "red" } },
-      { type: "style-add" },
-      { type: "style-remove", index: 0 },
+      { type: "style", property: "color", after: "red" },
       { type: "pick", kind: "style" },
     ] as const) {
       expect(suggestReducer(SUGGEST_OFF, action)).toBe(SUGGEST_OFF);
