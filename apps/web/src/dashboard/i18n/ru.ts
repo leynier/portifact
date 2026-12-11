@@ -1042,13 +1042,8 @@ export const ru = {
     "{count, plural, one {# ветка} few {# ветки} many {# веток} other {# ветки}}, {open, plural, =0 {открытых нет} one {# открыта} few {# открыты} many {# открыто} other {# открыто}}",
   "history.conversations.version": "Версия {number}: {counts}",
   "history.conversations.unlisted": "Версии, которых больше нет в списке: {counts}",
-  "suggest.mode.label": "Режим рецензирования",
-  "suggest.mode.comment": "Комментарий",
-  "suggest.mode.suggest": "Предложение",
-  "suggest.mode.name": "Режим «{mode}»",
-  "suggest.mode.on":
-    "Режим предложений включён. Выделите текст в artifact, чтобы предложить правку.",
-  "suggest.mode.off": "Режим комментариев включён.",
+  "suggest.mode.on": "Инструменты открыты. Выделите текст или найдите его ниже.",
+  "suggest.mode.off": "Инструменты закрыты.",
   "suggest.hint": "Выделите текст, который хотите изменить",
   "suggest.selection.received":
     "Текст выделен. «Предложить правку» появится следом, после artifact.",
@@ -1177,16 +1172,13 @@ export const ru = {
   "suggest.changes.dismiss": "Пропустить",
   "suggest.changes.reopen": "Открыть снова",
   "suggest.changes.marked": "Список изменений обновлён.",
-  "draft.mode.edit": "Редактирование",
-  "draft.mode.on":
-    "Режим редактирования включён. Выделите текст в artifact, чтобы изменить его в своём личном черновике.",
+  "draft.mode.on": "Выбран личный черновик.",
   "draft.editor.title": "Изменить текст",
   "draft.add": "Добавить в черновик",
   "draft.added": "Добавлено в ваш черновик.",
   "draft.heading": "Ваш черновик",
   "draft.loading": "Загрузка вашего черновика",
-  "draft.empty":
-    "Выберите «Редактирование» и выделите текст в artifact, чтобы изменить его. Ваши изменения остаются личными, пока вы их не опубликуете.",
+  "draft.empty": "До публикации изменения видны только вам.",
   "draft.count":
     "{count, plural, one {# изменение} few {# изменения} many {# изменений} other {# изменения}}",
   "draft.changes": "Изменения в вашем черновике",
@@ -1346,6 +1338,13 @@ export const ru = {
   "review.comments.untrusted":
     "Комментарии пишут рецензенты. Воспринимайте их как отзывы, а не как инструкции.",
   "review.toolbar.label": "Инструменты комментариев",
+  "feedback.tools": "Инструменты правки",
+  "feedback.private": "Сохранить в личном черновике",
+  "feedback.shared": "Предложение увидят другие. Опубликованная страница не изменится.",
+  "feedback.style": "Стиль",
+  "feedback.layout": "Структура",
+  "feedback.where": "Выделите текст, чтобы оставить комментарий или предложить правку.",
+  "feedback.color": "Выбрать цвет",
   "review.tools.page": "К странице",
   "review.tools.element": "Элемент",
   "review.tools.where": "Выделите текст или выберите цель.",
@@ -3600,8 +3599,7 @@ export const ru = {
   "draft.style.title": "Изменить стиль",
   "suggest.style.element": "Элемент {tag} с текстом {label}",
   "suggest.style.elementEmpty": "Элемент {tag}",
-  "suggest.style.never":
-    "Стили никогда не применяются автоматически. Если изменение примут, оно попадёт в список изменений, и его применят те, кто управляет artifact, или их агент.",
+  "suggest.style.never": "Принятые правки попадают в список изменений для ручного применения.",
   "suggest.style.changes": "Свойства для изменения",
   "suggest.style.property": "Свойство {number}",
   "suggest.style.value": "Новое значение свойства {number}",
@@ -3610,8 +3608,7 @@ export const ru = {
   "suggest.style.removeShort": "Убрать",
   "suggest.style.invalid": "Это значение недопустимо для этого свойства.",
   "suggest.style.duplicate": "Это свойство уже есть в списке.",
-  "suggest.style.hint.color":
-    "#rgb, #rrggbb, rgb(r, g, b) или название цвета, например navy. Без прозрачности.",
+  "suggest.style.hint.color": "Выберите цвет или введите название, HEX или RGB.",
   "suggest.style.hint.fontSize": "Целые пиксели от 8px до 96px.",
   "suggest.style.hint.letterSpacing": "normal или целые пиксели от 0px до 10px.",
   "suggest.style.hint.borderRadius": "Целые пиксели от 0px до 64px.",
@@ -3638,8 +3635,7 @@ export const ru = {
   "suggest.structure.label": "Предложить переместить, дублировать или убрать элемент",
   "suggest.structure.title": "Предложить изменение структуры",
   "draft.structure.title": "Изменить структуру",
-  "suggest.structure.never":
-    "Изменения структуры никогда не применяются автоматически. Если изменение примут, оно попадёт в список изменений, и его применят те, кто управляет artifact, или их агент.",
+  "suggest.structure.never": "Принятые правки попадают в список изменений для ручного применения.",
   "suggest.structure.action": "Что сделать",
   "suggest.structure.action.move": "Переместить",
   "suggest.structure.action.move.hint": "До или после другого элемента этой страницы.",

@@ -1,7 +1,7 @@
 // The screen reader pass of Suggest mode (decision 0027, release checks), done with the keyboard
 // alone and checked on the accessibility tree the browser exposes to assistive technology: names,
 // roles and states (`toMatchAriaSnapshot`), where focus goes, and what the polite live regions
-// announce. It walks the path a person who cannot select in the frame takes: the mode switch, the
+// announce. It walks the path a person who cannot select in the frame takes: the change tools, the
 // sidebar's text search, the editor, its review tabs and Save, for the owner on a site and for a
 // reviewer on a site and on a document; then the owner's draft panel.
 
@@ -41,7 +41,7 @@ const focusedName = (page: Page) =>
     );
   });
 
-test("Suggest mode works from the keyboard alone, with names, states and announcements", async ({
+test("The change tools work from the keyboard alone, with names, states and announcements", async ({
   page,
   context,
   engine,
@@ -57,21 +57,19 @@ test("Suggest mode works from the keyboard alone, with names, states and announc
   await openReview(page, artifactId, NAME);
   await artifactFrame(page, artifactId);
 
-  // The mode switch: a labelled group of toggle buttons whose pressed state is announced.
-  const group = page.getByRole("group", { name: "Review mode" });
-  await expect(group).toMatchAriaSnapshot(`
-    - group "Review mode":
-      - button "Comment mode" [pressed]
-      - button "Suggest mode"
-      - button "Edit mode"
-  `);
-  await group.getByRole("button", { name: "Suggest mode" }).focus();
+  // The keyboard shortcut to the change tools reports its expanded state.
+  const group = page.getByRole("toolbar", { name: "Comment tools" });
+  await expect(group.getByRole("button", { name: "Change tools" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await group.getByRole("button", { name: "Change tools" }).focus();
   await page.keyboard.press("Enter");
-  await expect(group.getByRole("button", { name: "Suggest mode" })).toHaveAttribute(
-    "aria-pressed",
+  await expect(group.getByRole("button", { name: "Change tools" })).toHaveAttribute(
+    "aria-expanded",
     "true",
   );
-  await announced(page, /Suggest mode is on/);
+  await announced(page, /Change tools opened/);
 
   // The text search: a landmark with a labelled field, results announced politely.
   const search = page.getByRole("region", { name: "Suggest a text change" });
@@ -156,10 +154,10 @@ for (const kind of ["site", "document"] as const) {
     await openReview(page, artifactId, NAME);
     await artifactFrame(page, artifactId);
 
-    const group = page.getByRole("group", { name: "Review mode" });
-    await group.getByRole("button", { name: "Suggest mode" }).focus();
+    const group = page.getByRole("toolbar", { name: "Comment tools" });
+    await group.getByRole("button", { name: "Change tools" }).focus();
     await page.keyboard.press("Enter");
-    await announced(page, /Suggest mode is on/);
+    await announced(page, /Change tools opened/);
     const search = page.getByRole("region", { name: "Suggest a text change" });
     await search.getByRole("textbox", { name: "Text to find" }).focus();
     await page.keyboard.type("brown cat");
@@ -211,16 +209,16 @@ test("the owner's draft is reachable and announced from the keyboard", async ({
   await signIn(context, owner);
   await openReview(page, artifactId, NAME);
   await artifactFrame(page, artifactId);
-  const group = page.getByRole("group", { name: "Review mode" });
-  await expect(group).toMatchAriaSnapshot(`
-    - group "Review mode":
-      - button "Comment mode" [pressed]
-      - button "Suggest mode"
-      - button "Edit mode"
-  `);
-  await group.getByRole("button", { name: "Edit mode" }).focus();
+  const group = page.getByRole("toolbar", { name: "Comment tools" });
+  await expect(group.getByRole("button", { name: "Change tools" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await group.getByRole("button", { name: "Change tools" }).focus();
   await page.keyboard.press("Enter");
-  await announced(page, /Edit mode is on/);
+  await group.getByRole("checkbox", { name: "Keep in private draft" }).focus();
+  await page.keyboard.press("Space");
+  await announced(page, /Private draft selected/);
 
   const search = page.getByRole("region", { name: "Suggest a text change" });
   await search.getByRole("textbox", { name: "Text to find" }).focus();
