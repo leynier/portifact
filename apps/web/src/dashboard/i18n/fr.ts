@@ -201,7 +201,7 @@ export const fr = {
 
   "list.title": "Artifacts",
   "list.description":
-    "Tout ce que vous avez publié. La liste s’actualise tant que cet onglet est ouvert.",
+    "Ouvrez un artifact pour gérer les accès, lire les commentaires ou publier une nouvelle version.",
   "list.loading": "Chargement de vos artifacts",
   "list.caption": "Vos artifacts",
   "list.column.name": "Nom",
@@ -284,7 +284,7 @@ export const fr = {
   "list.review": "Relire",
   "list.reviewLabel": "Relire et commenter {name}",
   "list.onboarding.lead":
-    "Chaque artifact a son propre lien, privé jusqu’à ce que vous choisissiez qui d’autre peut l’ouvrir. Choisissez la méthode qui correspond à votre façon de travailler.",
+    "Choisissez comment publier votre premier artifact. Gardez le lien privé ou partagez-le pour recueillir des commentaires.",
   "list.onboarding.browser.title": "Envoyer depuis le navigateur",
   "list.onboarding.browser.body":
     "Déposez un fichier HTML, un dossier, un ZIP ou un document Markdown.",
@@ -501,7 +501,7 @@ export const fr = {
 
   "profile.title": "Profil",
   "profile.description":
-    "Qui vous êtes sur Portifact, comment vous vous connectez et où vous êtes connecté.",
+    "Consultez vos modes de connexion et vérifiez sur quels appareils votre session est ouverte.",
   "profile.details": "Votre compte",
   "profile.sectionsNav": "Sections du profil",
   "account.name": "Nom",
@@ -584,7 +584,7 @@ export const fr = {
   "settings.title": "Paramètres",
   "settings.sectionsNav": "Sections des paramètres",
   "settings.description":
-    "Votre langue, l’apparence de Portifact, la configuration initiale des nouveaux artifacts, les e-mails que vous recevez, vos données et la suppression de votre compte.",
+    "Choisissez la langue, le thème, les réglages de publication et les notifications par e-mail. Vous pouvez aussi exporter vos données ou supprimer votre compte.",
   "settings.appearance.title": "Apparence",
   "settings.appearance.hint":
     "L’apparence de Portifact dans ce navigateur. Système suit le réglage de votre appareil. Les artifacts gardent l’apparence que leurs créateurs leur ont donnée.",
@@ -715,7 +715,7 @@ export const fr = {
 
   "usage.title": "Utilisation",
   "usage.description":
-    "Vos quotas et ce que vos artifacts ont servi ce mois-ci. Le trafic est compté toutes les quelques secondes, il peut donc avoir un léger retard.",
+    "Consultez le stockage et le trafic utilisés et les dates de réinitialisation des quotas. Le trafic peut avoir quelques secondes de retard.",
   "usage.meterPercent": "{used} sur {limit} ({percent})",
   "usage.plan.section": "Formule",
   "usage.plan.hint": "Votre formule fixe les limites de cette page.",
@@ -799,7 +799,7 @@ export const fr = {
 
   "publish.title": "Publier",
   "publish.description":
-    "Envoyez un fichier HTML, un dossier, un ZIP ou un document. Rien n’est envoyé avant que vous l’ayez vérifié.",
+    "Sélectionnez un fichier HTML, un dossier, un ZIP ou un document. Vous pourrez vérifier la liste avant tout envoi.",
   "publish.versionTitle": "Nouvelle version de {name}",
   "publish.versionDescription":
     "Les fichiers que vous choisissez remplacent la version actuelle. Les visiteurs continuent de la voir jusqu’à la publication de la nouvelle.",
@@ -1282,7 +1282,7 @@ export const fr = {
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}, publié avec Portifact",
   "viewer.anonymous.body":
-    "Connectez-vous pour lire les commentaires sur cet artifact et ajouter les vôtres. Vous revenez sur cette page après la connexion.",
+    "Connectez-vous pour lire et ajouter des commentaires. Vous reviendrez sur cette page.",
   "viewer.anonymous.signIn": "Se connecter pour commenter",
   "review.startFailed.title": "Les commentaires n’ont pas pu être reliés à l’artifact",
   "review.frame.connecting": "Connexion à la page",
@@ -1876,7 +1876,7 @@ export const fr = {
   "role.member.hint": "lit et commente ce qui est partagé avec lui",
   "shell.membersLink": "Membres",
   "list.descriptionWorkspace":
-    "Tout ce qui est publié dans {workspace}, avec son état, son accès et son activité.",
+    "Ouvrez un artifact de {workspace} pour consulter ses versions, ses accès et ses commentaires.",
   "publish.descriptionWorkspace":
     "Publiez dans {workspace} : un fichier HTML, un dossier, un ZIP ou un document. Rien n’est envoyé avant votre relecture.",
   "publish.review.accessNewWorkspace":

@@ -189,7 +189,7 @@ export const ja = {
 
   "list.title": "Artifact",
   "list.description":
-    "これまでに公開したすべてのものです。このタブを開いている間、一覧は自動で更新されます。",
+    "artifact を開いてアクセスを管理し、コメントを確認したり、新しいバージョンを公開したりできます。",
   "list.loading": "artifactを読み込んでいます",
   "list.caption": "あなたのartifact",
   "list.column.name": "名前",
@@ -270,7 +270,7 @@ export const ja = {
   "list.review": "レビュー",
   "list.reviewLabel": "{name}をレビューしてコメント",
   "list.onboarding.lead":
-    "artifactにはそれぞれ専用のリンクが付き、ほかに誰が開けるかを決めるまではあなただけが見られます。作業スタイルに合った方法を選んでください。",
+    "最初の artifact の公開方法を選びましょう。リンクは非公開のままにすることも、レビュー用に共有することもできます。",
   "list.onboarding.browser.title": "ブラウザでアップロード",
   "list.onboarding.browser.body":
     "HTMLファイル、フォルダー、ZIP、Markdownドキュメントをドロップしてください。",
@@ -479,7 +479,7 @@ export const ja = {
     "{email}には、ほかの人がすでに書いたコメントを含め、このartifactのすべてのスレッドが表示されます。",
 
   "profile.title": "プロフィール",
-  "profile.description": "Portifactでのあなたの情報、サインイン方法、サインインしている場所。",
+  "profile.description": "サインイン方法を確認し、サインイン中の端末を確認できます。",
   "profile.details": "あなたのアカウント",
   "profile.sectionsNav": "プロフィールのセクション",
   "account.name": "名前",
@@ -561,7 +561,7 @@ export const ja = {
   "settings.title": "設定",
   "settings.sectionsNav": "設定のセクション",
   "settings.description":
-    "言語、Portifactの外観、新しいartifactの初期設定、受け取るメール、あなたのデータ、アカウントの削除。",
+    "言語、テーマ、公開時の初期設定、メール通知を変更できます。データのエクスポートやアカウントの削除もこちらから行えます。",
   "settings.appearance.title": "外観",
   "settings.appearance.hint":
     "このブラウザでのPortifactの見た目です。「システム」はデバイスの設定に従います。artifactは作成者が決めた見た目のままです。",
@@ -683,7 +683,7 @@ export const ja = {
 
   "usage.title": "使用状況",
   "usage.description":
-    "あなたの上限と、今月artifactが配信した量です。トラフィックは数秒ごとに集計されるため、少し遅れて反映されることがあります。",
+    "ストレージと通信量の使用状況、上限のリセット日を確認できます。通信量の反映には数秒かかる場合があります。",
   "usage.meterPercent": "{used}/{limit}（{percent}）",
   "usage.plan.section": "プラン",
   "usage.plan.hint": "このページの上限はプランで決まります。",
@@ -766,7 +766,7 @@ export const ja = {
 
   "publish.title": "公開",
   "publish.description":
-    "HTMLファイル、フォルダー、ZIP、ドキュメントをアップロードします。内容を確認するまでは何もアップロードされません。",
+    "HTML ファイル、フォルダー、ZIP、ドキュメントを選択します。アップロード前にファイル一覧を確認できます。",
   "publish.versionTitle": "{name}の新しいバージョン",
   "publish.versionDescription":
     "選んだファイルで現在のバージョンを置き換えます。新しいバージョンが公開されるまで、訪問者には現在のバージョンが表示されます。",
@@ -1234,7 +1234,7 @@ export const ja = {
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}（Portifactで公開）",
   "viewer.anonymous.body":
-    "サインインすると、このartifactへのコメントを読んだり、自分でコメントを追加したりできます。サインイン後はこのページに戻ります。",
+    "コメントを読んだり投稿したりするにはサインインしてください。完了後、このページに戻ります。",
   "viewer.anonymous.signIn": "サインインしてコメント",
   "review.startFailed.title": "コメントをartifactに接続できませんでした",
   "review.frame.connecting": "ページに接続しています",
@@ -1812,7 +1812,7 @@ export const ja = {
   "role.member.hint": "共有されたものを閲覧・コメントします",
   "shell.membersLink": "メンバー",
   "list.descriptionWorkspace":
-    "{workspace}で公開されたすべてのもの。状態、アクセス、アクティビティを表示します。",
+    "{workspace} の artifact を開くと、バージョン、アクセス権、コメントを確認できます。",
   "publish.descriptionWorkspace":
     "{workspace}に公開します。HTMLファイル、フォルダー、ZIP、ドキュメントを選べます。確認するまで何もアップロードされません。",
   "publish.review.accessNewWorkspace":

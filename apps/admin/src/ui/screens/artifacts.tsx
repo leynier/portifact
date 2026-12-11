@@ -145,7 +145,7 @@ export function ArtifactsScreen() {
     <>
       <PageHeader
         title="Artifacts"
-        description="Every region, newest region last. Filtering by owner is recorded in the admin log as a search."
+        description="Browse artifacts across regions, with the newest region last. Filtering by owner records a search in the admin log."
       />
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <div className="w-44">

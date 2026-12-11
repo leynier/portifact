@@ -166,7 +166,8 @@ describe("artifact list", () => {
     expect(within(table).getByRole("link", { name: "Launch plan" }).getAttribute("href")).toBe(
       "/artifacts/k7d2qm4xab",
     );
-    expect(screen.getByText("Showing 2 artifacts")).toBeTruthy();
+    const count = screen.getByText("Showing 2 artifacts");
+    expect(count.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
     expect(document.title).toBe("Artifacts · Portifact");
   });

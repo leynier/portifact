@@ -41,7 +41,7 @@ export function WorkspacesScreen() {
     <>
       <PageHeader
         title="Workspaces"
-        description="Search by slug, name or workspace ID. Each search is recorded in the admin log, without what was searched for."
+        description="Find a workspace by slug, name or ID. The admin log records that you searched and omits the search text."
         actions={
           // A region of its own, so the action is found by name like a detail page's.
           <section aria-label="Actions">

@@ -151,7 +151,9 @@ export function SectionedPage({ label, title, sections, children }: SectionedPag
     <div className="grid items-start gap-6 xl:grid-cols-guide xl:gap-10">
       {wide ? (
         <nav aria-label={label} className="sticky top-10 xl:col-start-2 xl:row-start-1">
-          <p className="mb-2 px-2.5 text-xs font-medium text-text-muted">{title}</p>
+          <p className="mb-3 border-b border-border px-2.5 pb-2 text-xs font-semibold text-text-muted">
+            {title}
+          </p>
           {links}
         </nav>
       ) : (
@@ -221,7 +223,9 @@ export function PageSection({
           {title}
         </h2>
         {description ? (
-          <div className="mt-1 max-w-3xl text-sm text-text-muted">{description}</div>
+          <div className="mt-1 max-w-prose text-sm leading-relaxed text-pretty text-text-muted">
+            {description}
+          </div>
         ) : null}
       </div>
       {children}

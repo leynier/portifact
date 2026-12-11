@@ -195,7 +195,7 @@ export const ru: AuthCatalog = {
 
     // login.html
     "login.title": "Вход в Portifact",
-    "login.intro": "Впервые здесь? Первый вход создаст ваш аккаунт.",
+    "login.intro": "Выберите способ входа. При первом входе будет создан аккаунт.",
     "login.signedInHint": "Можно открыть кабинет, закрыть эту страницу или выйти в этом браузере.",
     "login.openDashboard": "Открыть кабинет",
     "login.methodsHeading": "Способы входа",
@@ -255,7 +255,7 @@ export const ru: AuthCatalog = {
     "device.title": "Подключение устройства к Portifact",
     "device.eyebrow": "CLI и приложения Portifact",
     "device.heading": "Подключение устройства",
-    "device.intro": "Подтвердите CLI Portifact или другое приложение, которое показало вам код.",
+    "device.intro": "Проверьте код из терминала или приложения и запрашиваемые разрешения.",
     "device.codeLabel": "Код, показанный в терминале",
     "device.continue": "Продолжить",
     "device.reviewHeading": "Подтвердить этот вход?",
@@ -323,7 +323,8 @@ export const ru: AuthCatalog = {
     // share.html
     "share.title": "Открыть общий artifact",
     "share.heading": "Открыть общий artifact",
-    "share.passwordIntro": "Человек, поделившийся этим artifact, защитил его паролем.",
+    "share.passwordIntro":
+      "Чтобы открыть artifact, введите пароль от человека, который поделился ссылкой.",
     "share.passwordLabel": "Пароль",
     "share.humanCheckHint":
       "После нескольких неверных паролей подтвердите, что вы человек, чтобы попробовать снова.",

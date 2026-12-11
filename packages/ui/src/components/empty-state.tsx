@@ -16,7 +16,7 @@ export interface EmptyStateProps {
 export function EmptyState({ title, icon, children, action, headingLevel = 2 }: EmptyStateProps) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return (
-    <section className="rounded-lg border border-dashed border-border-strong bg-canvas px-5 py-8 sm:px-8 sm:py-10">
+    <section className="rounded-lg border border-border bg-canvas px-5 py-6 shadow-sm sm:px-8 sm:py-8">
       {icon ? (
         <span
           aria-hidden="true"
@@ -25,10 +25,14 @@ export function EmptyState({ title, icon, children, action, headingLevel = 2 }: 
           {icon}
         </span>
       ) : null}
-      <Heading className={`${icon ? "mt-4" : ""} text-lg font-semibold tracking-tight`}>
+      <Heading className={`${icon ? "mt-4" : ""} text-lg font-semibold tracking-tight sm:text-xl`}>
         {title}
       </Heading>
-      {children ? <div className="mt-1.5 max-w-2xl text-sm text-text-muted">{children}</div> : null}
+      {children ? (
+        <div className="mt-2 max-w-prose text-sm leading-relaxed text-pretty text-text-muted">
+          {children}
+        </div>
+      ) : null}
       {action ? <div className="mt-6 flex flex-wrap gap-3">{action}</div> : null}
     </section>
   );

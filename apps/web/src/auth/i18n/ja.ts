@@ -197,7 +197,8 @@ export const ja: AuthCatalog = {
 
     // login.html
     "login.title": "Portifactにサインイン",
-    "login.intro": "はじめての方は、最初のサインインでアカウントが作成されます。",
+    "login.intro":
+      "サインイン方法を選択してください。初回のサインイン時にアカウントが作成されます。",
     "login.signedInHint":
       "ダッシュボードを開くか、このページを閉じるか、このブラウザでサインアウトできます。",
     "login.openDashboard": "ダッシュボードを開く",
@@ -258,7 +259,8 @@ export const ja: AuthCatalog = {
     "device.title": "Portifactにデバイスを接続",
     "device.eyebrow": "PortifactのCLIとアプリ",
     "device.heading": "デバイスを接続",
-    "device.intro": "Portifact CLI、またはコードを表示したほかのアプリを承認します。",
+    "device.intro":
+      "ターミナルまたはアプリに表示されたコードと、要求された権限を確認してください。",
     "device.codeLabel": "ターミナルに表示されたコード",
     "device.continue": "続行",
     "device.reviewHeading": "このサインインを承認しますか？",
@@ -323,7 +325,8 @@ export const ja: AuthCatalog = {
     // share.html
     "share.title": "共有された artifact を開く",
     "share.heading": "共有された artifact を開く",
-    "share.passwordIntro": "この artifact を共有した人がパスワードで保護しています。",
+    "share.passwordIntro":
+      "この artifact を開くには、リンクの共有者から受け取ったパスワードを入力してください。",
     "share.passwordLabel": "パスワード",
     "share.humanCheckHint":
       "パスワードを何度か間違えた後は、人間であることを確認してからもう一度お試しください。",

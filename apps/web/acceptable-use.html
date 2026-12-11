@@ -29,14 +29,14 @@
       </div>
     </header>
 
-    <main id="main" class="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+    <main id="main" class="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-14">
       <h1 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Acceptable Use Policy</h1>
       <p class="mt-3 text-sm text-text-muted">Version <span data-terms-version>2026-12-06</span>. Effective <time datetime="2026-12-06">December 6, 2026</time>.</p>
       <p class="mt-6 leading-7">This policy is part of the <a href="/terms">Terms of Service</a>. It applies to everything published on Portifact, every comment and every file attached to one, everything saved in an artifact's data, every review, every share link, every brand and every request sent to the service, including requests your coding agents, service tokens and automation send for you.</p>
 
-      <nav aria-labelledby="toc-heading" class="mt-10 rounded-md border border-border p-5">
+      <nav aria-labelledby="toc-heading" class="mt-8 rounded-lg border border-border bg-surface p-4 sm:p-6">
         <h2 id="toc-heading" class="text-sm font-semibold">On this page</h2>
-        <ol class="mt-3 list-decimal space-y-1.5 pl-5 text-sm">
+        <ol class="mt-4 list-decimal space-y-2 pl-5 text-sm sm:columns-2 sm:gap-10 [&>li]:break-inside-avoid">
           <li><a href="#what-changed">What changed in this version</a></li>
           <li><a href="#content">Content you may not publish</a></li>
           <li><a href="#behavior">Things you may not do</a></li>
@@ -53,12 +53,12 @@
         </ol>
       </nav>
 
-      <section id="what-changed" aria-labelledby="what-changed-heading" class="mt-12 scroll-mt-8">
+      <section id="what-changed" aria-labelledby="what-changed-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="what-changed-heading" class="text-xl font-semibold tracking-tight">What changed in this version</h2>
         <p class="mt-4 leading-7">This version replaces the version of November 17, 2026, and takes effect on December 6, 2026. Custom domains are now available, so the rules for them moved from "Features not yet available" to <a href="#custom-domains">Custom domains</a>, and now also say that this policy covers what a custom domain shows while it points somewhere other than Portifact, and that we may block a name from being used again. In the version of November 17, 2026, webhooks, audit streams and GitHub Actions federation became available, so the rule that they may not be used to send requests to systems you are not allowed to use, and a workspace's responsibility for the workflow runs it trusts, moved under <a href="#automation">Agents, tokens and automation</a>. The version of November 16, 2026 said that its rules apply to what is saved in an artifact's data, whoever saves it, added rules for pages that collect data from their visitors and for letting people without an account save, and said that a signed-in visitor whose saved documents we restrict gets our explanation too. The version of November 15, 2026 applied these rules to files and screenshots attached to comments and named suggested edits among the texts that must not try to make someone else's agent take harmful actions; that is unchanged.</p>
       </section>
 
-      <section id="content" aria-labelledby="content-heading" class="mt-12 scroll-mt-8">
+      <section id="content" aria-labelledby="content-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="content-heading" class="text-xl font-semibold tracking-tight">Content you may not publish</h2>
         <p class="mt-4 leading-7">Do not publish, link to or share through Portifact anything that:</p>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
@@ -74,7 +74,7 @@
         </ul>
       </section>
 
-      <section id="behavior" aria-labelledby="behavior-heading" class="mt-12 scroll-mt-8">
+      <section id="behavior" aria-labelledby="behavior-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="behavior-heading" class="text-xl font-semibold tracking-tight">Things you may not do</h2>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>Use several accounts or other tricks to get around quotas, rate limits, the wait before new accounts can make artifacts public, a suspension or a ban.</li>
@@ -86,12 +86,12 @@
         </ul>
       </section>
 
-      <section id="sensitive-data" aria-labelledby="sensitive-data-heading" class="mt-12 scroll-mt-8">
+      <section id="sensitive-data" aria-labelledby="sensitive-data-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="sensitive-data-heading" class="text-xl font-semibold tracking-tight">Data that needs special protection</h2>
         <p class="mt-4 leading-7">Portifact is not designed for data that needs special legal protection. Do not store any of the following on Portifact without a written agreement with us: health records covered by laws such as HIPAA, payment card data, government identifiers such as passport or social security numbers, special categories of personal data (such as health, religion, sexual orientation or biometric data) at scale, or personal data of children. This applies to files and screenshots attached to comments as to anything else: a small file or a single screenshot is not an exception, and a workspace needs the written agreement the <a href="/dpa#sensitive-data">Data Processing Addendum</a> requires before any of its comments carry such data.</p>
       </section>
 
-      <section id="artifact-data" aria-labelledby="artifact-data-heading" class="mt-12 scroll-mt-8">
+      <section id="artifact-data" aria-labelledby="artifact-data-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="artifact-data-heading" class="text-xl font-semibold tracking-tight">Artifact data</h2>
         <p class="mt-4 leading-7">What an artifact's pages save, and what the people who manage it write there, is content under this policy, whoever saves it. If you manage an artifact whose pages save data:</p>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
@@ -104,7 +104,7 @@
         <p class="mt-4 leading-7">As a visitor, do not save in an artifact's data what this policy forbids elsewhere, do not pretend to be someone else, and do not automate saving, including without an account, to flood an artifact or to get around its limits. Reports about artifact data are handled like reports about the artifact, as described under <a href="#reporting">Reporting abuse</a>.</p>
       </section>
 
-      <section id="share-links" aria-labelledby="share-links-heading" class="mt-12 scroll-mt-8">
+      <section id="share-links" aria-labelledby="share-links-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="share-links-heading" class="text-xl font-semibold tracking-tight">Share links</h2>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>Do not use share links to distribute content this policy forbids, to get around a suspension, or to publish material openly while presenting it as private.</li>
@@ -112,7 +112,7 @@
         </ul>
       </section>
 
-      <section id="branding" aria-labelledby="branding-heading" class="mt-12 scroll-mt-8">
+      <section id="branding" aria-labelledby="branding-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="branding-heading" class="text-xl font-semibold tracking-tight">Branding</h2>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>A brand on the Portifact bar may not use another company's or person's name or logo without the right to, Portifact's own name or logo, or a look-alike of either.</li>
@@ -121,7 +121,7 @@
         </ul>
       </section>
 
-      <section id="custom-domains" aria-labelledby="custom-domains-heading" class="mt-12 scroll-mt-8">
+      <section id="custom-domains" aria-labelledby="custom-domains-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="custom-domains-heading" class="text-xl font-semibold tracking-tight">Custom domains</h2>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>A custom domain may not impersonate another person, brand or Portifact itself.</li>
@@ -130,30 +130,30 @@
         </ul>
       </section>
 
-      <section id="automation" aria-labelledby="automation-heading" class="mt-12 scroll-mt-8">
+      <section id="automation" aria-labelledby="automation-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="automation-heading" class="text-xl font-semibold tracking-tight">Agents, tokens and automation</h2>
         <p class="mt-4 leading-7">You are responsible for what your agents, service tokens and automation publish and do on Portifact with the access you give them, just as if you did it yourself. Review what they publish before you share it more widely. A workspace is responsible for what is done with its service tokens and by the workflow runs of the GitHub repositories it trusts. Webhooks and audit streams may not be used to send requests to systems you are not allowed to use.</p>
       </section>
 
-      <section id="not-yet-available" aria-labelledby="not-yet-available-heading" class="mt-12 scroll-mt-8">
+      <section id="not-yet-available" aria-labelledby="not-yet-available-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="not-yet-available-heading" class="text-xl font-semibold tracking-tight">Features not yet available</h2>
         <p class="mt-4 leading-7">When integrations become available, they may not be used to send requests to systems you are not allowed to use.</p>
       </section>
 
-      <section id="reporting" aria-labelledby="reporting-heading" class="mt-12 scroll-mt-8">
+      <section id="reporting" aria-labelledby="reporting-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="reporting-heading" class="text-xl font-semibold tracking-tight">Reporting abuse</h2>
         <p class="mt-4 leading-7">Report content that breaks this policy or the law by writing to <a href="mailto:abuse@portifact.com">abuse@portifact.com</a>, or with the <a href="https://app.portifact.com/report">report form</a>, which needs no account. Every artifact also has a report link at <code>/__portifact/report</code> on its own address, for example <code>https://abcdefghij.portifact.dev/__portifact/report</code>; Markdown and text artifacts show it as "Report this artifact" under the document, and the Portifact bar and the review viewer show it too.</p>
         <p class="mt-4 leading-7">For a full notice about illegal content, use the report form or write to the email address, and include the exact address of the content (the full link, including the page within the artifact), why you believe it is illegal or breaks this policy, your name and email address (unless the notice concerns child sexual abuse or exploitation offences for which the law lets you leave them out; the form does not ask for your name then), and a statement that, to the best of your knowledge, the information is accurate and complete and that you send the notice in good faith. We acknowledge every notice (the form confirms that we received it), and tell you what we decided and how to ask for a review, without undue delay, by email when you gave us an address. We aim to respond within 48 hours. Do not send copies of illegal material. Give the page's exact address and describe where and when you saw it. For artifact data, include the collection and document ID if available; you need not discover identifiers the page does not show. Copyright and trademark complaints follow the <a href="/terms#copyright">process in the Terms</a>.</p>
       </section>
 
-      <section id="enforcement" aria-labelledby="enforcement-heading" class="mt-12 scroll-mt-8">
+      <section id="enforcement" aria-labelledby="enforcement-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="enforcement-heading" class="text-xl font-semibold tracking-tight">What happens when the rules are broken</h2>
         <p class="mt-4 leading-7">Depending on how serious it is, we may remove the content, suspend the artifact (which stops its share links) or a brand, limit features such as public sharing, or suspend or close the account. We can act without advance warning when people or the service are at risk, followed by the explanation described below. A person reviews each report and decides; rate limits, quotas and capacity protection are applied automatically and are not decisions about your content.</p>
         <p class="mt-4 leading-7">A suspended artifact is unavailable through its normal viewing address and shows the same notice as a missing one. The people who manage it see the reason and our explanation in the dashboard and keep the export and deletion access described in the Terms, subject to any legally required preservation: while we must preserve an artifact, nobody can open, download, move or delete it, its managers included. When we restrict content, a feature or an account for illegality or a breach of this policy, we give the person affected a clear explanation no later than when the restriction takes effect, where we know how to contact them: by email to the account of a personal space, or to each admin of a workspace, and in the dashboard, and, when the restriction concerns documents a signed-in visitor saved in an artifact's data, by email to that visitor too. It states what is restricted, its territorial scope and duration, the relevant facts, whether the decision followed a notice or our own review, any automated detection or decision-making used, and the legal or contractual ground and why it applies. It explains how to ask for our review and any available court or other redress. We withhold information only where the law permits. If you think we made a mistake, reply or write to <a href="mailto:abuse@portifact.com">abuse@portifact.com</a> and we will review it.</p>
         <p class="mt-4 leading-7">We report suspected crimes that threaten someone's life or safety, and child sexual abuse or exploitation, to the competent authorities, and preserve the information the law requires.</p>
       </section>
 
-      <section id="changes" aria-labelledby="changes-heading" class="mt-12 scroll-mt-8">
+      <section id="changes" aria-labelledby="changes-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="changes-heading" class="text-xl font-semibold tracking-tight">Changes to this policy</h2>
         <p class="mt-4 leading-7">We publish updates with their version and effective date. Materially adverse changes get at least 30 days' notice by email and on this page. The limited urgent security and legal exceptions in the <a href="/terms#changes">Terms</a> apply. Mandatory rights to refuse a change, end the contract and get a refund remain unaffected.</p>
       </section>

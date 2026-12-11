@@ -651,8 +651,8 @@ function AnonymousViewer({
   const sidebar =
     info.annotations === "off" ? null : (
       <>
-        <h2 className="text-lg font-semibold">{t("review.comments.heading")}</h2>
-        <p className="text-sm">{t("viewer.anonymous.body")}</p>
+        <h2 className="text-lg font-semibold tracking-tight">{t("review.comments.heading")}</h2>
+        <p className="text-sm leading-relaxed text-text-muted">{t("viewer.anonymous.body")}</p>
         <div>
           <a href={loginUrl(here)} className={buttonClasses({ intent: "primary", size: "sm" })}>
             <LogIn aria-hidden="true" className="size-4" />
@@ -1823,7 +1823,7 @@ function ReviewTabOffer({ artifactId, target }: { artifactId: string; target: Ta
   return (
     <section
       aria-labelledby="review-tab-heading"
-      className="flex flex-col gap-3 rounded-md border border-border-strong p-3"
+      className="flex flex-col gap-3 rounded-md border border-border-strong bg-canvas p-4 shadow-sm"
     >
       <h2 id="review-tab-heading" className="text-base font-semibold">
         {t("review.tab.title")}
@@ -2002,7 +2002,7 @@ function Composer({
   const { form, post, human, error, uploads } = useCreateThread(start, target, humanNeeded, onDone);
   const attaching = useAttachmentsEnabled();
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border-strong p-3">
+    <div className="flex flex-col gap-3 rounded-md border border-border-strong bg-canvas p-4 shadow-sm">
       <TargetSummary target={target} />
       {error}
       <form.AppForm>
