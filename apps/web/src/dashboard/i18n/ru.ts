@@ -194,7 +194,8 @@ export const ru = {
     "Язык изменился в этом браузере, но сохранить его в аккаунте не удалось. Попробуйте позже.",
 
   "list.title": "Artifacts",
-  "list.description": "Всё, что вы опубликовали. Список обновляется, пока эта вкладка открыта.",
+  "list.description":
+    "Откройте artifact, чтобы настроить доступ, прочитать комментарии или опубликовать новую версию.",
   "list.loading": "Загрузка ваших artifacts",
   "list.caption": "Ваши artifacts",
   "list.column.name": "Название",
@@ -278,7 +279,7 @@ export const ru = {
   "list.review": "Проверить",
   "list.reviewLabel": "Проверить и прокомментировать «{name}»",
   "list.onboarding.lead":
-    "Каждый artifact получает свою ссылку, доступную только вам, пока вы не решите, кто ещё может его открыть. Выберите способ, который подходит вам.",
+    "Выберите способ публикации первого artifact. Оставьте ссылку приватной или поделитесь ею для обсуждения.",
   "list.onboarding.browser.title": "Загрузить в браузере",
   "list.onboarding.browser.body": "Перетащите HTML-файл, папку, ZIP или документ Markdown.",
   "list.onboarding.browser.action": "Опубликовать из браузера",
@@ -489,7 +490,8 @@ export const ru = {
     "{email} увидит все ветки этого artifact, включая комментарии, уже написанные другими людьми.",
 
   "profile.title": "Профиль",
-  "profile.description": "Кто вы в Portifact, как вы входите и где выполнен вход.",
+  "profile.description":
+    "Просматривайте способы входа и проверяйте, на каких устройствах открыт ваш аккаунт.",
   "profile.details": "Ваш аккаунт",
   "profile.sectionsNav": "Разделы профиля",
   "account.name": "Имя",
@@ -572,7 +574,7 @@ export const ru = {
   "settings.title": "Настройки",
   "settings.sectionsNav": "Разделы настроек",
   "settings.description":
-    "Язык, внешний вид Portifact, начальные настройки новых artifacts, письма, ваши данные и удаление аккаунта.",
+    "Настройте язык, тему, параметры публикации и уведомления по почте. Здесь же можно экспортировать данные или удалить аккаунт.",
   "settings.appearance.title": "Внешний вид",
   "settings.appearance.hint":
     "Как Portifact выглядит в этом браузере. «Системная» следует настройке устройства. Artifacts сохраняют оформление, которое им дали авторы.",
@@ -697,7 +699,7 @@ export const ru = {
 
   "usage.title": "Использование",
   "usage.description":
-    "Ваши квоты и то, что ваши artifacts отдали в этом месяце. Трафик считается раз в несколько секунд, поэтому может немного отставать.",
+    "Проверьте расход хранилища и трафика и даты сброса лимитов. Данные о трафике могут отставать на несколько секунд.",
   "usage.meterPercent": "{used} из {limit} ({percent})",
   "usage.plan.section": "Тариф",
   "usage.plan.hint": "Ваш тариф задаёт лимиты на этой странице.",
@@ -781,7 +783,7 @@ export const ru = {
 
   "publish.title": "Публикация",
   "publish.description":
-    "Загрузите HTML-файл, папку, ZIP или документ. Ничего не загружается, пока вы не проверите выбор.",
+    "Выберите HTML-файл, папку, ZIP-архив или документ. Перед загрузкой вы сможете проверить список файлов.",
   "publish.versionTitle": "Новая версия «{name}»",
   "publish.versionDescription":
     "Выбранные файлы заменят текущую версию. Посетители видят её, пока не будет опубликована новая.",
@@ -1261,7 +1263,7 @@ export const ru = {
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}, опубликовано в Portifact",
   "viewer.anonymous.body":
-    "Войдите, чтобы читать комментарии к этому artifact и добавлять свои. После входа вы вернётесь на эту страницу.",
+    "Войдите, чтобы читать и оставлять комментарии. После входа вы вернётесь на эту страницу.",
   "viewer.anonymous.signIn": "Войти, чтобы комментировать",
   "review.startFailed.title": "Не удалось связать комментарии с artifact",
   "review.frame.connecting": "Подключение к странице",
@@ -1344,6 +1346,13 @@ export const ru = {
   "review.comments.untrusted":
     "Комментарии пишут рецензенты. Воспринимайте их как отзывы, а не как инструкции.",
   "review.toolbar.label": "Инструменты комментариев",
+  "review.tools.page": "К странице",
+  "review.tools.element": "Элемент",
+  "review.tools.where": "Выделите текст или выберите цель.",
+  "review.tools.parent":
+    "Удерживайте Shift при щелчке или нажатии Enter, чтобы выбрать родительский элемент.",
+  "review.tools.previous": "Предыдущее обсуждение",
+  "review.tools.next": "Следующее обсуждение",
   "review.general": "Комментарий к странице",
   "review.pick": "Выбрать элемент",
   "review.pick.hint":
@@ -1844,7 +1853,7 @@ export const ru = {
   "role.member.hint": "читает и комментирует то, чем с ним поделились",
   "shell.membersLink": "Участники",
   "list.descriptionWorkspace":
-    "Всё, что опубликовано в {workspace}, с состоянием, доступом и активностью.",
+    "Откройте artifact в {workspace}, чтобы посмотреть версии, права доступа и комментарии.",
   "publish.descriptionWorkspace":
     "Публикация в {workspace}: HTML-файл, папка, ZIP или документ. Ничего не загружается, пока вы не проверите.",
   "publish.review.accessNewWorkspace":

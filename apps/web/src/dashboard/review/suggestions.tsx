@@ -226,7 +226,7 @@ export function SuggestEditor({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape and Enter work from every control inside
     <div ref={panel} className="flex flex-col gap-3" onKeyDown={onKeyDown}>
-      <h2 className="text-base font-semibold">
+      <h2 className="border-b border-border pb-2 text-base font-semibold tracking-tight">
         {state.reviewing
           ? t("suggest.editor.reviewTitle")
           : draft
@@ -247,7 +247,9 @@ export function SuggestEditor({
       {save.isError && !humanRefusal(save.error) ? <ActionError error={save.error} /> : null}
       {state.reviewing && edit ? (
         <>
-          <p className="text-sm text-text-muted">{t("suggest.editor.reviewHint")}</p>
+          <p className="text-sm leading-relaxed text-text-muted">
+            {t("suggest.editor.reviewHint")}
+          </p>
           <Tabs
             label={t("suggest.editor.tabs")}
             tabs={[
@@ -572,7 +574,10 @@ export function SuggestionBlock({
 
   const shown = plan.data;
   return (
-    <section aria-label={t("suggest.block.label")} className="flex flex-col gap-2">
+    <section
+      aria-label={t("suggest.block.label")}
+      className="flex min-w-0 flex-col gap-3 rounded-md border border-border-strong p-3 break-words"
+    >
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge emphasis="normal" icon={<PencilLine className="size-3.5" />}>
           {t("suggest.badge")}
@@ -779,7 +784,7 @@ function ChangeItem({ artifactId, item }: { artifactId: string; item: ChangeItem
   const envelope = ShownEnvelope.safeParse(item.envelope);
   const known = (CHANGE_ITEM_STATES as readonly string[]).includes(item.state);
   return (
-    <li className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <li className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-canvas p-3 break-words">
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge emphasis={item.state === "open" ? "strong" : "quiet"}>
           {known ? t(`suggest.changes.state.${item.state as "open"}`) : t("suggest.state.unknown")}

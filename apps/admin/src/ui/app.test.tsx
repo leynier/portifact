@@ -44,6 +44,16 @@ describe("the screens", () => {
     await noViolations(view.container);
   });
 
+  it.each([
+    ["Review reports", "Moderation"],
+    ["View operations", "Operations"],
+  ])("opens %s directly from the overview", async (label, destination) => {
+    renderAt("/");
+    await heading("Overview");
+    fireEvent.click(screen.getByRole("link", { name: label }));
+    await heading(destination);
+  });
+
   it("searches users with the text in the body, never in a URL", async () => {
     const { calls, view } = renderAt("/users");
     await heading("Users");

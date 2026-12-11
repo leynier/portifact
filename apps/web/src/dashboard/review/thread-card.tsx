@@ -264,11 +264,11 @@ export function ThreadCard({
         onPointerLeave={() => onHover(null)}
         onFocus={() => onHover(thread.id)}
         onBlur={onBlur}
-        className={`group/thread flex cursor-pointer flex-col rounded-lg border shadow-sm transition-colors duration-150 current-item:border-text current-item:shadow-raised data-selected:border-text ${
+        className={`group/thread flex min-w-0 scroll-mt-16 cursor-pointer flex-col rounded-lg border shadow-sm transition-colors duration-150 current-item:border-text current-item:shadow-raised data-selected:border-text ${
           resolved ? "border-dashed border-border-strong bg-surface" : "border-border bg-canvas"
         }`}
       >
-        <div className="flex items-start gap-2.5 px-3 pt-3">
+        <div className="flex items-start gap-2 rounded-t-lg border-b border-border bg-surface px-3 py-2.5">
           <h3
             id={titleId}
             className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-xs border border-border-strong px-1.5 text-xs font-semibold tabular-nums ${
@@ -375,7 +375,7 @@ export function ThreadCard({
             </div>
           ) : null}
           {folded || first === undefined ? null : (
-            <ol className="flex flex-col gap-3 border-t border-border pt-3">
+            <ol className="flex flex-col gap-4">
               {(showReplies ? thread.messages : [first]).map((message) => (
                 <MessageItem
                   key={message.id}

@@ -239,21 +239,23 @@ export function StyleEditor({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape and Enter work from every control inside
     <div ref={panel} className="flex flex-col gap-3" onKeyDown={onKeyDown}>
-      <h2 className="text-base font-semibold">
+      <h2 className="border-b border-border pb-2 text-base font-semibold tracking-tight">
         {state.reviewing
           ? t("suggest.editor.reviewTitle")
           : draft
             ? t("draft.style.title")
             : t("suggest.style.title")}
       </h2>
-      <p className="text-sm text-text-muted">
+      <p className="rounded-md border border-border bg-surface p-3 text-sm font-medium break-words">
         <ElementName element={element} />
       </p>
-      <p className="text-sm text-text-muted">{t("suggest.style.never")}</p>
+      <p className="text-xs leading-relaxed text-text-muted">{t("suggest.style.never")}</p>
       {save.isError && !humanRefusal(save.error) ? <ActionError error={save.error} /> : null}
       {state.reviewing && edit ? (
         <>
-          <p className="text-sm text-text-muted">{t("suggest.editor.reviewHint")}</p>
+          <p className="text-sm leading-relaxed text-text-muted">
+            {t("suggest.editor.reviewHint")}
+          </p>
           <Tabs
             label={t("suggest.editor.tabs")}
             tabs={[
@@ -297,7 +299,10 @@ export function StyleEditor({
                   : undefined;
               return (
                 // biome-ignore lint/suspicious/noArrayIndexKey: rows keep their order
-                <li key={index} className="flex flex-col gap-2">
+                <li
+                  key={index}
+                  className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
+                >
                   <Select
                     label={t("suggest.style.property", { number })}
                     value={row.property}

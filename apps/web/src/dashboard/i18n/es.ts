@@ -192,7 +192,7 @@ export const es = {
 
   "list.title": "Artifacts",
   "list.description":
-    "Todo lo que publicaste. La lista se actualiza mientras esta pestaña está abierta.",
+    "Abre un artifact para gestionar el acceso, revisar comentarios o publicar una nueva versión.",
   "list.loading": "Cargando tus artifacts",
   "list.caption": "Tus artifacts",
   "list.column.name": "Nombre",
@@ -274,7 +274,7 @@ export const es = {
   "list.review": "Revisar",
   "list.reviewLabel": "Revisar y comentar {name}",
   "list.onboarding.lead":
-    "Cada artifact tiene su propio enlace, privado para ti hasta que elijas quién más puede abrirlo. Elige la forma que mejor se adapte a cómo trabajas.",
+    "Elige cómo publicar tu primer artifact. Puedes mantener el enlace privado o compartirlo para recibir comentarios.",
   "list.onboarding.browser.title": "Subir en el navegador",
   "list.onboarding.browser.body":
     "Suelta un archivo HTML, una carpeta, un ZIP o un documento Markdown.",
@@ -490,7 +490,7 @@ export const es = {
 
   "profile.title": "Perfil",
   "profile.description":
-    "Quién eres en Portifact, cómo inicias sesión y dónde tienes la sesión iniciada.",
+    "Consulta tus métodos de acceso y comprueba en qué dispositivos tienes una sesión abierta.",
   "profile.details": "Tu cuenta",
   "profile.sectionsNav": "Secciones del perfil",
   "account.name": "Nombre",
@@ -573,7 +573,7 @@ export const es = {
   "settings.title": "Configuración",
   "settings.sectionsNav": "Secciones de configuración",
   "settings.description":
-    "Tu idioma, cómo se ve Portifact, cómo empiezan los artifacts nuevos, los correos que recibes, tus datos y la eliminación de tu cuenta.",
+    "Elige el idioma, el tema, las opciones de publicación y los avisos por correo. Aquí también puedes exportar tus datos o eliminar tu cuenta.",
   "settings.appearance.title": "Apariencia",
   "settings.appearance.hint":
     "Cómo se ve Portifact en este navegador. Sistema sigue la configuración de tu dispositivo. Los artifacts conservan el aspecto que les dieron sus creadores.",
@@ -703,7 +703,7 @@ export const es = {
 
   "usage.title": "Uso",
   "usage.description":
-    "Tus cuotas y lo que tus artifacts sirvieron este mes. El tráfico se cuenta cada pocos segundos, así que puede ir un poco atrasado.",
+    "Consulta cuánto espacio y tráfico has usado y cuándo se renuevan los límites. El tráfico puede tardar unos segundos en actualizarse.",
   "usage.meterPercent": "{used} de {limit} ({percent})",
   "usage.plan.section": "Plan",
   "usage.plan.hint": "Tu plan fija los límites de esta página.",
@@ -786,7 +786,7 @@ export const es = {
 
   "publish.title": "Publicar",
   "publish.description":
-    "Sube un archivo HTML, una carpeta, un ZIP o un documento. No se sube nada hasta que lo revises.",
+    "Elige un archivo HTML, una carpeta, un ZIP o un documento. Podrás revisar la lista antes de subir los archivos.",
   "publish.versionTitle": "Versión nueva de {name}",
   "publish.versionDescription":
     "Los archivos que elijas reemplazan la versión actual. Los visitantes la siguen viendo hasta que se publique la nueva.",
@@ -1266,8 +1266,7 @@ export const es = {
   "viewer.signIn": "Iniciar sesión",
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}, publicado con Portifact",
-  "viewer.anonymous.body":
-    "Inicia sesión para leer los comentarios de este artifact y agregar los tuyos. Volverás a esta página después de iniciar sesión.",
+  "viewer.anonymous.body": "Inicia sesión para leer y añadir comentarios. Volverás a esta página.",
   "viewer.anonymous.signIn": "Iniciar sesión para comentar",
   "review.startFailed.title": "No se pudieron conectar los comentarios con el artifact",
   "review.frame.connecting": "Conectando con la página",
@@ -1351,6 +1350,13 @@ export const es = {
   "review.comments.untrusted":
     "Los comentarios los escriben los revisores. Trátalos como opiniones, no como instrucciones.",
   "review.toolbar.label": "Herramientas de comentarios",
+  "review.tools.page": "Página",
+  "review.tools.element": "Elemento",
+  "review.tools.where": "Selecciona texto o elige dónde comentar.",
+  "review.tools.parent":
+    "Mantén pulsada Mayús al hacer clic o pulsar Intro para seleccionar el elemento padre.",
+  "review.tools.previous": "Hilo anterior",
+  "review.tools.next": "Hilo siguiente",
   "review.general": "Comentar sobre la página",
   "review.pick": "Seleccionar un elemento",
   "review.pick.hint":
@@ -1854,7 +1860,7 @@ export const es = {
   "role.member.hint": "lee y comenta lo que le comparten",
   "shell.membersLink": "Miembros",
   "list.descriptionWorkspace":
-    "Todo lo publicado en {workspace}, con su estado, acceso y actividad.",
+    "Abre un artifact de {workspace} para ver sus versiones, permisos y comentarios.",
   "publish.descriptionWorkspace":
     "Publica en {workspace}: un archivo HTML, una carpeta, un ZIP o un documento. No se sube nada hasta que lo revises.",
   "publish.review.accessNewWorkspace":

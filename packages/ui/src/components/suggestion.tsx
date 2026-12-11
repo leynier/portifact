@@ -185,7 +185,7 @@ export function ModeSwitch<T extends string>({
   return (
     <fieldset
       aria-label={label}
-      className="inline-flex rounded-sm border border-border-strong p-0.5"
+      className="flex min-w-0 flex-wrap gap-1 rounded-md border border-border bg-surface p-1"
     >
       {options.map((option) => (
         <button
@@ -195,7 +195,7 @@ export function ModeSwitch<T extends string>({
           aria-label={option.name}
           disabled={option.disabled}
           onClick={() => onChange(option.value)}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xs px-3 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-55 disabled:hover:bg-transparent aria-pressed:bg-surface-inverse aria-pressed:text-text-inverse"
+          className="inline-flex min-h-11 min-w-11 flex-1 flex-wrap items-center justify-center gap-1 rounded-sm px-1 py-1 text-sm break-words font-medium text-text hover:bg-surface-hover disabled:opacity-55 disabled:hover:bg-transparent aria-pressed:bg-surface-inverse aria-pressed:text-text-inverse"
         >
           {option.icon ? (
             <span aria-hidden="true" className="inline-flex">

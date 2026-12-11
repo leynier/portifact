@@ -46,7 +46,10 @@ function overrideText(override: NonNullable<AdminBudget["override"]>): string {
 
 export function BudgetPanel({ budget }: { budget: AdminBudget | null }) {
   return (
-    <Panel title="Budget" description="The month's projected cost and the protection it sets.">
+    <Panel
+      title="Budget"
+      description="Compare the automatic protection level with the one currently in effect."
+    >
       {budget === null ? (
         <p className="text-sm text-text-muted">No budget state yet: the jobs Worker has not run.</p>
       ) : (
@@ -137,7 +140,7 @@ export function OperationsScreen() {
     <>
       <PageHeader
         title="Operations"
-        description="The budget, the storage reconciliation, email suppressions and custom domains."
+        description="Check budget protection, investigate storage discrepancies and manage email suppressions and custom domains."
       />
       <Stack>
         <ActionsPanel>
@@ -148,7 +151,7 @@ export function OperationsScreen() {
         </Loader>
         <Panel
           title="Storage findings"
-          description="What the storage reconciliation reported. It never deletes or repairs."
+          description="These findings are read-only. The storage check never changes or deletes files."
         >
           <PagedList
             paged={findings}
@@ -192,7 +195,7 @@ export function OperationsScreen() {
         <Columns>
           <Panel
             title="Email suppressions"
-            description="Addresses that bounced or complained, shown masked."
+            description="Delivery stopped after a bounce or complaint. Addresses are masked."
           >
             <PagedList
               paged={suppressions}
@@ -233,7 +236,7 @@ export function OperationsScreen() {
           </Panel>
           <Panel
             title="Blocked domain names"
-            description="Names nobody can attach as a custom domain."
+            description="These names cannot be added as custom domains."
           >
             <PagedList
               paged={blocked}

@@ -177,7 +177,7 @@ export const zhCN: AuthCatalog = {
 
     // login.html
     "login.title": "登录 Portifact",
-    "login.intro": "第一次使用？首次登录会为你创建账号。",
+    "login.intro": "请选择登录方式。首次登录时会自动创建账号。",
     "login.signedInHint": "你可以打开控制台、关闭此页面，或在此浏览器上退出登录。",
     "login.openDashboard": "打开控制台",
     "login.methodsHeading": "登录方式",
@@ -231,7 +231,7 @@ export const zhCN: AuthCatalog = {
     "device.title": "将设备关联到 Portifact",
     "device.eyebrow": "Portifact CLI 和应用",
     "device.heading": "关联设备",
-    "device.intro": "批准 Portifact CLI 或其他向你显示了代码的应用。",
+    "device.intro": "核对终端或应用中显示的代码，并查看所请求的权限。",
     "device.codeLabel": "终端中显示的代码",
     "device.continue": "继续",
     "device.reviewHeading": "批准此次登录？",
@@ -291,7 +291,7 @@ export const zhCN: AuthCatalog = {
     // share.html
     "share.title": "打开共享的 artifact",
     "share.heading": "打开共享的 artifact",
-    "share.passwordIntro": "共享此 artifact 的人为它设置了密码保护。",
+    "share.passwordIntro": "请输入链接分享者提供的密码以打开此 artifact。",
     "share.passwordLabel": "密码",
     "share.humanCheckHint": "多次输入错误密码后，请先确认你是真人，然后再试。",
     "share.open": "打开",

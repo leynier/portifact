@@ -68,6 +68,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useParams, useSearch } from "@tanstack/react-router";
 import {
   AppWindow,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   Crosshair,
   Download,
@@ -651,8 +653,8 @@ function AnonymousViewer({
   const sidebar =
     info.annotations === "off" ? null : (
       <>
-        <h2 className="text-lg font-semibold">{t("review.comments.heading")}</h2>
-        <p className="text-sm">{t("viewer.anonymous.body")}</p>
+        <h2 className="text-lg font-semibold tracking-tight">{t("review.comments.heading")}</h2>
+        <p className="text-sm leading-relaxed text-text-muted">{t("viewer.anonymous.body")}</p>
         <div>
           <a href={loginUrl(here)} className={buttonClasses({ intent: "primary", size: "sm" })}>
             <LogIn aria-hidden="true" className="size-4" />
@@ -996,6 +998,12 @@ function ReviewSession({
   const [offer, setOfferState] = useState<Offer | null>(null);
   const [draft, setDraftState] = useState<Draft>(null);
   const narrow = useMediaQuery(NARROW_SCREEN);
+  const revealArtifact = () => {
+    if (typeof window.matchMedia === "function" && !window.matchMedia(WIDE_SCREEN).matches) {
+      setSidebarOpen(false);
+      frame.current?.focus();
+    }
+  };
   // Selection hints go to screen readers only: a toast for every selection would cover the page.
   const [hint, setHint] = useState("");
   // An inline draft that does not fit beside its selection becomes a bottom sheet, for good.
@@ -1246,6 +1254,7 @@ function ReviewSession({
   }, [suggestKey]);
   const elementPick = suggest.mode === "choosing" ? suggest.pick : null;
   const togglePickFor = (kind: "style" | "structure") => {
+    if (elementPick !== kind) revealArtifact();
     dispatchSuggest({ type: "pick", kind: elementPick === kind ? null : kind });
     if (elementPick !== kind) {
       announce(
@@ -1331,6 +1340,7 @@ function ReviewSession({
     const next = !picking;
     awaitingPick.current = next;
     setPicking(next);
+    if (next) revealArtifact();
     send({ type: "pick", active: next, hint: t("review.pick.hint") });
     if (next) announce(t("review.pick.started"));
   };
@@ -1344,7 +1354,10 @@ function ReviewSession({
   };
   const select = (id: string, show: boolean) => {
     setSelection({ ids: [id], fromFrame: false });
-    if (show) send({ type: "focus", id });
+    if (show) {
+      send({ type: "focus", id });
+      revealArtifact();
+    }
   };
 
   // Where the browser keeps no session in the frame, a public artifact is still shown as it is,
@@ -1565,14 +1578,16 @@ function ReviewSession({
     ) : (
       <>
         {reviewer ? <VerdictPanel key={reviewer.request?.versionId} view={reviewer} /> : null}
-        <h2 className="text-lg font-semibold">{t("review.comments.heading")}</h2>
-        <p className="text-sm text-text-muted">{t("review.comments.untrusted")}</p>
+        <h2 className="text-lg font-semibold tracking-tight">{t("review.comments.heading")}</h2>
+        <p className="-mt-2 text-xs leading-relaxed text-text-muted">
+          {t("review.comments.untrusted")}
+        </p>
         {data ? <ModeNotice artifactId={start.artifactId} state={data} /> : null}
         {canComment ? (
           <div
             role="toolbar"
             aria-label={t("review.toolbar.label")}
-            className="flex flex-wrap gap-2"
+            className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-canvas p-2.5 shadow-sm"
           >
             {/* Drawn as soon as the API offers suggesting, its other modes enabled once the
                 bridge can take them: the switch never appears under the pointer when the page
@@ -1611,53 +1626,74 @@ function ReviewSession({
                 ]}
               />
             ) : null}
-            <Button
-              size="sm"
-              icon={<MessageSquarePlus className="size-4" />}
-              onClick={startGeneral}
-            >
-              {t("review.general")}
-            </Button>
-            {start.type === "site" && state === "connected" ? (
-              <Button
-                size="sm"
-                icon={<Crosshair className="size-4" />}
-                aria-pressed={picking}
-                onClick={togglePick}
-              >
-                {t("review.pick")}
-              </Button>
-            ) : null}
+            {suggest.mode === "off" ? (
+              <>
+                {state === "connected" ? (
+                  <p className="text-sm leading-snug text-text-muted">
+                    {t(picking ? "review.tools.parent" : "review.tools.where")}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2 [&>button]:grow">
+                  <Button
+                    size="sm"
+                    icon={<MessageSquarePlus className="size-4" />}
+                    aria-label={t("review.general")}
+                    onClick={startGeneral}
+                  >
+                    {t("review.tools.page")}
+                  </Button>
+                  {start.type === "site" && state === "connected" ? (
+                    <Button
+                      size="sm"
+                      icon={<Crosshair className="size-4" />}
+                      aria-label={t("review.pick")}
+                      aria-pressed={picking}
+                      onClick={togglePick}
+                    >
+                      {t("review.tools.element")}
+                    </Button>
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm leading-snug text-text-muted">
+                  {t(
+                    elementPick
+                      ? "review.tools.parent"
+                      : purpose === "edit"
+                        ? "draft.mode.on"
+                        : "suggest.hint",
+                  )}
+                </p>
+                <div className="flex flex-wrap gap-2 [&>button]:grow">
+                  <Button
+                    size="sm"
+                    icon={<Paintbrush className="size-4" />}
+                    aria-pressed={elementPick === "style"}
+                    disabled={!canSuggest || suggest.mode !== "choosing"}
+                    onClick={() => togglePickFor("style")}
+                  >
+                    {t("suggest.style.pick")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    icon={<Move className="size-4" />}
+                    aria-pressed={elementPick === "structure"}
+                    disabled={!canSuggest || suggest.mode !== "choosing"}
+                    onClick={() => togglePickFor("structure")}
+                  >
+                    {t("suggest.structure.pick")}
+                  </Button>
+                </div>
+                <TextSearchPanel
+                  start={start}
+                  path={path}
+                  onChoose={(found) => dispatchSuggest({ type: "open-target", target: found })}
+                />
+              </>
+            )}
           </div>
-        ) : null}
-        {suggest.mode !== "off" ? (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              icon={<Paintbrush className="size-4" />}
-              aria-pressed={elementPick === "style"}
-              disabled={!canSuggest || suggest.mode !== "choosing"}
-              onClick={() => togglePickFor("style")}
-            >
-              {t("suggest.style.pick")}
-            </Button>
-            <Button
-              size="sm"
-              icon={<Move className="size-4" />}
-              aria-pressed={elementPick === "structure"}
-              disabled={!canSuggest || suggest.mode !== "choosing"}
-              onClick={() => togglePickFor("structure")}
-            >
-              {t("suggest.structure.pick")}
-            </Button>
-          </div>
-        ) : null}
-        {suggest.mode !== "off" ? (
-          <TextSearchPanel
-            start={start}
-            path={path}
-            onChoose={(found) => dispatchSuggest({ type: "open-target", target: found })}
-          />
         ) : null}
         {canComment && draft && !draft.inline ? (
           <Composer
@@ -1670,6 +1706,17 @@ function ReviewSession({
               closeDraft();
               if (thread) setSelection({ ids: [thread.id], fromFrame: false });
             }}
+          />
+        ) : null}
+        {data ? (
+          <CommentTools
+            start={start}
+            role={data.role}
+            version={version}
+            onVersion={onVersion}
+            filter={filter}
+            onFilter={setFilter}
+            authors={authors}
           />
         ) : null}
         <ThreadList
@@ -1686,23 +1733,14 @@ function ReviewSession({
           located={state === "connected"}
           onSelect={select}
           onHover={hover}
+          onReveal={(id) => items.current.get(id)?.scrollIntoView?.({ block: "nearest" })}
+          onLocate={(id) => send({ type: "focus", id })}
           onClearSelection={() => setSelection(NO_SELECTION)}
           register={(id, element) => {
             if (element) items.current.set(id, element);
             else items.current.delete(id);
           }}
         />
-        {data ? (
-          <CommentTools
-            start={start}
-            role={data.role}
-            version={version}
-            onVersion={onVersion}
-            filter={filter}
-            onFilter={setFilter}
-            authors={authors}
-          />
-        ) : null}
         {ownerSide && start.suggestions === true ? (
           <>
             <DraftPanel start={start} state={ownerDraft} />
@@ -1823,7 +1861,7 @@ function ReviewTabOffer({ artifactId, target }: { artifactId: string; target: Ta
   return (
     <section
       aria-labelledby="review-tab-heading"
-      className="flex flex-col gap-3 rounded-md border border-border-strong p-3"
+      className="flex flex-col gap-3 rounded-md border border-border-strong bg-canvas p-4 shadow-sm"
     >
       <h2 id="review-tab-heading" className="text-base font-semibold">
         {t("review.tab.title")}
@@ -2002,7 +2040,7 @@ function Composer({
   const { form, post, human, error, uploads } = useCreateThread(start, target, humanNeeded, onDone);
   const attaching = useAttachmentsEnabled();
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-border-strong p-3">
+    <div className="flex flex-col gap-3 rounded-md border border-border-strong bg-canvas p-4 shadow-sm">
       <TargetSummary target={target} />
       {error}
       <form.AppForm>
@@ -2219,6 +2257,7 @@ function CommentTools({
   return (
     // Collapsed by default: reading and writing comments come first in the sidebar.
     <Disclosure
+      appearance="inline"
       summary={
         filter.status === "all" && filter.author === "all" && version === "current"
           ? t("review.filter.heading")
@@ -2302,6 +2341,8 @@ interface ThreadListProps {
   onSelect(id: string, show: boolean): void;
   onHover(id: string | null): void;
   onClearSelection(): void;
+  onReveal(id: string): void;
+  onLocate(id: string): void;
   register(id: string, element: HTMLElement | null): void;
 }
 
@@ -2345,6 +2386,30 @@ function ThreadList({
       ? selection.ids.flatMap((id) => byId.get(id) ?? [])
       : [];
   const grouped = new Set(group.map((thread) => thread.id));
+  const current = visible.findIndex((thread) => thread.id === selection.ids[0]);
+  const step = (direction: number) => {
+    const index =
+      current < 0
+        ? direction > 0
+          ? 0
+          : visible.length - 1
+        : (current + direction + visible.length) % visible.length;
+    const next = visible[index];
+    if (!next) return;
+    rest.onSelect(next.id, false);
+    const resolution = rest.resolutions.get(next.id);
+    if (
+      resolution &&
+      resolution.confidence !== "orphaned" &&
+      (next.current || next.region?.currentImage === "unchanged") &&
+      next.target.path === rest.path &&
+      next.target.anchor.kind !== "document" &&
+      rest.located
+    ) {
+      rest.onLocate(next.id);
+    }
+    requestAnimationFrame(() => rest.onReveal(next.id));
+  };
   const card = (thread: AnnotationThreadView) => (
     <ThreadCard
       key={thread.id}
@@ -2376,14 +2441,37 @@ function ThreadList({
           {t("review.comments.refreshFailed")}
         </p>
       ) : null}
-      <p role="status" className="text-sm text-text-muted">
-        {countMessage(t, {
-          loading: threads.isPlaceholderData,
-          total: data.threads.length,
-          shown: shown.length,
-          filtered,
-        })}
-      </p>
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
+        <p role="status" className="text-sm font-medium tabular-nums">
+          {countMessage(t, {
+            loading: threads.isPlaceholderData,
+            total: data.threads.length,
+            shown: shown.length,
+            filtered,
+          })}
+        </p>
+        {visible.length > 1 ? (
+          <div className="flex shrink-0 items-center gap-1">
+            {current >= 0 ? (
+              <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
+                {current + 1} / {visible.length}
+              </span>
+            ) : null}
+            <IconButton
+              size="sm"
+              label={t("review.tools.previous")}
+              icon={<ChevronUp className="size-4" />}
+              onClick={() => step(-1)}
+            />
+            <IconButton
+              size="sm"
+              label={t("review.tools.next")}
+              icon={<ChevronDown className="size-4" />}
+              onClick={() => step(1)}
+            />
+          </div>
+        ) : null}
+      </div>
       {group.length > 1 ? (
         <section
           aria-labelledby="viewer-selected-threads"

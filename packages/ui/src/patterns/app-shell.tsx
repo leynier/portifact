@@ -290,7 +290,7 @@ export function AppShell({
       >
         {/* The page column takes every pixel next to the sidebar, with no cap: wide screens get
             wider tables and more panels per row, never empty gutters. Prose keeps its own measure. */}
-        <div className="w-full px-4 py-8 sm:px-8 lg:px-10 lg:py-10">{children}</div>
+        <div className="w-full px-4 py-6 sm:px-8 lg:px-10 lg:py-8">{children}</div>
       </main>
     </div>
   );
@@ -413,17 +413,25 @@ export interface PageHeaderProps {
 /** The single `h1` of a screen, with optional actions. */
 export function PageHeader({ title, description, actions, back, meta }: PageHeaderProps) {
   return (
-    <div className="mb-8">
+    <div className="mb-6 border-b border-border pb-5">
       {back ? <div className="mb-4 text-sm">{back}</div> : null}
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{title}</h1>
-          {meta ? <div className="mt-3 flex flex-wrap items-center gap-2">{meta}</div> : null}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0 flex-1 basis-72">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="text-2xl font-semibold tracking-tight break-words min-w-0 sm:text-3xl">
+              {title}
+            </h1>
+            {meta ? <div className="flex min-w-0 flex-wrap items-center gap-2">{meta}</div> : null}
+          </div>
           {description ? (
-            <div className="mt-2 max-w-3xl text-sm text-text-muted">{description}</div>
+            <div className="mt-2 max-w-prose text-sm leading-relaxed text-pretty text-text-muted">
+              {description}
+            </div>
           ) : null}
         </div>
-        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+        {actions ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
+        ) : null}
       </div>
     </div>
   );
