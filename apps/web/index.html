@@ -79,30 +79,30 @@
       <!-- Hero -->
       <section class="relative overflow-hidden" aria-labelledby="hero-title">
         <div class="bg-dot-grid pointer-events-none absolute inset-x-0 top-0 h-160" aria-hidden="true"></div>
-        <div class="relative mx-auto max-w-6xl px-4 pt-12 text-center sm:px-6 sm:pt-16">
+        <div class="relative mx-auto max-w-6xl px-4 pt-8 text-center sm:px-6 sm:pt-12">
           <a
             href="#status"
             class="inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-canvas py-1 pr-3 pl-1 text-xs text-text-muted no-underline hover:border-border-strong hover:text-text sm:text-sm"
           >
             <span class="shrink-0 rounded-full border border-dashed border-border-strong px-2 py-0.5 font-medium whitespace-nowrap text-text" data-i18n="landing.hero.badge">Early release</span>
-            <span class="truncate"><span class="sm:hidden" data-i18n="landing.hero.statusShort">See what works today</span><span class="hidden sm:inline" data-i18n="landing.hero.statusLong">Publish, share and review available today</span></span>
+            <span class="min-w-0"><span class="sm:hidden" data-i18n="landing.hero.statusShort">See what works today</span><span class="hidden sm:inline" data-i18n="landing.hero.statusLong">Publish, share and review available today</span></span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-3.5 shrink-0"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </a>
-          <h1 id="hero-title" class="mx-auto mt-7 max-w-4xl text-4xl leading-tight font-semibold tracking-tighter text-balance wrap-break-word hyphens-auto sm:text-5xl sm:leading-none lg:text-6xl">
-            <span class="sr-only" data-i18n="landing.hero.spoken">Share what your agent built. Get feedback it can act on</span>
+          <h1 id="hero-title" class="mx-auto mt-5 max-w-5xl text-3xl leading-tight font-semibold tracking-tighter text-balance wrap-break-word hyphens-auto sm:text-5xl sm:leading-none lg:text-6xl">
+            <span class="sr-only" data-i18n="landing.hero.spoken">Share what your agent built. Review it together</span>
             <span aria-hidden="true">
               <span class="block" data-i18n="landing.hero.titleLead">Share what your agent built</span>
               <span data-typewriter class="grid grid-cols-1 text-text-muted sm:mt-1">
-                <span data-typewriter-phrase data-i18n="landing.hero.phrase1" class="invisible col-start-1 row-start-1">Get feedback it can act on<span class="typing-caret"></span></span>
+                <span data-typewriter-phrase data-i18n="landing.hero.phrase1" class="invisible col-start-1 row-start-1">Review it together<span class="typing-caret"></span></span>
                 <span data-typewriter-phrase data-i18n="landing.hero.phrase2" class="invisible col-start-1 row-start-1">Keep it private by default<span class="typing-caret"></span></span>
                 <span data-typewriter-phrase data-i18n="landing.hero.phrase3" class="invisible col-start-1 row-start-1">Review it line by line<span class="typing-caret"></span></span>
-                <span data-typewriter-phrase data-i18n="landing.hero.phrase4" class="invisible col-start-1 row-start-1">Restore it any time<span class="typing-caret"></span></span>
-                <span class="col-start-1 row-start-1"><span data-typewriter-text data-i18n="landing.hero.typed">Get feedback it can act on</span><span data-typewriter-caret class="typing-caret bg-text transition-opacity motion-safe:animate-blink motion-reduce:hidden data-settled:animate-none data-settled:opacity-0"></span></span>
+                <span data-typewriter-phrase data-i18n="landing.hero.phrase4" class="invisible col-start-1 row-start-1">Keep the same link<span class="typing-caret"></span></span>
+                <span class="col-start-1 row-start-1"><span data-typewriter-text data-i18n="landing.hero.typed">Review it together</span><span data-typewriter-caret class="typing-caret bg-text transition-opacity motion-safe:animate-blink motion-reduce:hidden data-settled:animate-none data-settled:opacity-0"></span></span>
               </span>
             </span>
           </h1>
-          <p class="mx-auto mt-5 max-w-3xl text-lg text-text-muted text-pretty" data-i18n="landing.hero.lead">Publish the plans, reports and prototypes your coding agent produces with a private link, choose exactly who can open them, and collect comments pinned to the exact sentence or element. Your agent reads the threads and revises.</p>
-          <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <p class="mx-auto mt-5 max-w-2xl text-base text-text-muted text-balance sm:text-lg" data-i18n="landing.hero.lead">Publish a plan, report or prototype as a private link. Invite your team to comment directly on the page, then ask your agent to revise it at the same URL.</p>
+          <div class="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
               href="https://app.portifact.com/"
               class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-sm bg-surface-inverse px-6 text-sm font-medium text-text-inverse no-underline transition-opacity hover:opacity-85 sm:w-auto"
@@ -111,15 +111,15 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="size-4"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </a>
             <a
-              href="https://github.com/leynier/portifact"
+              href="#how"
               class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-sm border border-border bg-canvas px-6 text-sm font-medium text-text no-underline transition-colors hover:border-border-strong sm:w-auto"
-              data-i18n="landing.hero.readCode"
-              >Read the code on GitHub</a
+              data-i18n="landing.hero.seeHow"
+              >See how it works</a
             >
           </div>
-                  </div>
+        </div>
 
-        <figure class="relative mx-auto mt-12 max-w-6xl px-4 sm:mt-14 sm:px-6">
+        <figure class="relative mx-auto mt-8 max-w-6xl px-4 sm:mt-10 sm:px-6">
           <div class="grid grid-cols-1 items-center gap-4 rounded-lg border border-border bg-surface p-3 shadow-float sm:p-4 lg:grid-cols-12 lg:gap-5 lg:p-5">
             <div role="img" data-i18n-aria-label="landing.hero.terminalLabel" aria-label="A terminal runs portifact publish on report.html with the name Billing migration. The CLI lists the file, uploads it, makes the new version current and prints the private URL on portifact.dev and the date it expires." class="flex h-full flex-col overflow-hidden rounded-md border border-terminal-border bg-terminal text-left text-terminal-text lg:col-span-4">
               <div class="flex items-center gap-1.5 border-b border-terminal-border px-4 py-3">
@@ -138,15 +138,15 @@
 URL: https://agjuahivbh.portifact.dev/
 Expires: 2026-12-09 14:35 UTC</span><!-- /shots:hero-terminal --></pre>
             </div>
-            <picture class="block min-w-0 overflow-hidden rounded-md border border-border motion-safe:animate-rise motion-safe:animate-delay-12 lg:col-span-8">
+            <picture class="order-first block min-w-0 overflow-hidden rounded-md border border-border lg:order-last lg:col-span-8">
               <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="./src/assets/landing/hero-viewer-dark.webp 1100w, ./src/assets/landing/hero-viewer-dark@2x.webp 2200w" sizes="(min-width: 1024px) 700px, 100vw" />
               <img src="./src/assets/landing/hero-viewer-light.webp" srcset="./src/assets/landing/hero-viewer-light.webp 1100w, ./src/assets/landing/hero-viewer-light@2x.webp 2200w" sizes="(min-width: 1024px) 700px, 100vw" width="1100" height="680" data-i18n-alt="landing.hero.screenshotAlt" alt="The Portifact viewer showing the Billing migration report. The Portifact bar at the top has the artifact&#39;s name, version 1 and a Comments button with one thread. In the report, the sentence Writes switch over only after seven days without errors is highlighted, and the comments sidebar shows Ana Lopez&#39;s question about it with the owner&#39;s reply." decoding="async" fetchpriority="high" class="block h-auto w-full" />
             </picture>
           </div>
-          <figcaption class="mt-4 text-center text-sm text-text-muted" data-i18n="landing.hero.caption">Publish from the terminal, review in the browser. Open source under AGPL-3.0.</figcaption>
+          <figcaption class="mt-4 text-center text-sm text-text-muted" data-i18n="landing.hero.caption">Ana highlights the seven-day wait in the migration report and asks if three days would be enough.</figcaption>
         </figure>
 
-        <div id="agents" class="mx-auto max-w-6xl px-4 pt-16 pb-20 sm:px-6 sm:pb-24">
+        <div id="agents" class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
           <p id="agents-title" class="text-center font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.agents.title">Works with the agents you already use</p>
           <ul class="mt-6 grid grid-cols-2 gap-2 text-sm font-medium text-text-muted sm:grid-cols-3 sm:text-base lg:grid-cols-6" aria-labelledby="agents-title">
             <li class="flex min-w-0 items-center justify-center gap-2 px-2 py-2"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="size-4.5 shrink-0"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z" /></svg><span class="truncate">Claude Code</span></li>
@@ -166,13 +166,77 @@ Expires: 2026-12-09 14:35 UTC</span><!-- /shots:hero-terminal --></pre>
         </div>
       </section>
 
+      <!-- Flow -->
+      <section id="how" class="border-y border-border bg-backdrop" aria-labelledby="how-title">
+        <div class="mx-auto grid max-w-6xl gap-8 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-5 lg:gap-16">
+          <div class="max-w-2xl lg:col-span-2">
+            <p class="font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.how.eyebrow">How it works</p>
+            <h2 id="how-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.how.title">One report, one link, every revision</h2>
+            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.how.lead">Follow the billing migration report from the first draft to Ana’s question and the next version.</p>
+            <a href="#review" class="mt-6 inline-flex items-center gap-2 text-sm font-medium text-text hover:no-underline"><span data-i18n="landing.how.review">See a review in context</span><span aria-hidden="true">↓</span></a>
+          </div>
+          <ol class="divide-y divide-border border-y border-border lg:col-span-3">
+            <li class="flex items-start gap-4 py-5">
+              <span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-canvas font-mono text-sm font-semibold">1</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold" data-i18n="landing.how.write.title">Your agent writes</h3>
+                  <code class="font-mono text-xs text-text-muted">report.html</code>
+                </div>
+                <p class="mt-1 text-sm text-text-muted" data-i18n="landing.how.write.body">Your agent saves the migration plan as an HTML report.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-4 py-5">
+              <span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-canvas font-mono text-sm font-semibold">2</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold" data-i18n="landing.how.publish.title">Publish it</h3>
+                  <code class="font-mono text-xs text-text-muted">portifact publish</code>
+                </div>
+                <p class="mt-1 text-sm text-text-muted" data-i18n="landing.how.publish.body">Publish the file to get a private link you can open in any browser.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-4 py-5">
+              <span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-canvas font-mono text-sm font-semibold">3</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold" data-i18n="landing.how.share.title">Share it</h3>
+                  <code class="font-mono text-xs text-text-muted">portifact access add</code>
+                </div>
+                <p class="mt-1 text-sm text-text-muted" data-i18n="landing.how.share.body">Invite Ana by email and turn on comments for the report.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-4 py-5">
+              <span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-full border border-border-strong bg-canvas font-mono text-sm font-semibold">4</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold" data-i18n="landing.how.collect.title">Collect comments</h3>
+                  <code class="font-mono text-xs text-text-muted" data-i18n="landing.how.collect.label">review mode</code>
+                </div>
+                <p class="mt-1 text-sm text-text-muted" data-i18n="landing.how.collect.body">Ana selects the sentence about the seven-day wait and asks about a shorter window.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-4 py-5">
+              <span aria-hidden="true" class="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-inverse text-text-inverse font-mono text-sm font-semibold">5</span>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold" data-i18n="landing.how.revise.title">Your agent revises</h3>
+                  <code class="font-mono text-xs text-text-muted">annotations export</code>
+                </div>
+                <p class="mt-1 text-sm text-text-muted" data-i18n="landing.how.revise.body">Ask your agent to read the thread, clarify the timing and update the report at the same link.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
       <!-- Three ways in -->
-      <section id="interfaces" class="border-y border-border bg-backdrop" aria-labelledby="interfaces-title">
+      <section id="interfaces" aria-labelledby="interfaces-title">
         <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
           <div class="max-w-2xl">
             <p class="font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.interfaces.eyebrow">Three ways in</p>
-            <h2 id="interfaces-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.interfaces.title">One set of rules, wherever you work</h2>
-            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.interfaces.lead">The CLI, the remote MCP server and the web dashboard sit on the same domain layer. An operation runs the same permission checks, quotas, states and errors wherever you start it, so your agent and your team always see the same thing.</p>
+            <h2 id="interfaces-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.interfaces.title">Start in one place, pick up in another</h2>
+            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.interfaces.lead">Publish from the terminal, manage access in the dashboard and ask your agent to read the comments through MCP. All three use the same permissions.</p>
           </div>
 
           <div class="mt-10 grid w-full grid-cols-3 gap-1 rounded-md border border-border bg-canvas p-1 sm:inline-grid sm:w-auto" role="tablist" data-i18n-aria-label="landing.interfaces.tabsLabel" aria-label="Ways to use Portifact">
@@ -292,57 +356,13 @@ Portifact bar  on
         </div>
       </section>
 
-      <!-- Flow -->
-      <section id="how" aria-labelledby="how-title">
-        <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
-          <div class="max-w-2xl">
-            <p class="font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.how.eyebrow">How it works</p>
-            <h2 id="how-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.how.title">From agent output to feedback, in one loop</h2>
-            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.how.lead">No zip files, screenshots or pasted walls of text. The work stays where it was made, and the comments come back to the agent that made it.</p>
-          </div>
-          <ol class="relative mt-14 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <li class="flex flex-col rounded-md border border-border bg-surface-raised p-5">
-              <span class="flex size-8 items-center justify-center rounded-full border border-border-strong font-mono text-sm font-semibold">1</span>
-              <h3 class="mt-5 font-semibold" data-i18n="landing.how.write.title">Your agent writes</h3>
-              <p class="mt-2 text-sm text-text-muted" data-i18n="landing.how.write.body">A plan, a progress report or a prototype lands on disk as HTML, Markdown or text.</p>
-              <code class="mt-auto block truncate pt-5 font-mono text-xs text-text-muted">report.html</code>
-            </li>
-            <li class="flex flex-col rounded-md border border-border bg-surface-raised p-5">
-              <span class="flex size-8 items-center justify-center rounded-full border border-border-strong font-mono text-sm font-semibold">2</span>
-              <h3 class="mt-5 font-semibold" data-i18n="landing.how.publish.title">Publish it</h3>
-              <p class="mt-2 text-sm text-text-muted" data-i18n="landing.how.publish.body">One command or one tool call returns a private URL on its own origin.</p>
-              <code class="mt-auto block truncate pt-5 font-mono text-xs text-text-muted">portifact publish</code>
-            </li>
-            <li class="flex flex-col rounded-md border border-border bg-surface-raised p-5">
-              <span class="flex size-8 items-center justify-center rounded-full border border-border-strong font-mono text-sm font-semibold">3</span>
-              <h3 class="mt-5 font-semibold" data-i18n="landing.how.share.title">Share it</h3>
-              <p class="mt-2 text-sm text-text-muted" data-i18n="landing.how.share.body">Open it to the people who should see it, and nobody else.</p>
-              <code class="mt-auto block truncate pt-5 font-mono text-xs text-text-muted">portifact access add</code>
-            </li>
-            <li class="flex flex-col rounded-md border border-border bg-surface-raised p-5">
-              <span class="flex size-8 items-center justify-center rounded-full border border-border-strong font-mono text-sm font-semibold">4</span>
-              <h3 class="mt-5 font-semibold" data-i18n="landing.how.collect.title">Collect comments</h3>
-              <p class="mt-2 text-sm text-text-muted" data-i18n="landing.how.collect.body">Reviewers select a sentence or an element and start a thread on it.</p>
-              <code class="mt-auto block truncate pt-5 font-mono text-xs text-text-muted" data-i18n="landing.how.collect.label">review mode</code>
-            </li>
-            <li class="flex flex-col rounded-md border border-text bg-surface-inverse p-5 text-text-inverse sm:col-span-2 lg:col-span-1">
-              <span class="flex size-8 items-center justify-center rounded-full bg-canvas font-mono text-sm font-semibold text-text">5</span>
-              <h3 class="mt-5 font-semibold" data-i18n="landing.how.revise.title">Your agent revises</h3>
-              <p class="mt-2 text-sm opacity-80" data-i18n="landing.how.revise.body">It exports the threads, applies the changes and publishes again at the same URL.</p>
-              <code class="mt-auto block truncate pt-5 font-mono text-xs opacity-80">annotations export</code>
-            </li>
-          </ol>
-          <p class="mt-6 text-sm text-text-muted" data-i18n="landing.how.note">The steps show CLI commands, and the dashboard does each of them too. Through MCP your agent publishes documents and reads the threads; changing access stays with the CLI and the dashboard.</p>
-        </div>
-      </section>
-
       <!-- Access -->
       <section id="access" class="border-y border-border bg-backdrop" aria-labelledby="access-title">
         <div class="mx-auto grid grid-cols-1 max-w-6xl items-center gap-14 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-2">
           <div>
             <p class="font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.access.eyebrow">Access control</p>
             <h2 id="access-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.access.title">Private until you decide otherwise</h2>
-            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.access.lead">Every new artifact starts visible only to you. Widen the circle one step at a time, and narrow it again whenever you want.</p>
+            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.access.lead">Keep a draft to yourself, invite a few reviewers or make it public. You can change access without changing the link.</p>
             <dl class="mt-8 divide-y divide-border border-y border-border">
               <div class="flex gap-4 py-4">
                 <dt class="flex w-28 shrink-0 items-center gap-2 font-semibold">
@@ -414,8 +434,8 @@ Portifact bar  on
         <div class="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
           <div class="max-w-2xl">
             <p class="font-mono text-xs tracking-widest text-text-muted uppercase" data-i18n="landing.review.eyebrow">Review and annotations</p>
-            <h2 id="review-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.review.title">Feedback pinned to the exact thing it is about</h2>
-            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.review.lead">Turn on review mode and reviewers comment right on the artifact. Your agent gets every thread with its anchor, ready to act on.</p>
+            <h2 id="review-title" class="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="landing.review.title">Point to the sentence or the button</h2>
+            <p class="mt-4 text-lg text-text-muted text-pretty" data-i18n="landing.review.lead">Select text or an element on the page to start a thread. Your agent can read the conversation and see exactly what it refers to.</p>
           </div>
 
           <figure class="mt-12">
@@ -1021,7 +1041,7 @@ Good call. I asked the agent to change it.
       <!-- Final call to action -->
       <section class="relative overflow-hidden bg-terminal text-terminal-text" aria-labelledby="cta-title">
         <div class="mx-auto max-w-6xl px-4 py-24 text-center sm:px-6 sm:py-32">
-          <h2 id="cta-title" class="mx-auto max-w-3xl text-4xl font-semibold tracking-tighter text-balance sm:text-5xl" data-i18n="landing.cta.title">Give your agent's work a home</h2>
+          <h2 id="cta-title" class="mx-auto max-w-3xl text-4xl font-semibold tracking-tighter text-balance sm:text-5xl" data-i18n="landing.cta.title">Share your first draft</h2>
           <p class="mx-auto mt-5 max-w-xl text-lg text-terminal-muted text-pretty" data-i18n="landing.cta.lead">Install the CLI and the skill, connect the MCP server or sign in to the dashboard.</p>
           <div class="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a href="#install" class="inline-flex h-11 w-full items-center justify-center rounded-sm bg-terminal-text px-6 text-sm font-medium text-terminal no-underline transition-opacity hover:opacity-85 sm:w-auto" data-i18n="landing.cta.install">Install Portifact</a>
