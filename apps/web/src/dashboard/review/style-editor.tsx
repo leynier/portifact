@@ -18,25 +18,37 @@ import {
   type StyleProperty,
 } from "@portifact/contracts";
 import { tokens } from "@portifact/domain/suggestion-display";
-import { Button, Select, Tabs, TextArea, TextInput, TypedText } from "@portifact/ui";
+import { Button, Tabs, TextArea, TypedText } from "@portifact/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, X } from "lucide-react";
-import { type Dispatch, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  Ban,
+  Check,
+  ChevronDown,
+  Italic,
+  Palette,
+  Pipette,
+  Radius,
+  RotateCcw,
+  Strikethrough,
+  Type,
+  Underline,
+} from "lucide-react";
+import { type Dispatch, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
 import { useHumanCheck } from "./human-check.tsx";
-import {
-  editOf,
-  type SuggestAction,
-  type SuggestState,
-  styleRowProblem,
-} from "./suggest-session.ts";
+import { editOf, type StyleRow, type SuggestAction, type SuggestState } from "./suggest-session.ts";
 import { TypedSentence, UnsavedPreview, useDiffLabels } from "./suggestions.tsx";
 import { ActionError, bodyError, humanRefusal } from "./thread-card.tsx";
 import { applyThread, threadsQuery } from "./use-threads.ts";
 
 type T = ReturnType<typeof useT>;
 
-const KEYWORD_PROPERTIES: Readonly<Record<string, readonly string[]>> = STYLE_KEYWORDS;
 const isKnown = (property: string): property is StyleProperty =>
   (STYLE_PROPERTY_NAMES as readonly string[]).includes(property);
 
@@ -207,7 +219,7 @@ export function StyleEditor({
   useEffect(() => {
     // Placed (and so visible) only after it mounts: focus once more on the next frame.
     const focus = () => {
-      const field = panel.current?.querySelector<HTMLElement>("input, button[role='combobox']");
+      const field = panel.current?.querySelector<HTMLElement>("button[aria-expanded]");
       if (field && document.activeElement !== field) field.focus();
     };
     focus();
@@ -238,6 +250,7 @@ export function StyleEditor({
     if (
       event.key === "Enter" &&
       event.target instanceof HTMLInputElement &&
+      event.target.type === "text" &&
       !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
@@ -257,7 +270,7 @@ export function StyleEditor({
             ? t("draft.style.title")
             : t("suggest.style.title")}
       </h2>
-      <p className="rounded-md border border-border bg-surface p-3 text-sm font-medium break-words">
+      <p className="rounded-md border-l-2 border-border-strong bg-surface px-3 py-2 text-sm font-medium break-words">
         <ElementName element={element} />
       </p>
       <p className="text-xs leading-relaxed text-text-muted">{t("suggest.style.never")}</p>
@@ -297,109 +310,7 @@ export function StyleEditor({
         </>
       ) : (
         <>
-          <ol aria-label={t("suggest.style.changes")} className="flex flex-col gap-3">
-            {rows.map((row, index) => {
-              const number = index + 1;
-              const problem = row.after === "" ? null : styleRowProblem(rows, index);
-              const duplicate = styleRowProblem(rows, index) === "duplicate";
-              const keywords = KEYWORD_PROPERTIES[row.property];
-              const error = duplicate
-                ? t("suggest.style.duplicate")
-                : problem === "invalid"
-                  ? t("suggest.style.invalid")
-                  : undefined;
-              return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows keep their order
-                <li
-                  key={index}
-                  className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
-                >
-                  <Select
-                    label={t("suggest.style.property", { number })}
-                    value={row.property}
-                    options={STYLE_PROPERTY_NAMES.map((property) => ({
-                      value: property,
-                      label: propertyLabel(t, property),
-                    }))}
-                    error={duplicate ? error : undefined}
-                    onChange={(property) =>
-                      dispatch({
-                        type: "style",
-                        index,
-                        change: { property, after: KEYWORD_PROPERTIES[property]?.[0] ?? "" },
-                      })
-                    }
-                  />
-                  {keywords ? (
-                    <Select
-                      label={t("suggest.style.value", { number })}
-                      value={keywords.includes(row.after) ? row.after : (keywords[0] as string)}
-                      options={keywords.map((value) => ({ value, label: value }))}
-                      onChange={(after) => dispatch({ type: "style", index, change: { after } })}
-                    />
-                  ) : (
-                    <div className="flex min-w-0 items-end gap-2">
-                      <div className="min-w-0 flex-1">
-                        <TextInput
-                          label={t("suggest.style.value", { number })}
-                          description={valueHint(t, row.property)}
-                          value={row.after}
-                          error={duplicate ? undefined : error}
-                          autoComplete="off"
-                          spellCheck={false}
-                          onChange={(event) =>
-                            dispatch({
-                              type: "style",
-                              index,
-                              change: { after: event.target.value.trim().toLowerCase() },
-                            })
-                          }
-                        />
-                      </div>
-                      {row.property === "color" || row.property === "background-color" ? (
-                        <input
-                          type="color"
-                          aria-label={`${t("feedback.color")} · ${propertyLabel(t, row.property)}`}
-                          className="size-11 shrink-0 cursor-pointer rounded-md border border-border-strong bg-canvas p-1"
-                          value={pickerValue(row.after)}
-                          onChange={(event) =>
-                            dispatch({
-                              type: "style",
-                              index,
-                              change: { after: event.currentTarget.value },
-                            })
-                          }
-                        />
-                      ) : null}
-                    </div>
-                  )}
-                  {rows.length > 1 ? (
-                    <div>
-                      <Button
-                        size="sm"
-                        intent="ghost"
-                        icon={<X className="size-4" />}
-                        aria-label={t("suggest.style.remove", { number })}
-                        onClick={() => dispatch({ type: "style-remove", index })}
-                      >
-                        {t("suggest.style.removeShort")}
-                      </Button>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
-          <div>
-            <Button
-              size="sm"
-              icon={<Plus className="size-4" />}
-              disabled={rows.length >= EDIT_LIMITS.styleChangesMax}
-              onClick={() => dispatch({ type: "style-add" })}
-            >
-              {t("suggest.style.add")}
-            </Button>
-          </div>
+          <StyleInspector rows={rows} dispatch={dispatch} />
           {draft ? null : (
             <TextArea
               label={t("suggest.editor.note")}
@@ -422,6 +333,274 @@ export function StyleEditor({
           </div>
         </>
       )}
+    </div>
+  );
+}
+const sections = [
+  ["paint", ["color", "background-color"]],
+  [
+    "type",
+    [
+      "font-size",
+      "font-weight",
+      "font-style",
+      "text-align",
+      "letter-spacing",
+      "text-decoration-line",
+      "text-transform",
+    ],
+  ],
+  ["shape", ["border-radius"]],
+] as const;
+
+const options = {
+  "font-style": [
+    ["normal", "normal", "Aa"],
+    ["italic", "italic", <Italic key="italic" size={16} />],
+  ],
+  "text-align": [
+    ["left", "left", <AlignLeft key="left" size={16} />],
+    ["center", "center", <AlignCenter key="center" size={16} />],
+    ["right", "right", <AlignRight key="right" size={16} />],
+    ["justify", "justify", <AlignJustify key="justify" size={16} />],
+    ["start", "start", <ArrowLeftToLine key="start" size={16} />],
+    ["end", "end", <ArrowRightToLine key="end" size={16} />],
+  ],
+  "text-decoration-line": [
+    ["none", "none", <Ban key="none" size={14} />],
+    ["underline", "underline", <Underline key="underline" size={16} />],
+    ["line-through", "strike", <Strikethrough key="strike" size={16} />],
+    [
+      "overline",
+      "overline",
+      <span key="over" className="overline">
+        A
+      </span>,
+    ],
+  ],
+  "text-transform": [
+    ["none", "none", <Ban key="none" size={14} />],
+    ["uppercase", "upper", "AA"],
+    ["lowercase", "lower", "aa"],
+    ["capitalize", "caps", "Aa"],
+  ],
+} as const;
+
+function StyleInspector({
+  rows,
+  dispatch,
+}: {
+  rows: readonly StyleRow[];
+  dispatch: Dispatch<SuggestAction>;
+}) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(
+    () =>
+      new Set(
+        sections
+          .filter(
+            ([name, props]) =>
+              name === "paint" || props.some((p) => rows.some((r) => r.property === p)),
+          )
+          .map(([name]) => name),
+      ),
+  );
+  const full = rows.length >= EDIT_LIMITS.styleChangesMax;
+  return (
+    <div className="flex min-w-0 flex-col divide-y divide-border">
+      <div className="flex items-center justify-between gap-2 pb-2 text-xs text-text-muted">
+        <span>{full ? t("inspector.limit") : t("suggest.style.changes")}</span>
+        <span className="shrink-0 tabular-nums">
+          {rows.length} / {EDIT_LIMITS.styleChangesMax}
+        </span>
+      </div>
+      {sections.map(([name, properties]) => {
+        const Icon = { paint: Palette, type: Type, shape: Radius }[name];
+        const open = expanded.has(name);
+        const changed = rows.filter((row) => properties.some((p) => p === row.property));
+        const invalid = changed.some((row) => checkStyle(row.property, row.after) !== true);
+        return (
+          <div key={name} className="min-w-0">
+            <button
+              type="button"
+              aria-expanded={open}
+              className="flex min-h-11 w-full items-center gap-2 rounded-sm px-1 text-left text-sm font-semibold hover:bg-surface-hover"
+              onClick={() =>
+                setExpanded((current) => {
+                  const next = new Set(current);
+                  if (open) next.delete(name);
+                  else next.add(name);
+                  return next;
+                })
+              }
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span className="min-w-0 flex-1">{t(`inspector.${name}`)}</span>
+              {changed.length ? (
+                <span className="rounded-sm bg-surface-inverse px-1.5 text-xs text-text-inverse">
+                  {invalid ? "!" : changed.length}
+                </span>
+              ) : null}
+              <ChevronDown size={16} className={open ? "" : "-rotate-90"} aria-hidden="true" />
+            </button>
+            {open ? (
+              <div className="space-y-2 pb-3">
+                {properties.map((property) => {
+                  const value = rows.find((row) => row.property === property)?.after ?? "";
+                  const update = (after: string) => dispatch({ type: "style", property, after });
+                  return (
+                    <PropertyControl
+                      key={property}
+                      property={property}
+                      value={value}
+                      update={update}
+                      disabled={full && !value}
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PropertyControl({
+  property,
+  value,
+  update,
+  disabled,
+}: {
+  property: StyleProperty;
+  value: string;
+  update: (value: string) => void;
+  disabled: boolean;
+}) {
+  const t = useT();
+  const id = useId();
+  const label = propertyLabel(t, property);
+  const invalid = !!value && checkStyle(property, value) !== true;
+  const color = property === "color" || property === "background-color";
+  const choices =
+    property === "font-style" ||
+    property === "text-align" ||
+    property === "text-decoration-line" ||
+    property === "text-transform"
+      ? options[property]
+      : null;
+  const control =
+    "min-h-9 w-full min-w-0 rounded-sm border border-border-strong bg-canvas px-2 text-sm hover:border-text";
+  const hint = valueHint(t, property);
+  const wide =
+    property === "text-align" ||
+    property === "text-decoration-line" ||
+    property === "text-transform";
+  return (
+    <div className={`clear-both min-w-0 ${disabled ? "opacity-55" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          id={id}
+          className={`min-w-0 text-sm break-words ${wide ? "basis-full" : "flex-1 basis-20"} ${value ? "font-medium" : "text-text-muted"}`}
+        >
+          {label}
+        </span>
+        <div className={`flex min-w-0 items-center gap-1 ${wide ? "w-full" : "flex-1 basis-36"}`}>
+          {choices ? (
+            <fieldset
+              aria-labelledby={id}
+              className="flex min-w-0 flex-1 flex-wrap gap-0.5 rounded-sm border border-border bg-surface p-0.5"
+            >
+              {choices.map(([keyword, key, icon]) => (
+                <button
+                  key={keyword}
+                  type="button"
+                  disabled={disabled}
+                  title={t(`inspector.${key}`)}
+                  aria-label={t(`inspector.${key}`)}
+                  aria-pressed={value === keyword}
+                  className="flex min-h-8 min-w-8 flex-1 items-center justify-center rounded-xs text-sm hover:bg-surface-hover aria-pressed:bg-surface-inverse aria-pressed:text-text-inverse"
+                  onClick={() => update(value === keyword ? "" : keyword)}
+                >
+                  {icon}
+                </button>
+              ))}
+            </fieldset>
+          ) : property === "font-weight" ? (
+            <select
+              aria-labelledby={id}
+              disabled={disabled}
+              className={control}
+              value={value}
+              onChange={(event) => update(event.currentTarget.value)}
+            >
+              <option value="">–</option>
+              {STYLE_KEYWORDS["font-weight"].map((weight) => (
+                <option key={weight} value={weight}>
+                  {weight === "normal" || weight === "bold" ? t(`inspector.${weight}`) : weight}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <>
+              {color ? (
+                <div className="relative size-9 shrink-0 rounded-sm border border-border-strong bg-canvas focus-within:ring-2 focus-within:ring-text">
+                  {!value || invalid ? (
+                    <Pipette
+                      size={16}
+                      className="pointer-events-none absolute inset-0 m-auto"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <input
+                    type="color"
+                    aria-label={`${t("feedback.color")} · ${label}`}
+                    disabled={disabled}
+                    className={`size-full cursor-pointer rounded-sm bg-canvas p-0.5 ${!value || invalid ? "opacity-0" : ""}`}
+                    value={pickerValue(value)}
+                    onChange={(e) => update(e.currentTarget.value)}
+                  />
+                </div>
+              ) : null}
+              <input
+                aria-labelledby={id}
+                disabled={disabled}
+                aria-invalid={invalid}
+                aria-describedby={invalid ? id + "-error" : undefined}
+                title={hint}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                inputMode={color || property === "letter-spacing" ? "text" : "numeric"}
+                placeholder={color ? "#RRGGBB" : "–"}
+                className={control + " font-mono aria-invalid:border-text"}
+                value={color ? value : value.replace(/^(\d+)px$/, "$1")}
+                onChange={(e) => {
+                  const raw = e.currentTarget.value.trim().toLowerCase();
+                  update(!color && /^\d+$/.test(raw) ? raw + "px" : raw);
+                }}
+              />
+              {color ? null : <span className="text-xs text-text-muted">px</span>}
+            </>
+          )}
+          <button
+            type="button"
+            className="flex size-7 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-surface-hover hover:text-text disabled:invisible"
+            aria-label={`${t("inspector.reset")} · ${label}`}
+            title={t("inspector.reset")}
+            disabled={!value}
+            onClick={() => update("")}
+          >
+            <RotateCcw size={14} />
+          </button>
+        </div>
+      </div>
+      {invalid ? (
+        <p id={id + "-error"} role="alert" className="mt-1 text-xs">
+          {t("suggest.style.invalid")} {hint}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -1348,11 +1348,6 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
     return screen.findByRole("region", { name: "Suggest a style for the element" });
   }
 
-  async function chooseOption(scope: HTMLElement, name: string, option: string) {
-    fireEvent.click(within(scope).getByRole("combobox", { name }));
-    fireEvent.click(await screen.findByRole("option", { name: option }));
-  }
-
   it("picks an element, checks each value against the allowlist and saves the exact style", async () => {
     const { container } = await open();
     const { nonce } = await connect();
@@ -1361,15 +1356,16 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
     expect(wholeText(panel, "p", "The p element with the text Hello brave new world")).toHaveLength(
       1,
     );
-    const value = within(panel).getByRole("textbox", { name: "New value of property 1" });
+    const value = within(panel).getByRole("textbox", { name: "Text color" });
     fireEvent.change(value, { target: { value: "red;background:url(x)" } });
-    expect(within(panel).getByText("This value is not allowed for this property.")).toBeTruthy();
+    expect(within(panel).getByText(/This value is not allowed for this property/)).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
     fireEvent.change(value, { target: { value: "Navy" } });
-    expect(within(panel).queryByText("This value is not allowed for this property.")).toBeNull();
-    fireEvent.click(within(panel).getByRole("button", { name: "Add a property" }));
-    await chooseOption(panel, "Property 2", "Weight");
-    await chooseOption(panel, "New value of property 2", "bold");
+    expect(within(panel).queryByText(/This value is not allowed for this property/)).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Typography" }));
+    fireEvent.change(within(panel).getByRole("combobox", { name: "Weight" }), {
+      target: { value: "bold" },
+    });
     fireEvent.change(within(panel).getByRole("textbox", { name: "Note" }), {
       target: { value: "Calmer" },
     });
@@ -1429,18 +1425,20 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
     ).toBe("false");
   });
 
-  it("previews the unsaved style, refuses a repeated property and closes on Escape", async () => {
+  it("previews the unsaved style, resets a single change and closes on Escape", async () => {
     await open();
     const { nonce } = await connect();
     await suggestMode();
     const panel = await openStyle(nonce);
-    fireEvent.change(within(panel).getByRole("textbox", { name: "New value of property 1" }), {
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Text color" }), {
       target: { value: "#123456" },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: "Add a property" }));
-    await chooseOption(panel, "Property 2", "Text color");
-    expect(within(panel).getByText("This property is already in the list.")).toBeTruthy();
-    fireEvent.click(within(panel).getByRole("button", { name: "Remove property 2" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Typography" }));
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Text size" }), {
+      target: { value: "104" },
+    });
+    expect(within(panel).getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
+    fireEvent.click(within(panel).getByRole("button", { name: "Reset · Text size" }));
     fireEvent.change(within(panel).getByRole("textbox", { name: "Note" }), {
       target: { value: "Darker" },
     });
@@ -1480,7 +1478,7 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
     const { nonce } = await connect();
     await suggestMode();
     const panel = await openStyle(nonce);
-    fireEvent.change(within(panel).getByRole("textbox", { name: "New value of property 1" }), {
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Text color" }), {
       target: { value: "red" },
     });
     fireEvent.change(within(panel).getByRole("textbox", { name: "Note" }), {
@@ -1509,8 +1507,11 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
     const panel = await openStyle(nonce);
     expect(within(panel).getByRole("heading", { name: "Change the style" })).toBeTruthy();
     expect(within(panel).queryByRole("textbox", { name: "Note" })).toBeNull();
-    await chooseOption(panel, "Property 1", "Alignment");
-    await chooseOption(panel, "New value of property 1", "center");
+    fireEvent.click(within(panel).getByRole("button", { name: "Typography" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Center" }));
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Text size" }), {
+      target: { value: "22" },
+    });
     fireEvent.click(within(panel).getByRole("button", { name: "Review" }));
     fireEvent.click(await within(panel).findByRole("button", { name: "Add to draft" }));
     await screen.findByText("Added to your draft.");
@@ -1521,9 +1522,12 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
           {
             kind: "style",
             target: ELEMENT_TARGET,
-            changes: [{ property: "text-align", before: null, after: "left" }],
+            changes: [
+              { property: "text-align", before: null, after: "center" },
+              { property: "font-size", before: null, after: "22px" },
+            ],
           },
-        ].map((op) => ({ ...op, changes: [{ ...op.changes[0], after: "center" }] })),
+        ],
       },
       baseRevision: null,
       baseIncarnation: null,
@@ -1625,7 +1629,9 @@ describe("Move, duplicate or remove (decision 0027, delivery 4)", () => {
     await suggestMode();
     let panel = await openStructure(nonce);
     expect(within(panel).getByRole("radio", { name: "Move it" })).toHaveProperty("checked", true);
-    expect(within(panel).getByText("No destination chosen yet.")).toBeTruthy();
+    expect(
+      within(panel).getByRole("list", { name: "Proposed order" }).firstElementChild?.textContent,
+    ).toContain("Pick the destination");
     expect(within(panel).getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
     const openedEpoch = (lastMode() as { epoch: number }).epoch;
     fireEvent.click(within(panel).getByRole("button", { name: "Pick the destination" }));
@@ -1710,6 +1716,7 @@ describe("Move, duplicate or remove (decision 0027, delivery 4)", () => {
     const panel = await openStructure(nonce);
     fireEvent.click(within(panel).getByRole("radio", { name: "Remove it" }));
     expect(within(panel).queryByRole("button", { name: "Pick the destination" })).toBeNull();
+    expect(within(panel).getByRole("list", { name: "Proposed order" }).children).toHaveLength(1);
     fireEvent.change(within(panel).getByRole("textbox", { name: "Note" }), {
       target: { value: "Not needed" },
     });
@@ -1728,6 +1735,7 @@ describe("Move, duplicate or remove (decision 0027, delivery 4)", () => {
     ]);
     fireEvent.click(within(panel).getByRole("button", { name: "Edit again" }));
     fireEvent.click(within(panel).getByRole("radio", { name: "Duplicate it" }));
+    expect(within(panel).getByRole("list", { name: "Proposed order" }).children).toHaveLength(2);
     fireEvent.click(within(panel).getByRole("button", { name: "Review" }));
     expect(await within(panel).findByText("Duplicate it right after itself")).toBeTruthy();
   });
