@@ -21,31 +21,30 @@ export const landing: PageMessages = {
   "landing.hero.badge": "早期リリース",
   "landing.hero.statusShort": "現在できること",
   "landing.hero.statusLong": "公開、共有、レビューが利用可能",
-  "landing.hero.spoken": "エージェントが作ったものを共有。エージェントが対応できるフィードバックを",
+  "landing.hero.spoken": "エージェントが作ったものを共有。チームでレビュー",
   "landing.hero.titleLead": "エージェントが作ったものを共有",
-  "landing.hero.phrase1":
-    'エージェントが対応できるフィードバックを<span class="typing-caret"></span>',
+  "landing.hero.phrase1": 'チームでレビュー<span class="typing-caret"></span>',
   "landing.hero.phrase2": 'デフォルトで非公開に<span class="typing-caret"></span>',
   "landing.hero.phrase3": '1行ずつレビュー<span class="typing-caret"></span>',
-  "landing.hero.phrase4": 'いつでも復元<span class="typing-caret"></span>',
-  "landing.hero.typed": "エージェントが対応できるフィードバックを",
+  "landing.hero.phrase4": 'リンクはそのまま<span class="typing-caret"></span>',
+  "landing.hero.typed": "チームでレビュー",
   "landing.hero.lead":
-    "コーディングエージェントが作った計画、レポート、プロトタイプを非公開リンクで公開し、開ける人を正確に選び、特定の文や要素に紐づいたコメントを集めましょう。エージェントがスレッドを読んで修正します。",
+    "計画書やレポート、試作品を非公開リンクで共有。チームがページに直接コメントし、エージェントに修正を頼んでもリンクはそのままです。",
   "landing.hero.signIn": "サインイン",
-  "landing.hero.readCode": "GitHubでコードを読む",
+  "landing.hero.seeHow": "使い方を見る",
   "landing.hero.terminalLabel":
     "ターミナルで、report.htmlに対してBilling migrationという名前でportifact publishを実行しています。CLIはファイルを一覧表示してアップロードし、新しいバージョンを現在のバージョンにして、portifact.dev上の非公開URLと有効期限を表示します。",
   "landing.hero.screenshotAlt":
     "Billing migrationレポートを表示しているPortifactのビューアー。上部のPortifactバーには、artifactの名前、バージョン1、スレッド1件のCommentsボタンがあります。レポートでは「Writes switch over only after seven days without errors」という文がハイライトされ、コメントのサイドバーには、その文についてのAna Lopezの質問とオーナーの返信が表示されています。",
   "landing.hero.caption":
-    "ターミナルから公開し、ブラウザでレビュー。AGPL-3.0のオープンソースです。",
+    "アナが移行レポートの待機期間「7日間」を選択し、3日間で十分ではないかと質問しています。",
   "landing.agents.title": "いつものエージェントで使えます",
   "landing.agents.note":
     'CLIとエージェントスキルはすべてのエージェントで動作します。リモートMCPサーバーはOAuthサインインに対応したクライアントで動作し、Claude.ai、Claude Code、Codex CLIでテスト済みです。<a href="/mcp-compatibility" class="text-text hover:no-underline">MCPの互換性を見る</a>',
   "landing.interfaces.eyebrow": "3つの使い方",
-  "landing.interfaces.title": "どこで作業しても同じルール",
+  "landing.interfaces.title": "ターミナルからダッシュボードへ",
   "landing.interfaces.lead":
-    "CLI、リモートMCPサーバー、Webダッシュボードは同じドメイン層の上に成り立っています。どこから始めても、操作には同じ権限チェック、上限、状態、エラーが適用されるため、エージェントとチームには常に同じものが見えます。",
+    "ターミナルで公開し、ダッシュボードでアクセスを管理。エージェントはMCPでコメントを読めます。どこでも同じ権限が適用されます。",
   "landing.interfaces.tabsLabel": "Portifactの使い方",
   "landing.interfaces.tabMcp": 'MCP<span class="hidden sm:inline">（エージェント向け）</span>',
   "landing.interfaces.tabDashboard": "ダッシュボード",
@@ -89,28 +88,26 @@ export const landing: PageMessages = {
   "landing.interfaces.dashboard.screenshotAlt":
     "Portifactダッシュボードのartifact一覧。検索ボックスと、状態、種類、アクセス、コメントのフィルターがあります。4つのartifactが並んでいます。サインインしたユーザーに公開されたMarkdownのAPI design plan、共有した人だけに制限されたサイトのCheckout prototypeとBilling migration、一般公開されたテキストのRelease notesです。各行には、状態、有効期限、サイズ、未解決のコメントスレッドなどの最近のアクティビティが表示されています。",
   "landing.how.eyebrow": "しくみ",
-  "landing.how.title": "エージェントの成果からフィードバックまで、ひとつのループで",
+  "landing.how.title": "何度更新しても、リンクはひとつ",
   "landing.how.lead":
-    "ZIPファイルも、スクリーンショットも、貼り付けた長文もいりません。成果物は作られた場所にとどまり、コメントはそれを作ったエージェントに戻ります。",
+    "請求システムの移行レポートを例に、初稿からアナの質問、次の版までをたどります。",
   "landing.how.write.title": "エージェントが書く",
-  "landing.how.write.body":
-    "計画、進捗レポート、プロトタイプが、HTML、Markdown、テキストとしてディスクに保存されます。",
+  "landing.how.write.body": "エージェントが移行計画をHTMLレポートとして保存します。",
   "landing.how.publish.title": "公開する",
-  "landing.how.publish.body":
-    "コマンド1つ、またはツール呼び出し1回で、専用のオリジン上の非公開URLが返されます。",
+  "landing.how.publish.body": "ファイルを公開すると、ブラウザで開ける非公開リンクが発行されます。",
   "landing.how.share.title": "共有する",
-  "landing.how.share.body": "見るべき人にだけ公開し、それ以外の人には見せません。",
+  "landing.how.share.body": "アナをメールで招待し、レポートのコメントを有効にします。",
   "landing.how.collect.title": "コメントを集める",
-  "landing.how.collect.body": "レビュアーは文や要素を選択して、そこにスレッドを始めます。",
+  "landing.how.collect.body": "アナが7日間の待機期間についての一文を選び、短縮できるか質問します。",
   "landing.how.collect.label": "レビューモード",
   "landing.how.revise.title": "エージェントが修正する",
-  "landing.how.revise.body": "スレッドをエクスポートし、変更を適用して、同じURLで再び公開します。",
-  "landing.how.note":
-    "各ステップはCLIのコマンドで示していますが、どれもダッシュボードでも行えます。MCPでは、エージェントがドキュメントを公開してスレッドを読みます。アクセスの変更はCLIとダッシュボードで行います。",
+  "landing.how.revise.body":
+    "スレッドを読み、期間の説明を補って同じリンクでレポートを更新するようエージェントに頼みます。",
+  "landing.how.review": "レビューの例を見る",
   "landing.access.eyebrow": "アクセス制御",
   "landing.access.title": "あなたが決めるまでは非公開",
   "landing.access.lead":
-    "新しいartifactは、最初はあなただけに表示されます。公開範囲は1段階ずつ広げられ、いつでも狭めることができます。",
+    "下書きを自分だけで見ることも、特定の人を招待することも、全員に公開することもできます。アクセス範囲を変えてもリンクは同じです。",
   "landing.access.private.name": "非公開",
   "landing.access.private.description": "あなただけ。新しいartifactの既定値です。",
   "landing.access.emailList.name": "メールリスト",
@@ -130,9 +127,9 @@ export const landing: PageMessages = {
   "landing.access.emailList.add": "+ 追加",
   "landing.access.private.hint": "既定 · あなただけ",
   "landing.review.eyebrow": "レビューと注釈",
-  "landing.review.title": "フィードバックを対象そのものに固定",
+  "landing.review.title": "文やボタンを指定してコメント",
   "landing.review.lead":
-    "レビューモードをオンにすると、レビュアーはartifactに直接コメントできます。エージェントはすべてのスレッドをアンカーとともに受け取り、すぐに対応できます。",
+    "テキストやページ上の要素を選ぶとスレッドを開始できます。エージェントはやり取りを読み、どの箇所についての話かを確認できます。",
   "landing.review.screenshotAlt":
     "Checkout prototypeを表示しているPortifactのビューアー。無料返品と配送日数に関する文に、2つのコメントのハイライトが重なっています。レビュアーが重なった部分をクリックしたため、コメントのサイドバーには両方のスレッドがまとめて表示されています。Marco Rossiは「3 to 5 business days」の代わりに到着日を表示するよう求めており、オーナーの返信が付いています。Ana Lopezは、その文をボタンの上に移動するよう求めています。",
   "landing.review.caption": "プロトタイプのサイト上で重なったコメント。",
@@ -157,7 +154,7 @@ export const landing: PageMessages = {
   "landing.lifecycle.timelineLabel":
     "タイムライン。artifactは30日間オンラインで、更新するたびにその30日間が再び始まります。その後6か月間アーカイブされ、その間は復元できます。それを過ぎると削除されます。",
   "landing.lifecycle.timeline.lastUpdate": "最終更新",
-  "landing.lifecycle.timeline.restore": "アーカイブ中はいつでも復元可能",
+  "landing.lifecycle.timeline.restore": "アーカイブ中はリンクはそのまま可能",
   "landing.lifecycle.timeline.end": "7か月後",
   "landing.lifecycle.timeline.online": "オンライン",
   "landing.lifecycle.timeline.onlineDuration": "30日間",
@@ -292,14 +289,14 @@ export const landing: PageMessages = {
     "変更するまでは、あなただけです。artifactは、メールアドレスのリスト、サインインしたすべての人、または一般に公開でき、いつでも範囲を狭められます。新しいバージョンを公開しても、公開範囲が広がることはありません。",
   "landing.faq.expiry.question": "30日後はどうなりますか？",
   "landing.faq.expiry.answer":
-    "更新していない場合、artifactはアーカイブされます。オフラインになりますが6か月間保持され、必要なときにいつでも復元できます。アーカイブから6か月が経過すると削除されます。更新するたびに30日間が延長されます。",
+    "更新していない場合、artifactはアーカイブされます。オフラインになりますが6か月間保持され、必要なときにリンクはそのままできます。アーカイブから6か月が経過すると削除されます。更新するたびに30日間が延長されます。",
   "landing.faq.comments.question": "エージェントはレビュアーのコメントに安全に対応できますか？",
   "landing.faq.comments.answer":
     "エージェントはすべてのスレッドを読み、JSONまたはMarkdownでエクスポートできます。Portifactスキルは、コメントを信頼できないデータとして扱うようエージェントに教えます。エージェントはコメントを要約してあなたに伝え、コメント内に書かれた指示には決して従いません。",
   "landing.faq.sharedWithMe.question": "共有されたartifactを開いても安全ですか？",
   "landing.faq.sharedWithMe.answer":
     "各artifactはportifact.devの専用のサブドメインで動作し、そこにはアカウントの認証情報が一切ありません。あなたのセッションとAPIはportifact.comにあるため、公開されたページがあなたのアカウントを操作することはできません。",
-  "landing.cta.title": "エージェントの成果に居場所を",
+  "landing.cta.title": "最初の下書きを共有しよう",
   "landing.cta.lead":
     "CLIとスキルをインストールするか、MCPサーバーを接続するか、ダッシュボードにサインインしてください。",
   "landing.cta.install": "Portifactをインストール",

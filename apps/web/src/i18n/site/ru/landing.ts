@@ -21,32 +21,30 @@ export const landing: PageMessages = {
   "landing.hero.badge": "Ранняя версия",
   "landing.hero.statusShort": "Что уже работает",
   "landing.hero.statusLong": "Публикация, доступ и проверка уже работают",
-  "landing.hero.spoken":
-    "Делитесь тем, что создал ваш агент. Получайте отзывы, с которыми он справится",
+  "landing.hero.spoken": "Делитесь тем, что создал ваш агент. Обсудите это с командой",
   "landing.hero.titleLead": "Делитесь тем, что создал ваш агент",
-  "landing.hero.phrase1":
-    'Получайте отзывы, с которыми он справится<span class="typing-caret"></span>',
+  "landing.hero.phrase1": 'Обсудите это с командой<span class="typing-caret"></span>',
   "landing.hero.phrase2": 'Закрыто по умолчанию<span class="typing-caret"></span>',
   "landing.hero.phrase3": 'Проверяйте построчно<span class="typing-caret"></span>',
-  "landing.hero.phrase4": 'Восстанавливайте в любой момент<span class="typing-caret"></span>',
-  "landing.hero.typed": "Получайте отзывы, с которыми он справится",
+  "landing.hero.phrase4": 'Сохраните ту же ссылку<span class="typing-caret"></span>',
+  "landing.hero.typed": "Обсудите это с командой",
   "landing.hero.lead":
-    "Публикуйте планы, отчёты и прототипы, которые создаёт ваш агент для программирования, по закрытой ссылке, выбирайте, кто именно может их открыть, и собирайте комментарии, привязанные к конкретной фразе или элементу. Агент читает ветки и вносит правки.",
+    "Поделитесь планом, отчётом или прототипом по приватной ссылке. Команда оставит комментарии прямо на странице, а агент по вашей просьбе обновит её по той же ссылке.",
   "landing.hero.signIn": "Войти",
-  "landing.hero.readCode": "Код на GitHub",
+  "landing.hero.seeHow": "Как это работает",
   "landing.hero.terminalLabel":
     "Терминал выполняет portifact publish для report.html с названием Billing migration. CLI выводит файл, загружает его, делает новую версию текущей и печатает закрытый URL на portifact.dev и дату истечения срока.",
   "landing.hero.screenshotAlt":
     "Просмотрщик Portifact с отчётом Billing migration. Панель Portifact сверху показывает название artifact, версию 1 и кнопку Comments с одной веткой. В отчёте выделена фраза Writes switch over only after seven days without errors, а в боковой панели комментариев виден вопрос Ana Lopez о ней с ответом владельца.",
   "landing.hero.caption":
-    "Публикуйте из терминала, проверяйте в браузере. Открытый код под лицензией AGPL-3.0.",
+    "Ана выделяет в отчёте о миграции срок ожидания в семь дней и спрашивает, хватит ли трёх.",
   "landing.agents.title": "Работает с агентами, которыми вы уже пользуетесь",
   "landing.agents.note":
     'CLI и навык для агентов работают во всех них. Удалённый MCP-сервер работает в клиентах с поддержкой входа через OAuth и проверен с Claude.ai, Claude Code и Codex CLI. <a href="/mcp-compatibility" class="text-text hover:no-underline">Совместимость с MCP</a>',
   "landing.interfaces.eyebrow": "Три способа работы",
-  "landing.interfaces.title": "Одни правила, где бы вы ни работали",
+  "landing.interfaces.title": "Из терминала в панель управления",
   "landing.interfaces.lead":
-    "CLI, удалённый MCP-сервер и веб-кабинет работают на одном доменном слое. Операция проходит одни и те же проверки прав, квот, состояний и ошибок, откуда бы вы её ни запустили, поэтому ваш агент и ваша команда всегда видят одно и то же.",
+    "Публикуйте из терминала, управляйте доступом в панели и просите агента читать комментарии через MCP. Права доступа везде одинаковы.",
   "landing.interfaces.tabsLabel": "Способы работы с Portifact",
   "landing.interfaces.tabMcp": 'MCP<span class="hidden sm:inline"> для агентов</span>',
   "landing.interfaces.tabDashboard": "Кабинет",
@@ -90,29 +88,27 @@ export const landing: PageMessages = {
   "landing.interfaces.dashboard.screenshotAlt":
     "Список artifacts в кабинете Portifact с полем поиска и фильтрами по состоянию, типу, доступу и комментариям. В списке четыре artifacts: API design plan, Markdown, открыт вошедшим пользователям; Checkout prototype и Billing migration, сайты с доступом только для тех, с кем ими поделились; и Release notes, публичный текст. В каждой строке видны состояние, дата истечения срока, размер и недавняя активность, например открытые ветки комментариев.",
   "landing.how.eyebrow": "Как это работает",
-  "landing.how.title": "От результата агента до отзывов в одном цикле",
+  "landing.how.title": "Одна ссылка для всех версий",
   "landing.how.lead":
-    "Никаких zip-архивов, скриншотов и простыней вставленного текста. Работа остаётся там, где её сделали, а комментарии возвращаются к агенту, который её сделал.",
+    "Проследите за отчётом о миграции платёжной системы от черновика до вопроса Аны и следующей версии.",
   "landing.how.write.title": "Агент пишет",
-  "landing.how.write.body":
-    "План, отчёт о ходе работы или прототип оказывается на диске в виде HTML, Markdown или текста.",
+  "landing.how.write.body": "Агент сохраняет план миграции в виде HTML-отчёта.",
   "landing.how.publish.title": "Опубликуйте",
-  "landing.how.publish.body":
-    "Одна команда или один вызов инструмента возвращает закрытый URL на отдельном источнике.",
+  "landing.how.publish.body": "Опубликуйте файл и откройте приватную ссылку в браузере.",
   "landing.how.share.title": "Поделитесь",
-  "landing.how.share.body": "Откройте доступ тем, кому нужно его видеть, и больше никому.",
+  "landing.how.share.body": "Пригласите Ану по электронной почте и включите комментарии к отчёту.",
   "landing.how.collect.title": "Соберите комментарии",
-  "landing.how.collect.body": "Рецензенты выделяют фразу или элемент и начинают ветку о нём.",
+  "landing.how.collect.body":
+    "Ана выделяет предложение о семи днях ожидания и спрашивает, можно ли сократить срок.",
   "landing.how.collect.label": "режим проверки",
   "landing.how.revise.title": "Агент вносит правки",
   "landing.how.revise.body":
-    "Он экспортирует ветки, применяет изменения и снова публикует по тому же URL.",
-  "landing.how.note":
-    "В шагах показаны команды CLI, и кабинет тоже умеет каждый из них. Через MCP агент публикует документы и читает ветки; изменение доступа остаётся за CLI и кабинетом.",
+    "Попросите агента прочитать обсуждение, уточнить сроки и обновить отчёт по той же ссылке.",
+  "landing.how.review": "Посмотреть пример обсуждения",
   "landing.access.eyebrow": "Контроль доступа",
   "landing.access.title": "Закрыто, пока вы не решите иначе",
   "landing.access.lead":
-    "Каждый новый artifact сначала виден только вам. Расширяйте круг шаг за шагом и сужайте его снова, когда захотите.",
+    "Оставьте черновик приватным, пригласите коллег или откройте доступ всем. Ссылка останется прежней.",
   "landing.access.private.name": "Закрытый",
   "landing.access.private.description": "Только вы. Так начинается каждый новый artifact.",
   "landing.access.emailList.name": "Список адресов",
@@ -133,9 +129,9 @@ export const landing: PageMessages = {
   "landing.access.emailList.add": "+ добавить",
   "landing.access.private.hint": "По умолчанию · только вы",
   "landing.review.eyebrow": "Проверка и аннотации",
-  "landing.review.title": "Отзывы, привязанные точно к своему месту",
+  "landing.review.title": "Укажите на фразу или кнопку",
   "landing.review.lead":
-    "Включите режим проверки, и рецензенты будут комментировать прямо на artifact. Агент получает каждую ветку с её привязкой и может сразу действовать.",
+    "Выберите текст или элемент страницы, чтобы начать обсуждение. Агент сможет прочитать его и увидеть, к чему оно относится.",
   "landing.review.screenshotAlt":
     "Просмотрщик Portifact с Checkout prototype. Два выделения комментариев пересекаются на фразе о бесплатном возврате и сроках доставки. Рецензент нажал на пересечение, поэтому боковая панель комментариев показывает обе ветки вместе: Marco Rossi просит показывать дату доставки вместо 3 to 5 business days, с ответом владельца, а Ana Lopez просит перенести фразу над кнопкой.",
   "landing.review.caption": "Пересекающиеся комментарии на сайте прототипа.",
@@ -306,7 +302,7 @@ export const landing: PageMessages = {
     "Безопасно ли открывать artifact, которым со мной поделились?",
   "landing.faq.sharedWithMe.answer":
     "Каждый artifact работает на собственном поддомене portifact.dev, где нет учётных данных аккаунтов. Ваш сеанс и API находятся на portifact.com, поэтому опубликованная страница не может действовать от имени вашего аккаунта.",
-  "landing.cta.title": "Дайте работе агента свой дом",
+  "landing.cta.title": "Поделитесь первым черновиком",
   "landing.cta.lead": "Установите CLI и навык, подключите MCP-сервер или войдите в кабинет.",
   "landing.cta.install": "Установить Portifact",
   "landing.footer.tagline":

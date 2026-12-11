@@ -120,6 +120,15 @@ describe("legal pages", () => {
 });
 
 describe("renderSiteHtml", () => {
+  it.each(LOCALE_CODES)("links the %s hero to the walkthrough without leaving the page", (code) => {
+    const document = parse(renderSiteHtml(source(LANDING), LANDING, code));
+    const link = document.querySelector('section[aria-labelledby="hero-title"] a[href="#how"]');
+    expect(link?.textContent?.trim()).toBeTruthy();
+    const walkthrough = document.getElementById("how");
+    expect(walkthrough?.querySelector("h2")?.textContent?.trim()).toBeTruthy();
+    expect(walkthrough?.querySelectorAll("ol > li")).toHaveLength(5);
+  });
+
   it("renders the English landing in place with its alternates and switchers", () => {
     const document = parse(renderSiteHtml(source(LANDING), LANDING, "en"));
     expect(document.documentElement.lang).toBe("en");

@@ -22,32 +22,30 @@ export const landing: PageMessages = {
   "landing.hero.badge": "Versão inicial",
   "landing.hero.statusShort": "Veja o que já funciona",
   "landing.hero.statusLong": "Publicar, compartilhar e revisar já estão disponíveis",
-  "landing.hero.spoken":
-    "Compartilhe o que seu agente criou. Receba feedback que ele consegue aplicar",
+  "landing.hero.spoken": "Compartilhe o que seu agente criou. Revise em equipe",
   "landing.hero.titleLead": "Compartilhe o que seu agente criou",
-  "landing.hero.phrase1":
-    'Receba feedback que ele consegue aplicar<span class="typing-caret"></span>',
+  "landing.hero.phrase1": 'Revise em equipe<span class="typing-caret"></span>',
   "landing.hero.phrase2": 'Privado por padrão<span class="typing-caret"></span>',
   "landing.hero.phrase3": 'Revise linha por linha<span class="typing-caret"></span>',
-  "landing.hero.phrase4": 'Restaure quando quiser<span class="typing-caret"></span>',
-  "landing.hero.typed": "Receba feedback que ele consegue aplicar",
+  "landing.hero.phrase4": 'Mantenha o mesmo link<span class="typing-caret"></span>',
+  "landing.hero.typed": "Revise em equipe",
   "landing.hero.lead":
-    "Publique os planos, relatórios e protótipos que seu agente de programação produz com um link privado, escolha exatamente quem pode abri-los e receba comentários fixados na frase ou no elemento exato. Seu agente lê as conversas e faz as revisões.",
+    "Publique um plano, relatório ou protótipo com um link privado. Convide sua equipe para comentar na página e peça ao seu agente para atualizá-la no mesmo link.",
   "landing.hero.signIn": "Entrar",
-  "landing.hero.readCode": "Leia o código no GitHub",
+  "landing.hero.seeHow": "Veja como funciona",
   "landing.hero.terminalLabel":
     "Um terminal executa portifact publish em report.html com o nome Billing migration. A CLI lista o arquivo, envia, torna a nova versão a atual e imprime a URL privada em portifact.dev e a data em que ela expira.",
   "landing.hero.screenshotAlt":
     "O visualizador do Portifact mostrando o relatório Billing migration. A barra do Portifact, no topo, tem o nome do artifact, a versão 1 e um botão Comments com uma conversa. No relatório, a frase Writes switch over only after seven days without errors está destacada, e a barra lateral de comentários mostra a pergunta de Ana Lopez sobre ela com a resposta do proprietário.",
   "landing.hero.caption":
-    "Publique pelo terminal, revise no navegador. Código aberto sob a AGPL-3.0.",
+    "Ana destaca os sete dias de espera no relatório de migração e pergunta se três seriam suficientes.",
   "landing.agents.title": "Funciona com os agentes que você já usa",
   "landing.agents.note":
     'A CLI e a skill para agentes funcionam em todos eles. O servidor MCP remoto funciona em clientes com suporte a login por OAuth e foi testado com Claude.ai, Claude Code e Codex CLI. <a href="/mcp-compatibility" class="text-text hover:no-underline">Ver a compatibilidade com MCP</a>',
   "landing.interfaces.eyebrow": "Três formas de usar",
-  "landing.interfaces.title": "As mesmas regras, onde quer que você trabalhe",
+  "landing.interfaces.title": "Do terminal ao painel",
   "landing.interfaces.lead":
-    "A CLI, o servidor MCP remoto e o painel web ficam sobre a mesma camada de domínio. Uma operação passa pelas mesmas verificações de permissão, cotas, estados e erros, não importa onde você a inicie, então seu agente e sua equipe sempre veem a mesma coisa.",
+    "Publique pelo terminal, gerencie o acesso no painel e peça ao agente para ler os comentários via MCP. As permissões são as mesmas nas três interfaces.",
   "landing.interfaces.tabsLabel": "Formas de usar o Portifact",
   "landing.interfaces.tabMcp": 'MCP<span class="hidden sm:inline"> para agentes</span>',
   "landing.interfaces.tabDashboard": "Painel",
@@ -91,30 +89,27 @@ export const landing: PageMessages = {
   "landing.interfaces.dashboard.screenshotAlt":
     "A lista de artifacts do painel do Portifact, com uma caixa de busca e filtros de estado, tipo, acesso e comentários. Quatro artifacts aparecem: API design plan, em Markdown, aberto a usuários com login; Checkout prototype e Billing migration, sites restritos às pessoas com quem foram compartilhados; e Release notes, um texto público. Cada linha mostra o estado, a data de expiração, o tamanho e a atividade recente, como conversas de comentários abertas.",
   "landing.how.eyebrow": "Como funciona",
-  "landing.how.title": "Do resultado do agente ao feedback, em um só ciclo",
+  "landing.how.title": "Um link para todas as versões",
   "landing.how.lead":
-    "Sem arquivos zip, capturas de tela ou paredes de texto coladas. O trabalho fica onde foi feito, e os comentários voltam para o agente que o fez.",
+    "Acompanhe o relatório de migração do sistema de cobrança desde o primeiro rascunho até a pergunta da Ana e a próxima versão.",
   "landing.how.write.title": "Seu agente escreve",
-  "landing.how.write.body":
-    "Um plano, um relatório de progresso ou um protótipo chega ao disco como HTML, Markdown ou texto.",
+  "landing.how.write.body": "Seu agente salva o plano de migração como relatório em HTML.",
   "landing.how.publish.title": "Publique",
-  "landing.how.publish.body":
-    "Um comando ou uma chamada de ferramenta retorna uma URL privada na própria origem.",
+  "landing.how.publish.body": "Publique o arquivo e abra o link privado no navegador.",
   "landing.how.share.title": "Compartilhe",
-  "landing.how.share.body": "Abra para as pessoas que devem ver, e para mais ninguém.",
+  "landing.how.share.body": "Convide Ana por e-mail e ative os comentários no relatório.",
   "landing.how.collect.title": "Receba comentários",
   "landing.how.collect.body":
-    "Os revisores selecionam uma frase ou um elemento e iniciam uma conversa sobre ele.",
+    "Ana seleciona a frase sobre os sete dias de espera e pergunta se o prazo pode ser menor.",
   "landing.how.collect.label": "modo de revisão",
   "landing.how.revise.title": "Seu agente revisa",
   "landing.how.revise.body":
-    "Ele exporta as conversas, aplica as mudanças e publica de novo na mesma URL.",
-  "landing.how.note":
-    "As etapas mostram comandos da CLI, e o painel também faz cada uma delas. Pelo MCP, seu agente publica documentos e lê as conversas; alterar o acesso fica com a CLI e o painel.",
+    "Peça ao agente para ler a conversa, esclarecer o prazo e atualizar o relatório no mesmo link.",
+  "landing.how.review": "Ver exemplo de revisão",
   "landing.access.eyebrow": "Controle de acesso",
   "landing.access.title": "Privado até você decidir o contrário",
   "landing.access.lead":
-    "Todo artifact novo começa visível só para você. Amplie o círculo um passo de cada vez e reduza de novo quando quiser.",
+    "Mantenha um rascunho privado, convide algumas pessoas ou torne-o público. Você pode mudar o acesso sem trocar o link.",
   "landing.access.private.name": "Privado",
   "landing.access.private.description": "Só você. O padrão de todo artifact novo.",
   "landing.access.emailList.name": "Lista de e-mails",
@@ -135,9 +130,9 @@ export const landing: PageMessages = {
   "landing.access.emailList.add": "+ adicionar",
   "landing.access.private.hint": "Padrão · só você",
   "landing.review.eyebrow": "Revisão e anotações",
-  "landing.review.title": "Feedback fixado exatamente no que ele comenta",
+  "landing.review.title": "Indique a frase ou o botão",
   "landing.review.lead":
-    "Ative o modo de revisão e os revisores comentam direto no artifact. Seu agente recebe cada conversa com sua âncora, pronta para ser aplicada.",
+    "Selecione um texto ou elemento da página para iniciar uma conversa. Seu agente pode ler a discussão e ver a que ela se refere.",
   "landing.review.screenshotAlt":
     "O visualizador do Portifact no Checkout prototype. Dois destaques de comentários se sobrepõem na frase sobre devoluções grátis e prazos de entrega. O revisor clicou na sobreposição, então a barra lateral de comentários mostra as duas conversas juntas: Marco Rossi pede para mostrar a data de chegada em vez de 3 a 5 dias úteis, com a resposta do proprietário, e Ana Lopez pede para mover a frase para cima do botão.",
   "landing.review.caption": "Comentários sobrepostos em um site de protótipo.",
@@ -162,7 +157,7 @@ export const landing: PageMessages = {
   "landing.lifecycle.timelineLabel":
     "Linha do tempo. Um artifact fica no ar por 30 dias, e cada atualização reinicia os 30 dias. Depois ele é arquivado por seis meses, durante os quais você pode restaurá-lo. Depois disso, ele é excluído.",
   "landing.lifecycle.timeline.lastUpdate": "Última atualização",
-  "landing.lifecycle.timeline.restore": "Restaure quando quiser enquanto estiver arquivado",
+  "landing.lifecycle.timeline.restore": "Mantenha o mesmo link enquanto estiver arquivado",
   "landing.lifecycle.timeline.end": "7 meses depois",
   "landing.lifecycle.timeline.online": "No ar",
   "landing.lifecycle.timeline.onlineDuration": "30 dias",
@@ -305,7 +300,7 @@ export const landing: PageMessages = {
   "landing.faq.sharedWithMe.question": "É seguro abrir um artifact que alguém compartilhou comigo?",
   "landing.faq.sharedWithMe.answer":
     "Cada artifact roda no próprio subdomínio de portifact.dev, que não guarda nenhuma credencial de conta. Sua sessão e a API ficam em portifact.com, então uma página publicada não pode agir na sua conta.",
-  "landing.cta.title": "Dê um lar ao trabalho do seu agente",
+  "landing.cta.title": "Compartilhe seu primeiro rascunho",
   "landing.cta.lead": "Instale a CLI e a skill, conecte o servidor MCP ou entre no painel.",
   "landing.cta.install": "Instalar o Portifact",
   "landing.footer.tagline":
