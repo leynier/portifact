@@ -66,11 +66,14 @@ test("a reader suggests moving an element, and the owner's acceptance lists it",
   const panel = page.getByRole("region", {
     name: "Suggest moving, duplicating or removing the element",
   });
-  await expect(panel.getByText("No destination chosen yet.")).toBeVisible();
+  const order = panel.getByRole("list", { name: "Proposed order" }).getByRole("listitem");
+  await expect(order.first()).toContainText("Pick the destination");
   await panel.getByRole("button", { name: "Pick the destination" }).click();
   await frame.locator("#title").click();
-  await expect(panel.getByText("No destination chosen yet.")).toHaveCount(0);
+  await expect(order.first()).toContainText("Launch");
   await panel.getByRole("radio", { name: "Before it" }).check();
+  await expect(order.first()).toContainText("We ship on Monday.");
+  await expect(order.last()).toContainText("Launch");
   await panel.getByRole("textbox", { name: "Note" }).fill("Lead first");
   await panel.getByRole("button", { name: "Review" }).click();
   await expect(panel.getByText("Move it before:")).toBeVisible();
@@ -159,7 +162,17 @@ test("the element toolbar and docked editor fit a phone and keep a private chang
   await page.getByRole("button", { name: "Style", exact: true }).click();
   const color = page.getByLabel("Choose color · Text color");
   await color.fill("#2266aa");
-  await expect(page.getByRole("textbox", { name: "New value of property 1" })).toHaveValue(
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole("button", { name: "Typography" }).click();
+  await page.getByRole("textbox", { name: "Text size" }).fill("22");
+  await page.getByRole("button", { name: "Center", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Center", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Reset · Text size" }).click();
+  await expect.poll(() => sidebar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByRole("textbox", { name: "Text color", exact: true })).toHaveValue(
     "#2266aa",
   );
   await expect(page.getByRole("checkbox", { name: "Keep in private draft" })).not.toBeChecked();

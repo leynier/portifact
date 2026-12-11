@@ -13,7 +13,6 @@ import {
   EDIT_LIMITS,
   Edit,
   type EditOperation,
-  STYLE_PROPERTY_NAMES,
   type StyleProperty,
 } from "@portifact/contracts";
 
@@ -120,9 +119,7 @@ export type SuggestAction =
     }
   /** The bridge stopped picking (Escape, a refusal or an element sent). */
   | { type: "pick-ended" }
-  | { type: "style"; index: number; change: Partial<StyleRow> }
-  | { type: "style-add" }
-  | { type: "style-remove"; index: number }
+  | { type: "style"; property: StyleProperty; after: string }
   | { type: "structure-action"; action: StructureAction }
   /** Starts (or stops) picking a move's destination: a new epoch, the panel stays. */
   | { type: "destination-pick"; on: boolean }
@@ -159,7 +156,6 @@ const choosing = (state: SuggestState, pick: ElementPick | null = null): Suggest
 });
 
 /** The panel's first property, before the person chooses. */
-const FIRST_ROW: StyleRow = { property: "color", after: "" };
 
 export function suggestReducer(state: SuggestState, action: SuggestAction): SuggestState {
   switch (action.type) {
@@ -207,7 +203,7 @@ export function suggestReducer(state: SuggestState, action: SuggestAction): Sugg
         epoch: state.epoch,
         target: action.target,
         rect: action.rect,
-        changes: [FIRST_ROW],
+        changes: [],
         note: "",
         reviewing: false,
       };
@@ -227,27 +223,18 @@ export function suggestReducer(state: SuggestState, action: SuggestAction): Sugg
       return state.mode === "structuring"
         ? { ...state, place: action.place, reviewing: false }
         : state;
-    case "style":
+    case "style": {
       if (state.mode !== "styling") return state;
-      return {
-        ...state,
-        reviewing: false,
-        changes: state.changes.map((row, index) =>
-          index === action.index ? { ...row, ...action.change } : row,
-        ),
-      };
-    case "style-add":
-      if (state.mode !== "styling" || state.changes.length >= EDIT_LIMITS.styleChangesMax) {
-        return state;
-      }
-      return { ...state, reviewing: false, changes: [...state.changes, nextRow(state.changes)] };
-    case "style-remove":
-      if (state.mode !== "styling" || state.changes.length <= 1) return state;
-      return {
-        ...state,
-        reviewing: false,
-        changes: state.changes.filter((_, index) => index !== action.index),
-      };
+      const { property, after } = action;
+      const exists = state.changes.some((row) => row.property === property);
+      if (!exists && state.changes.length >= EDIT_LIMITS.styleChangesMax) return state;
+      const changes = !after
+        ? state.changes.filter((row) => row.property !== property)
+        : exists
+          ? state.changes.map((row) => (row.property === property ? { property, after } : row))
+          : [...state.changes, { property, after }];
+      return { ...state, reviewing: false, changes };
+    }
     case "selection":
       if (state.mode !== "choosing") return state;
       // While an element is picked, a text selection offers nothing.
@@ -345,31 +332,16 @@ function destinationOf(
   return { ...state, destination: action.target, choosing: false };
 }
 
-/** A property not chosen yet, for a new row. */
-function nextRow(rows: readonly StyleRow[]): StyleRow {
-  const used = new Set(rows.map((row) => row.property));
-  const free = STYLE_PROPERTY_NAMES.find((property) => !used.has(property)) ?? "color";
-  return { property: free, after: "" };
-}
-
-/** Why a style row cannot be sent: its value is outside the grammar, or its property repeats. */
-export function styleRowProblem(
-  rows: readonly StyleRow[],
-  index: number,
-): "invalid" | "duplicate" | null {
-  const row = rows[index];
-  if (!row) return null;
-  if (rows.findIndex((other) => other.property === row.property) !== index) return "duplicate";
-  return checkStyle(row.property, row.after) === true ? null : "invalid";
-}
-
 /** The edit Save would send, or null while it is not one the contracts accept. */
 export function editOf(state: SuggestState): Edit | null {
   let operation: EditOperation;
   if (state.mode === "editing") {
     operation = { kind: "text", target: state.target, after: state.after };
   } else if (state.mode === "styling") {
-    if (state.changes.some((_, index) => styleRowProblem(state.changes, index) !== null)) {
+    if (
+      !state.changes.length ||
+      state.changes.some((row) => checkStyle(row.property, row.after) !== true)
+    ) {
       return null;
     }
     operation = {

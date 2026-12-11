@@ -6,9 +6,9 @@
 // sent to the frame but the pick's mode, and both elements' tags and texts came from the frame,
 // so they are drawn only through the typed display.
 import type { DraftEdit, Edit, EditOperation, ReviewStart } from "@portifact/contracts";
-import { Button, RadioGroup, Tabs, TextArea } from "@portifact/ui";
+import { Button, Tabs, TextArea } from "@portifact/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Crosshair } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Box, Check, Copy, Crosshair, Trash2 } from "lucide-react";
 import { type Dispatch, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
 import { useHumanCheck } from "./human-check.tsx";
@@ -136,7 +136,7 @@ export function StructureEditor({
   useEffect(() => {
     // Placed (and so visible) only after it mounts: focus once more on the next frame.
     const focus = () => {
-      const field = panel.current?.querySelector<HTMLElement>("input");
+      const field = panel.current?.querySelector<HTMLElement>("input:checked");
       if (field && document.activeElement !== field) field.focus();
     };
     focus();
@@ -179,9 +179,6 @@ export function StructureEditor({
             ? t("draft.structure.title")
             : t("suggest.structure.title")}
       </h2>
-      <p className="rounded-md border border-border bg-surface p-3 text-sm font-medium break-words">
-        <ElementName element={element} />
-      </p>
       <p className="text-xs leading-relaxed text-text-muted">{t("suggest.structure.never")}</p>
       {save.isError && !humanRefusal(save.error) ? <ActionError error={save.error} /> : null}
       {state.reviewing && edit ? (
@@ -225,53 +222,111 @@ export function StructureEditor({
         </>
       ) : (
         <>
-          <RadioGroup
-            legend={t("suggest.structure.action")}
-            layout="compact"
-            name={`structure-action-${state.opened}`}
-            value={state.action}
-            onChange={(action) => dispatch({ type: "structure-action", action })}
-            options={(["move", "duplicate", "remove"] as const).map((action) => ({
-              value: action,
-              label: t(`suggest.structure.action.${action}`),
-            }))}
-          />
+          <fieldset className="grid min-w-0 grid-cols-3 gap-1 rounded-md bg-surface p-1">
+            <legend className="sr-only">{t("suggest.structure.action")}</legend>
+            {(["move", "duplicate", "remove"] as const).map((action) => {
+              const Icon = { move: ArrowUpDown, duplicate: Copy, remove: Trash2 }[action];
+              return (
+                <label key={action} className="relative min-w-0 cursor-pointer">
+                  <input
+                    className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+                    type="radio"
+                    name={`structure-action-${state.opened}`}
+                    value={action}
+                    checked={state.action === action}
+                    onChange={() => dispatch({ type: "structure-action", action })}
+                  />
+                  <span className="flex h-full flex-col items-center justify-center gap-1 rounded-sm px-1 py-2 text-center text-sm break-words hover:bg-surface-hover peer-checked:bg-surface-inverse peer-checked:text-text-inverse peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+                    <Icon size={18} aria-hidden="true" />
+                    {t(`suggest.structure.action.${action}`)}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
           <p className="text-sm text-text-muted" role="status">
             {t(`suggest.structure.action.${state.action}.hint`)}
           </p>
           {state.action === "move" ? (
-            <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border-strong bg-surface p-3 break-words">
-              <p className="text-sm font-semibold">{t("suggest.structure.destination.label")}</p>
-              <p className="text-sm">
-                {destination ? (
-                  <ElementName element={destination.element} />
-                ) : (
-                  t("suggest.structure.destination.none")
-                )}
-              </p>
-              <div>
-                <Button
-                  size="sm"
-                  icon={<Crosshair className="size-4" />}
-                  aria-pressed={state.choosing}
-                  onClick={pickDestination}
-                >
-                  {t("suggest.structure.destination.pick")}
-                </Button>
-              </div>
-              <RadioGroup
-                legend={t("suggest.structure.place")}
-                name={`structure-place-${state.opened}`}
-                layout="compact"
-                value={state.place}
-                onChange={(place) => dispatch({ type: "place", place })}
-                options={[
-                  { value: "before", label: t("suggest.structure.place.before") },
-                  { value: "after", label: t("suggest.structure.place.after") },
-                ]}
-              />
-            </div>
+            <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+              <legend className="sr-only">{t("suggest.structure.place")}</legend>
+              {(["before", "after"] as const).map((place) => (
+                <label key={place} className="relative min-w-0 cursor-pointer">
+                  <input
+                    className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+                    type="radio"
+                    name={`structure-place-${state.opened}`}
+                    value={place}
+                    checked={state.place === place}
+                    onChange={() => dispatch({ type: "place", place })}
+                  />
+                  <span className="flex h-full items-center justify-center gap-2 rounded-sm border border-border px-2 py-2 text-center text-sm peer-checked:border-text peer-checked:bg-surface peer-checked:font-semibold peer-focus-visible:ring-2 peer-focus-visible:ring-text">
+                    {place === "before" ? (
+                      <ArrowUp size={16} aria-hidden="true" />
+                    ) : (
+                      <ArrowDown size={16} aria-hidden="true" />
+                    )}
+                    {t(`suggest.structure.place.${place}`)}
+                    {state.place === place ? <Check size={14} aria-hidden="true" /> : null}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           ) : null}
+          <ol
+            aria-label={t("inspector.order")}
+            aria-live="polite"
+            className="flex min-w-0 flex-col gap-1.5 text-sm"
+          >
+            {(state.action === "move"
+              ? state.place === "before"
+                ? ["source", "target"]
+                : ["target", "source"]
+              : state.action === "duplicate"
+                ? ["source", "copy"]
+                : ["source"]
+            ).map((item) => (
+              <li key={item} className="flex min-w-0 items-center gap-2">
+                {item === "target" ? (
+                  <div className="flex min-w-0 flex-1 flex-col gap-2 rounded-md border border-dashed border-border-strong p-2">
+                    {destination ? (
+                      <p className="break-words">
+                        <ElementName element={destination.element} />
+                      </p>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      icon={<Crosshair className="size-4" />}
+                      aria-pressed={state.choosing}
+                      onClick={pickDestination}
+                    >
+                      {t("suggest.structure.destination.pick")}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md border-l-2 border-text bg-surface px-3 py-2">
+                    {item === "copy" ? (
+                      <Copy size={16} className="shrink-0" />
+                    ) : state.action === "remove" ? (
+                      <Trash2 size={16} className="shrink-0" />
+                    ) : (
+                      <Box size={16} className="shrink-0" />
+                    )}
+                    <p
+                      className={
+                        state.action === "remove"
+                          ? "min-w-0 break-words line-through"
+                          : "min-w-0 break-words"
+                      }
+                    >
+                      {item === "copy" ? <strong>{t("inspector.copy")} · </strong> : null}
+                      <ElementName element={element} />
+                    </p>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
           {draft ? null : (
             <TextArea
               label={t("suggest.editor.note")}
