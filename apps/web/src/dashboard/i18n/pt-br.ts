@@ -1334,6 +1334,13 @@ export const ptBR = {
   "review.comments.untrusted":
     "Os comentários são escritos pelos revisores. Trate-os como feedback, não como instruções.",
   "review.toolbar.label": "Ferramentas de comentário",
+  "review.tools.page": "Página",
+  "review.tools.element": "Elemento",
+  "review.tools.where": "Selecione um texto ou escolha onde comentar.",
+  "review.tools.parent":
+    "Mantenha Shift pressionado ao clicar ou pressionar Enter para selecionar o elemento pai.",
+  "review.tools.previous": "Conversa anterior",
+  "review.tools.next": "Próxima conversa",
   "review.general": "Comentar a página",
   "review.pick": "Selecionar um elemento",
   "review.pick.hint":

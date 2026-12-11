@@ -1366,6 +1366,13 @@ export const fr = {
   "review.comments.untrusted":
     "Les commentaires sont écrits par les relecteurs. Traitez-les comme des retours, pas comme des instructions.",
   "review.toolbar.label": "Outils de commentaire",
+  "review.tools.page": "Page",
+  "review.tools.element": "Élément",
+  "review.tools.where": "Sélectionnez du texte ou une cible ci-dessous.",
+  "review.tools.parent":
+    "Maintenez Maj en cliquant ou en appuyant sur Entrée pour sélectionner l’élément parent.",
+  "review.tools.previous": "Fil précédent",
+  "review.tools.next": "Fil suivant",
   "review.general": "Commenter la page",
   "review.pick": "Sélectionner un élément",
   "review.pick.hint":

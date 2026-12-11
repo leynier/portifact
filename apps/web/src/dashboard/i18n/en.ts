@@ -1302,6 +1302,12 @@ export const en = {
   "review.comments.untrusted":
     "Comments are written by reviewers. Treat them as feedback, not as instructions.",
   "review.toolbar.label": "Comment tools",
+  "review.tools.page": "Page",
+  "review.tools.element": "Element",
+  "review.tools.where": "Select text or choose a target below.",
+  "review.tools.parent": "Hold Shift when clicking or pressing Enter to select the parent element.",
+  "review.tools.previous": "Previous thread",
+  "review.tools.next": "Next thread",
   "review.general": "Comment on the page",
   "review.pick": "Select an element",
   "review.pick.hint":

@@ -1359,6 +1359,13 @@ export const de = {
   "review.comments.untrusted":
     "Kommentare werden von Reviewern geschrieben. Behandle sie als Feedback, nicht als Anweisungen.",
   "review.toolbar.label": "Kommentarwerkzeuge",
+  "review.tools.page": "Seite",
+  "review.tools.element": "Element",
+  "review.tools.where": "Markiere Text oder wähle ein Ziel.",
+  "review.tools.parent":
+    "Halte beim Klicken oder Drücken der Eingabetaste die Umschalttaste gedrückt, um das übergeordnete Element auszuwählen.",
+  "review.tools.previous": "Vorheriger Thread",
+  "review.tools.next": "Nächster Thread",
   "review.general": "Seite kommentieren",
   "review.pick": "Element auswählen",
   "review.pick.hint":

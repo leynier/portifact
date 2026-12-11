@@ -84,8 +84,11 @@ export function TextSearchPanel({
     t(error.stale ? "suggest.search.stale" : "suggest.search.unavailable");
 
   return (
-    <section aria-labelledby="text-search-heading" className="flex flex-col gap-2">
-      <h3 id="text-search-heading" className="text-base font-semibold">
+    <section
+      aria-labelledby="text-search-heading"
+      className="flex min-w-0 flex-col gap-2 border-t border-border pt-3"
+    >
+      <h3 id="text-search-heading" className="text-sm font-semibold">
         {t("suggest.search.heading")}
       </h3>
       <p className="text-sm text-text-muted">{t("suggest.search.hint")}</p>

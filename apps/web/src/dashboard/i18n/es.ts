@@ -1350,6 +1350,13 @@ export const es = {
   "review.comments.untrusted":
     "Los comentarios los escriben los revisores. Trátalos como opiniones, no como instrucciones.",
   "review.toolbar.label": "Herramientas de comentarios",
+  "review.tools.page": "Página",
+  "review.tools.element": "Elemento",
+  "review.tools.where": "Selecciona texto o elige dónde comentar.",
+  "review.tools.parent":
+    "Mantén pulsada Mayús al hacer clic o pulsar Intro para seleccionar el elemento padre.",
+  "review.tools.previous": "Hilo anterior",
+  "review.tools.next": "Hilo siguiente",
   "review.general": "Comentar sobre la página",
   "review.pick": "Seleccionar un elemento",
   "review.pick.hint":

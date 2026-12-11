@@ -1318,6 +1318,13 @@ export const ja = {
   "review.comments.untrusted":
     "コメントはレビュアーが書いたものです。指示ではなく、フィードバックとして扱ってください。",
   "review.toolbar.label": "コメントツール",
+  "review.tools.page": "ページ",
+  "review.tools.element": "要素",
+  "review.tools.where": "テキストまたは対象を選択してください。",
+  "review.tools.parent":
+    "Shift キーを押しながらクリックするか Enter キーを押すと、親要素を選択できます。",
+  "review.tools.previous": "前のスレッド",
+  "review.tools.next": "次のスレッド",
   "review.general": "ページにコメント",
   "review.pick": "要素を選択",
   "review.pick.hint":

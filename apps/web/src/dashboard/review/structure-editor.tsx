@@ -172,21 +172,23 @@ export function StructureEditor({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape works from every control inside
     <div ref={panel} className="flex flex-col gap-3" onKeyDown={onKeyDown}>
-      <h2 className="text-base font-semibold">
+      <h2 className="border-b border-border pb-2 text-base font-semibold tracking-tight">
         {state.reviewing
           ? t("suggest.editor.reviewTitle")
           : draft
             ? t("draft.structure.title")
             : t("suggest.structure.title")}
       </h2>
-      <p className="text-sm text-text-muted">
+      <p className="rounded-md border border-border bg-surface p-3 text-sm font-medium break-words">
         <ElementName element={element} />
       </p>
-      <p className="text-sm text-text-muted">{t("suggest.structure.never")}</p>
+      <p className="text-xs leading-relaxed text-text-muted">{t("suggest.structure.never")}</p>
       {save.isError && !humanRefusal(save.error) ? <ActionError error={save.error} /> : null}
       {state.reviewing && edit ? (
         <>
-          <p className="text-sm text-text-muted">{t("suggest.editor.reviewHint")}</p>
+          <p className="text-sm leading-relaxed text-text-muted">
+            {t("suggest.editor.reviewHint")}
+          </p>
           <Tabs
             label={t("suggest.editor.tabs")}
             tabs={[
@@ -235,7 +237,7 @@ export function StructureEditor({
             }))}
           />
           {state.action === "move" ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border-strong bg-surface p-3 break-words">
               <p className="text-sm font-semibold">{t("suggest.structure.destination.label")}</p>
               <p className="text-sm">
                 {destination ? (

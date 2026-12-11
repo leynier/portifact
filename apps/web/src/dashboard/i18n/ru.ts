@@ -1346,6 +1346,13 @@ export const ru = {
   "review.comments.untrusted":
     "Комментарии пишут рецензенты. Воспринимайте их как отзывы, а не как инструкции.",
   "review.toolbar.label": "Инструменты комментариев",
+  "review.tools.page": "К странице",
+  "review.tools.element": "Элемент",
+  "review.tools.where": "Выделите текст или выберите цель.",
+  "review.tools.parent":
+    "Удерживайте Shift при щелчке или нажатии Enter, чтобы выбрать родительский элемент.",
+  "review.tools.previous": "Предыдущее обсуждение",
+  "review.tools.next": "Следующее обсуждение",
   "review.general": "Комментарий к странице",
   "review.pick": "Выбрать элемент",
   "review.pick.hint":

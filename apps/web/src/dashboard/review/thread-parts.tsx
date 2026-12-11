@@ -44,8 +44,10 @@ export function TargetSummary({
   }
   if (anchor.kind === "element") {
     return (
-      <div className="text-sm">
-        <p className="text-text-muted">{t("review.target.element", { tag: anchor.tagName })}</p>
+      <div className="text-sm break-words">
+        <p className="font-mono text-xs text-text-muted">
+          {t("review.target.element", { tag: anchor.tagName })}
+        </p>
         {anchor.fingerprint ? (
           <blockquote
             className={`mt-1 border-l-2 border-border-strong pl-3 break-words ${compact ? "line-clamp-2" : ""}`}
@@ -57,7 +59,7 @@ export function TargetSummary({
     );
   }
   return (
-    <figure className="text-sm">
+    <figure className="text-sm leading-snug">
       <figcaption className="sr-only">{t("review.target.quote")}</figcaption>
       <blockquote
         className={`border-l-2 border-border-strong pl-3 break-words ${compact ? "line-clamp-2" : ""}`}
@@ -95,7 +97,9 @@ export function MessageContent({
   } else if (message.body === null) {
     body = <p className="text-sm text-text-muted italic">{t("review.message.hidden")}</p>;
   } else {
-    body = <p className="text-sm whitespace-pre-wrap break-words">{message.body}</p>;
+    body = (
+      <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{message.body}</p>
+    );
   }
   return (
     <div className="flex gap-2.5">
