@@ -3,7 +3,7 @@
 // built preview and saves the suggestion; the frame never receives what was chosen. The owner
 // accepts it, nothing is published, and the style waits on the change list.
 
-import type { Browser, Page } from "@playwright/test";
+import type { Browser } from "@playwright/test";
 import {
   artifactFrame,
   checkWhatApplies,
@@ -33,12 +33,6 @@ async function pageOf(browser: Browser, user: { cookie: string }) {
   return context.newPage();
 }
 
-async function suggestMode(page: Page) {
-  const mode = page.getByRole("button", { name: "Suggest mode" });
-  await mode.click();
-  await expect(mode).toHaveAttribute("aria-pressed", "true");
-}
-
 test("a reader suggests a style for an element, and the owner's acceptance lists it", async ({
   page,
   context,
@@ -58,17 +52,17 @@ test("a reader suggests a style for an element, and the owner's acceptance lists
 
   await signIn(context, reader);
   await openReview(page, artifactId, NAME);
-  await suggestMode(page);
+  await expect(page.getByRole("button", { name: "Change tools" })).toBeEnabled();
   const frame = await artifactFrame(page, artifactId);
   await frame.evaluate(() => {
     const seen: string[] = [];
     (window as unknown as { __seen: string[] }).__seen = seen;
     window.addEventListener("message", (event) => seen.push(JSON.stringify(event.data)));
   });
-  const pick = page.getByRole("button", { name: "Suggest a style" });
-  await pick.click();
-  await expect(pick).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Select an element" }).click();
   await frame.locator("#lead").click();
+  await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
   const panel = page.getByRole("region", { name: "Suggest a style for the element" });
   await expect(panel.getByText("We ship on Monday.")).toBeVisible();
   const value = panel.getByRole("textbox", { name: "New value of property 1" });

@@ -36,9 +36,9 @@ async function pageOf(browser: Browser, user: { cookie: string }) {
 
 /** Turns Suggest mode on once the bridge in the frame said it can edit. */
 async function suggestMode(page: Page) {
-  const mode = page.getByRole("button", { name: "Suggest mode" });
+  const mode = page.getByRole("button", { name: "Change tools" });
   await mode.click();
-  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  await expect(mode).toHaveAttribute("aria-expanded", "true");
 }
 
 /** Every applied job of the given topics, as the jobs Worker runs them. */
@@ -66,7 +66,7 @@ test("a reader suggests an edit in the frame and the owner accepts it into a new
   // The reader: Suggest mode, a selection in the frame, the new text typed in the viewer.
   await signIn(context, reader);
   await openReview(page, artifactId, NAME);
-  await suggestMode(page);
+  await expect(page.getByRole("button", { name: "Change tools" })).toBeEnabled();
   const frame = await artifactFrame(page, artifactId);
   // Everything the page itself could read: the messages the viewer posts into the frame.
   await frame.evaluate(() => {
@@ -75,6 +75,7 @@ test("a reader suggests an edit in the frame and the owner accepts it into a new
     window.addEventListener("message", (event) => seen.push(JSON.stringify(event.data)));
   });
   await frame.getByText("The quick brown cat jumps.").selectText();
+  await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Suggest edit" }).click();
   const editor = page.getByRole("region", { name: "Suggest an edit to the selection" });
   const field = editor.getByRole("textbox", { name: "New text" });
@@ -191,9 +192,10 @@ test("the owner edits directly into a private draft and publishes it as a new ve
   });
   await signIn(context, owner);
   await openReview(page, artifactId, NAME);
-  const mode = page.getByRole("button", { name: "Edit mode" });
+  const mode = page.getByRole("button", { name: "Change tools" });
   await mode.click();
-  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  await expect(mode).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("checkbox", { name: "Keep in private draft" }).check();
   const frame = await artifactFrame(page, artifactId);
   await frame.getByText("The quick brown cat jumps.").selectText();
   await page.getByRole("button", { name: "Suggest edit" }).click();

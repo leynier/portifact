@@ -136,15 +136,15 @@ async function open() {
   return view;
 }
 
-const modeSwitch = () => screen.findByRole("group", { name: "Review mode" });
+const commentTools = () => screen.findByRole("toolbar", { name: "Comment tools" });
 
 /** A floating control over the frame (not the mode switch's buttons), or null. */
 const floating = (name: string) =>
   screen.queryAllByRole("button", { name }).find((button) => !button.closest("fieldset")) ?? null;
 
-/** Turns Suggest mode on and returns the epoch the viewer sent. */
+/** Opens change tools and returns the epoch the viewer sent. */
 async function suggestMode() {
-  fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Suggest mode" }));
+  fireEvent.click(within(await commentTools()).getByRole("button", { name: "Change tools" }));
   await waitFor(() => expect(sent().some((m) => m.type === "edit-mode")).toBe(true));
   const mode = sent()
     .filter((m) => m.type === "edit-mode")
@@ -164,7 +164,7 @@ describe("Suggest mode's protocol", () => {
     const { v } = await connect();
     expect(v).toBe(REVIEW_PROTOCOL_EDIT);
     expect(sent().filter((m) => m.type === "init")).toHaveLength(1);
-    await modeSwitch();
+    await commentTools();
   });
 
   it("checks each new page load in the handshake's version, so the frame stays connected", async () => {
@@ -175,20 +175,20 @@ describe("Suggest mode's protocol", () => {
     expect(ping).toMatchObject({ v: REVIEW_PROTOCOL_EDIT, nonce });
     fromBridge(nonce, { type: "pong" });
     // Still connected: Suggest mode stays offered and no notice says the frame is lost.
-    await modeSwitch();
+    await commentTools();
     expect(screen.queryByText("The frame stopped answering from the artifact")).toBeNull();
   });
 
-  it("draws the mode switch before the page connects, so the thread list never moves under the pointer", async () => {
+  it("reserves the change tools before the page connects, so the thread list never moves under the pointer", async () => {
     // A document: nothing else in the toolbar depends on the connection (a site's element pick
     // does, and is offered only while connected).
     server.reviews[ID] = { ...START, type: "markdown" };
     await open();
-    // Before the bridge answers, the switch is already there with only Comment choosable.
-    const group = await modeSwitch();
-    const suggest = within(group).getByRole("button", { name: "Suggest mode" });
+    // Before the bridge answers, only page comments are available.
+    const group = await commentTools();
+    const suggest = within(group).getByRole("button", { name: "Change tools" });
     expect(suggest).toHaveProperty("disabled", true);
-    expect(within(group).getByRole("button", { name: "Comment mode" })).toHaveProperty(
+    expect(within(group).getByRole("button", { name: "Comment on the page" })).toHaveProperty(
       "disabled",
       false,
     );
@@ -215,8 +215,8 @@ describe("Suggest mode's protocol", () => {
     expect(v).toBe(REVIEW_PROTOCOL);
     await waitFor(() => expect(sent().some((m) => m.type === "highlights")).toBe(true));
     // The switch stays where it was, with Suggest not choosable.
-    const group = await modeSwitch();
-    expect(within(group).getByRole("button", { name: "Suggest mode" })).toHaveProperty(
+    const group = await commentTools();
+    expect(within(group).getByRole("button", { name: "Change tools" })).toHaveProperty(
       "disabled",
       true,
     );
@@ -249,7 +249,7 @@ describe("Suggest mode's protocol", () => {
     await open();
     await connect();
     await waitFor(() => expect(sent().some((m) => m.type === "highlights")).toBe(true));
-    expect(screen.queryByRole("group", { name: "Review mode" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change tools" })).toBeNull();
     // Threads were listed without suggestion fields.
     expect(server.requests.some((r) => r.path.includes("fields=suggestion"))).toBe(false);
   });
@@ -382,7 +382,7 @@ describe("suggesting an edit", () => {
     await open();
     const { nonce } = await connect();
     const epoch = await suggestMode();
-    fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Comment mode" }));
+    fireEvent.click(within(await commentTools()).getByRole("button", { name: "Change tools" }));
     expect(
       sent()
         .filter((m) => m.type === "edit-mode")
@@ -861,7 +861,8 @@ async function connectAgain() {
 
 describe("the owner's draft (decision 0027)", () => {
   const editMode = async () => {
-    fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Edit mode" }));
+    await suggestMode();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Keep in private draft" }));
     await waitFor(() =>
       expect(
         sent()
@@ -895,8 +896,9 @@ describe("the owner's draft (decision 0027)", () => {
     };
     await open();
     await connect();
-    const group = await modeSwitch();
-    expect(within(group).queryByRole("button", { name: "Edit mode" })).toBeNull();
+    const group = await commentTools();
+    fireEvent.click(within(group).getByRole("button", { name: "Change tools" }));
+    expect(within(group).queryByRole("checkbox", { name: "Keep in private draft" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Your draft" })).toBeNull();
   });
 
@@ -1104,7 +1106,8 @@ describe("previews of unsaved edits, rebasing and the text search (decision 0027
     server.suggestions.draftPlans[ID] = plan();
     await open();
     const { nonce } = await connect();
-    fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Edit mode" }));
+    await suggestMode();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Keep in private draft" }));
     await waitFor(() =>
       expect(
         sent()
@@ -1135,8 +1138,8 @@ describe("previews of unsaved edits, rebasing and the text search (decision 0027
         },
       },
     });
-    fireEvent.keyDown(field, { key: "Escape" });
-
+    fireEvent.keyDown(within(editor).getByRole("tab", { name: "Preview" }), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Suggest an edit to the selection" })).toBeNull();
     const panel = screen.getByRole("region", { name: "Your draft" });
     fireEvent.click(within(panel).getByRole("button", { name: "Check what applies" }));
     fireEvent.click(await within(panel).findByRole("tab", { name: "Preview" }));
@@ -1500,7 +1503,8 @@ describe("Suggest a style (decision 0027, delivery 3)", () => {
   it("adds a style to the owner's draft, with no note", async () => {
     await open();
     const { nonce } = await connect();
-    fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Edit mode" }));
+    await suggestMode();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Keep in private draft" }));
     await waitFor(() => expect(lastMode()).toMatchObject({ active: true }));
     const panel = await openStyle(nonce);
     expect(within(panel).getByRole("heading", { name: "Change the style" })).toBeTruthy();
@@ -1813,7 +1817,8 @@ describe("Move, duplicate or remove (decision 0027, delivery 4)", () => {
   it("adds a structure change to the owner's draft", async () => {
     await open();
     const { nonce } = await connect();
-    fireEvent.click(within(await modeSwitch()).getByRole("button", { name: "Edit mode" }));
+    await suggestMode();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Keep in private draft" }));
     await waitFor(() => expect(lastMode()).toMatchObject({ active: true }));
     const panel = await openStructure(nonce);
     expect(within(panel).getByRole("heading", { name: "Change the structure" })).toBeTruthy();

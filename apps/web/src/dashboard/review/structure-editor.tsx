@@ -211,7 +211,7 @@ export function StructureEditor({
             ]}
           />
           {human.field}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={() => dispatch({ type: "back" })}>{t("suggest.editor.back")}</Button>
             <Button
               intent="primary"
@@ -227,15 +227,18 @@ export function StructureEditor({
         <>
           <RadioGroup
             legend={t("suggest.structure.action")}
+            layout="compact"
             name={`structure-action-${state.opened}`}
             value={state.action}
             onChange={(action) => dispatch({ type: "structure-action", action })}
             options={(["move", "duplicate", "remove"] as const).map((action) => ({
               value: action,
               label: t(`suggest.structure.action.${action}`),
-              description: t(`suggest.structure.action.${action}.hint`),
             }))}
           />
+          <p className="text-sm text-text-muted" role="status">
+            {t(`suggest.structure.action.${state.action}.hint`)}
+          </p>
           {state.action === "move" ? (
             <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border-strong bg-surface p-3 break-words">
               <p className="text-sm font-semibold">{t("suggest.structure.destination.label")}</p>
@@ -259,7 +262,7 @@ export function StructureEditor({
               <RadioGroup
                 legend={t("suggest.structure.place")}
                 name={`structure-place-${state.opened}`}
-                layout="row"
+                layout="compact"
                 value={state.place}
                 onChange={(place) => dispatch({ type: "place", place })}
                 options={[
@@ -283,7 +286,7 @@ export function StructureEditor({
               compact
             />
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={cancel}>{t("suggest.editor.cancel")}</Button>
             <Button intent="primary" disabled={edit === null || state.choosing} onClick={review}>
               {t("suggest.editor.review")}

@@ -95,6 +95,12 @@ export type SuggestState =
     };
 
 export type SuggestAction =
+  | {
+      type: "from-selection";
+      target: AnnotationTarget;
+      kind: "text" | ElementPick;
+      rect: FrameRect | null;
+    }
   | { type: "toggle"; on: boolean }
   | {
       type: "selection";
@@ -157,6 +163,21 @@ const FIRST_ROW: StyleRow = { property: "color", after: "" };
 
 export function suggestReducer(state: SuggestState, action: SuggestAction): SuggestState {
   switch (action.type) {
+    case "from-selection": {
+      // Only an explicit viewer action may promote a comment target to an edit.
+      if (state.mode !== "off") return state;
+      const next = choosing(state, action.kind === "text" ? null : action.kind);
+      if (action.kind === "text")
+        return isText(action.target) ? editing(next, action.target, action.rect) : state;
+      return isElement(action.target)
+        ? suggestReducer(next, {
+            type: "element",
+            target: action.target,
+            rect: action.rect,
+            epoch: next.epoch,
+          })
+        : state;
+    }
     case "toggle":
       if (action.on) return state.mode === "off" ? choosing(state) : state;
       return { mode: "off", epoch: state.epoch };

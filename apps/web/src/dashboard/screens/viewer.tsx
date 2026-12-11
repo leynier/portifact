@@ -41,6 +41,7 @@ import {
   Button,
   buttonClasses,
   Callout,
+  Checkbox,
   Disclosure,
   Floating,
   FloatingPanel,
@@ -52,7 +53,6 @@ import {
   LoadingState,
   Menu,
   type MenuItem,
-  ModeSwitch,
   type OverlayPoint,
   type OverlaySize,
   PageHeader,
@@ -74,7 +74,6 @@ import {
   Crosshair,
   Download,
   ExternalLink,
-  FilePen,
   Flag,
   Info,
   LayoutGrid,
@@ -88,6 +87,7 @@ import {
   RefreshCw,
   Send,
   Settings,
+  SlidersHorizontal,
   SquareDashedMousePointer,
   UserRound,
 } from "lucide-react";
@@ -1010,10 +1010,11 @@ function ReviewSession({
   const [unplaced, setUnplaced] = useState(false);
   const [picking, setPicking] = useState(false);
   const [selection, setSelection] = useState<ThreadSelection>(NO_SELECTION);
-  // Suggest mode (decision 0027): its own state, apart from comments. The frame only offers a
-  // selection while the person is choosing, for the current edit epoch.
+  // Changes start from the same selection as comments, or from the keyboard tools.
+  // Only an explicit reviewer action can open an editor on a comment target.
   const [suggest, dispatchSuggest] = useReducer(suggestReducer, SUGGEST_OFF);
   /** What an edit made in the frame becomes: a suggestion, or (the owner side) a draft change. */
+  const contextual = useRef(false);
   const [purpose, setPurpose] = useState<"suggest" | "edit">("suggest");
   const items = useRef(new Map<string, HTMLElement>());
   // The page shares the bridge's window and can post what the bridge posts, so these refs, not
@@ -1262,33 +1263,52 @@ function ReviewSession({
       );
     }
   };
-  const setMode = (mode: "comment" | "suggest" | "edit") => {
-    const on = mode !== "comment";
-    if (on && suggest.mode !== "off") {
-      // Between Suggest and Edit: an open editor ends unsaved, the selection mode stays.
-      if (mode === purpose) return;
-      setPurpose(mode);
-      dispatchSuggest({ type: "cancel" });
-      announce(t(mode === "edit" ? "draft.mode.on" : "suggest.mode.on"));
-      return;
+  const toggleTools = () => {
+    const on = suggest.mode === "off";
+    contextual.current = false;
+    setPurpose("suggest");
+    if (picking) {
+      stopPicking();
+      send({ type: "pick", active: false, hint: t("review.pick.hint") });
     }
-    if (on === (suggest.mode !== "off")) return;
-    if (on) setPurpose(mode);
-    if (on) {
-      setDraft(null);
-      setOffer(null);
-      if (picking) {
-        stopPicking();
-        send({ type: "pick", active: false, hint: t("review.pick.hint") });
-      }
-    }
+    setOffer(null);
     send({ type: "clear-selection" });
     dispatchSuggest({ type: "toggle", on });
-    announce(t(!on ? "suggest.mode.off" : mode === "edit" ? "draft.mode.on" : "suggest.mode.on"));
+    announce(t(on ? "suggest.mode.on" : "suggest.mode.off"));
   };
-  const closeEditor = (threadId: string | null) => {
+  const changeSelection = (kind: "text" | "style" | "structure") => {
+    if (!offer || !canSuggest || draft || suggest.mode !== "off") return;
+    contextual.current = true;
+    setPurpose("suggest");
+    dispatchSuggest({ type: "from-selection", target: offer.target, kind, rect: offer.rect });
+    setOffer(null);
     send({ type: "clear-selection" });
-    if (threadId) setSelection({ ids: [threadId], fromFrame: false });
+  };
+  const visibility = ownerSide ? (
+    <Checkbox
+      label={t("feedback.private")}
+      description={t(purpose === "edit" ? "draft.empty" : "feedback.shared")}
+      checked={purpose === "edit"}
+      onChange={(e) => {
+        const keep = e.currentTarget.checked;
+        setPurpose(keep ? "edit" : "suggest");
+        setHint(t(keep ? "draft.mode.on" : "feedback.shared"));
+      }}
+    />
+  ) : null;
+  const closeEditor = (threadId: string | null) => {
+    if (typeof window.matchMedia !== "function" || window.matchMedia(WIDE_SCREEN).matches) {
+      setSidebarOpen(true);
+    }
+    if (contextual.current) {
+      dispatchSuggest({ type: "toggle", on: false });
+      contextual.current = false;
+    }
+    send({ type: "clear-selection" });
+    if (threadId) {
+      setSidebarOpen(true);
+      setSelection({ ids: [threadId], fromFrame: false });
+    }
     // Back to the artifact the person was in.
     else frame.current?.focus();
   };
@@ -1342,7 +1362,7 @@ function ReviewSession({
     setPicking(next);
     if (next) revealArtifact();
     send({ type: "pick", active: next, hint: t("review.pick.hint") });
-    if (next) announce(t("review.pick.started"));
+    if (next) setHint(t("review.pick.started"));
   };
   const closeDraft = () => {
     const inline = draft?.inline !== null && draft !== null;
@@ -1372,37 +1392,30 @@ function ReviewSession({
   const suggestOffer = suggest.mode === "choosing" ? suggest.offer : null;
   const suggestLayer = suggestOffer ? (
     <Floating place={(size, area) => pillPlacement(suggestPill(suggestOffer), size, area)}>
-      <Button
-        intent="floating"
-        size="sm"
-        icon={<PencilLine className="size-4" />}
-        onClick={() => dispatchSuggest({ type: "open", offer: suggestOffer })}
-      >
-        {t("suggest.selection.action")}
-      </Button>
-    </Floating>
-  ) : suggest.mode === "styling" ? (
-    <Floating
-      key={`${suggest.epoch}`}
-      sheet={sheet}
-      place={(size, area) => {
-        const anchor = suggest.rect ? visibleRect(suggest.rect, area) : null;
-        return anchor ? placeNear(anchor, size, area, ANCHOR_GAP) : null;
-      }}
-      onPlaced={(placed) => {
-        if (!placed) setUnplaced(true);
-      }}
-    >
-      <FloatingPanel label={t("suggest.style.label")} sheet={sheet}>
-        <StyleEditor
-          start={start}
-          state={suggest}
-          dispatch={dispatchSuggest}
-          humanNeeded={humanNeeded}
-          onClose={closeEditor}
-          draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
-        />
-      </FloatingPanel>
+      <div className="flex flex-wrap gap-1 rounded-md bg-canvas p-1 shadow-float">
+        {purpose === "suggest" ? (
+          <Button
+            size="sm"
+            icon={<MessageSquarePlus className="size-4" />}
+            onClick={() => {
+              toggleTools();
+              setDraft(suggestOffer.target, {
+                rect: suggestOffer.drawn ? suggestOffer.rect : null,
+              });
+            }}
+          >
+            {t("review.selection.comment")}
+          </Button>
+        ) : null}
+        <Button
+          intent="floating"
+          size="sm"
+          icon={<PencilLine className="size-4" />}
+          onClick={() => dispatchSuggest({ type: "open", offer: suggestOffer })}
+        >
+          {t("suggest.selection.action")}
+        </Button>
+      </div>
     </Floating>
   ) : suggest.mode === "structuring" && suggest.choosing ? (
     // While the destination is picked, the panel steps aside so the whole frame can be clicked:
@@ -1425,53 +1438,63 @@ function ReviewSession({
         </div>
       </FloatingPanel>
     </Floating>
-  ) : suggest.mode === "structuring" ? (
-    <Floating
-      key={`${suggest.opened}`}
-      sheet={sheet}
-      place={(size, area) => {
-        const anchor = suggest.rect ? visibleRect(suggest.rect, area) : null;
-        return anchor ? placeNear(anchor, size, area, ANCHOR_GAP) : null;
-      }}
-      onPlaced={(placed) => {
-        if (!placed) setUnplaced(true);
-      }}
-    >
-      <FloatingPanel label={t("suggest.structure.label")} sheet={sheet}>
-        <StructureEditor
-          start={start}
-          state={suggest}
-          dispatch={dispatchSuggest}
-          humanNeeded={humanNeeded}
-          onClose={closeEditor}
-          draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
-        />
-      </FloatingPanel>
-    </Floating>
-  ) : suggest.mode === "editing" ? (
-    <Floating
-      key={`${suggest.epoch}`}
-      sheet={sheet}
-      place={(size, area) => {
-        const anchor = suggest.rect ? visibleRect(suggest.rect, area) : null;
-        return anchor ? placeNear(anchor, size, area, ANCHOR_GAP) : null;
-      }}
-      onPlaced={(placed) => {
-        if (!placed) setUnplaced(true);
-      }}
-    >
-      <FloatingPanel label={t("suggest.editor.label")} sheet={sheet}>
-        <SuggestEditor
-          start={start}
-          state={suggest}
-          dispatch={dispatchSuggest}
-          humanNeeded={humanNeeded}
-          onClose={closeEditor}
-          draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
-        />
-      </FloatingPanel>
-    </Floating>
   ) : null;
+  const editor =
+    suggest.mode === "styling" ||
+    suggest.mode === "editing" ||
+    (suggest.mode === "structuring" && !suggest.choosing) ? (
+      <section
+        key={suggest.mode === "structuring" ? suggest.opened : suggest.epoch}
+        aria-label={t(
+          suggest.mode === "styling"
+            ? "suggest.style.label"
+            : suggest.mode === "structuring"
+              ? "suggest.structure.label"
+              : "suggest.editor.label",
+        )}
+        className="flex min-w-0 flex-col gap-4"
+      >
+        {suggest.reviewing ? (
+          <p className="rounded-md bg-surface p-3 text-sm font-medium">
+            {t(purpose === "edit" ? "draft.empty" : "feedback.shared")}
+          </p>
+        ) : (
+          visibility
+        )}
+        {suggest.mode === "styling" ? (
+          <StyleEditor
+            start={start}
+            state={suggest}
+            dispatch={dispatchSuggest}
+            humanNeeded={humanNeeded}
+            onClose={closeEditor}
+            draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
+          />
+        ) : suggest.mode === "structuring" ? (
+          <StructureEditor
+            start={start}
+            state={suggest}
+            dispatch={dispatchSuggest}
+            humanNeeded={humanNeeded}
+            onClose={closeEditor}
+            draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
+          />
+        ) : (
+          <SuggestEditor
+            start={start}
+            state={suggest}
+            dispatch={dispatchSuggest}
+            humanNeeded={humanNeeded}
+            onClose={closeEditor}
+            draft={purpose === "edit" && ownerSide ? ownerDraft : undefined}
+          />
+        )}
+      </section>
+    ) : null;
+  const [minimized, setMinimized] = useState(false);
+  useEffect(() => {
+    if (!editor) setMinimized(false);
+  }, [!!editor]);
   const regionLayer =
     canComment && regionDraft ? (
       <RegionLayer
@@ -1489,7 +1512,7 @@ function ReviewSession({
     <>
       {offer && !draft ? (
         <Floating place={(size, area) => pillPlacement(offer, size, area)}>
-          <div className="flex gap-2">
+          <div className="flex max-w-full flex-wrap gap-1 rounded-md bg-canvas p-1 shadow-float">
             <Button
               intent="floating"
               size="sm"
@@ -1498,6 +1521,33 @@ function ReviewSession({
             >
               {t("review.selection.comment")}
             </Button>
+            {canSuggest && offer.target.anchor.kind === "text" ? (
+              <Button
+                size="sm"
+                icon={<PencilLine className="size-4" />}
+                onClick={() => changeSelection("text")}
+              >
+                {t("suggest.selection.action")}
+              </Button>
+            ) : null}
+            {canSuggest && offer.target.anchor.kind === "element" ? (
+              <>
+                <Button
+                  size="sm"
+                  icon={<Paintbrush className="size-4" />}
+                  onClick={() => changeSelection("style")}
+                >
+                  {t("feedback.style")}
+                </Button>
+                <Button
+                  size="sm"
+                  icon={<Move className="size-4" />}
+                  onClick={() => changeSelection("structure")}
+                >
+                  {t("feedback.layout")}
+                </Button>
+              </>
+            ) : null}
             {offer.image ? (
               <Button
                 intent="floating"
@@ -1583,118 +1633,104 @@ function ReviewSession({
           {t("review.comments.untrusted")}
         </p>
         {data ? <ModeNotice artifactId={start.artifactId} state={data} /> : null}
-        {canComment ? (
-          <div
-            role="toolbar"
-            aria-label={t("review.toolbar.label")}
-            className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-canvas p-2.5 shadow-sm"
-          >
-            {/* Drawn as soon as the API offers suggesting, its other modes enabled once the
-                bridge can take them: the switch never appears under the pointer when the page
-                connects, which would move the thread list between a press and its release. */}
-            {suggestOffered ? (
-              <ModeSwitch
-                label={t("suggest.mode.label")}
-                value={suggest.mode === "off" ? "comment" : purpose}
-                onChange={setMode}
-                options={[
-                  {
-                    value: "comment",
-                    label: t("suggest.mode.comment"),
-                    name: t("suggest.mode.name", { mode: t("suggest.mode.comment") }),
-                    icon: <MessageSquare className="size-4" />,
-                  },
-                  {
-                    value: "suggest",
-                    label: t("suggest.mode.suggest"),
-                    name: t("suggest.mode.name", { mode: t("suggest.mode.suggest") }),
-                    icon: <PencilLine className="size-4" />,
-                    disabled: !canSuggest,
-                  },
-                  // The owner side may also edit directly, into a private draft.
-                  ...(ownerSide
-                    ? [
-                        {
-                          value: "edit" as const,
-                          label: t("draft.mode.edit"),
-                          name: t("suggest.mode.name", { mode: t("draft.mode.edit") }),
-                          icon: <FilePen className="size-4" />,
-                          disabled: !canSuggest,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            ) : null}
-            {suggest.mode === "off" ? (
-              <>
-                {state === "connected" ? (
-                  <p className="text-sm leading-snug text-text-muted">
-                    {t(picking ? "review.tools.parent" : "review.tools.where")}
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap gap-2 [&>button]:grow">
-                  <Button
-                    size="sm"
-                    icon={<MessageSquarePlus className="size-4" />}
-                    aria-label={t("review.general")}
-                    onClick={startGeneral}
-                  >
-                    {t("review.tools.page")}
-                  </Button>
-                  {start.type === "site" && state === "connected" ? (
-                    <Button
-                      size="sm"
-                      icon={<Crosshair className="size-4" />}
-                      aria-label={t("review.pick")}
-                      aria-pressed={picking}
-                      onClick={togglePick}
-                    >
-                      {t("review.tools.element")}
-                    </Button>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <>
+        {editor ??
+          (canComment ? (
+            <div
+              role="toolbar"
+              aria-label={t("review.toolbar.label")}
+              className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-canvas p-2.5 shadow-sm"
+            >
+              {state === "connected" ? (
                 <p className="text-sm leading-snug text-text-muted">
                   {t(
-                    elementPick
+                    picking
                       ? "review.tools.parent"
-                      : purpose === "edit"
-                        ? "draft.mode.on"
-                        : "suggest.hint",
+                      : canSuggest
+                        ? "feedback.where"
+                        : "review.tools.where",
                   )}
                 </p>
-                <div className="flex flex-wrap gap-2 [&>button]:grow">
+              ) : null}
+              <div className="flex flex-wrap gap-2 [&>button]:grow">
+                <Button
+                  size="sm"
+                  icon={<MessageSquarePlus className="size-4" />}
+                  aria-label={t("review.general")}
+                  onClick={() => {
+                    if (suggest.mode !== "off") toggleTools();
+                    startGeneral();
+                  }}
+                >
+                  {t("review.tools.page")}
+                </Button>
+                {start.type === "site" && state === "connected" ? (
                   <Button
                     size="sm"
-                    icon={<Paintbrush className="size-4" />}
-                    aria-pressed={elementPick === "style"}
-                    disabled={!canSuggest || suggest.mode !== "choosing"}
-                    onClick={() => togglePickFor("style")}
+                    icon={<Crosshair className="size-4" />}
+                    aria-label={t("review.pick")}
+                    aria-pressed={picking}
+                    onClick={() => {
+                      if (suggest.mode !== "off") toggleTools();
+                      togglePick();
+                    }}
                   >
-                    {t("suggest.style.pick")}
+                    {t("review.tools.element")}
                   </Button>
-                  <Button
-                    size="sm"
-                    icon={<Move className="size-4" />}
-                    aria-pressed={elementPick === "structure"}
-                    disabled={!canSuggest || suggest.mode !== "choosing"}
-                    onClick={() => togglePickFor("structure")}
-                  >
-                    {t("suggest.structure.pick")}
-                  </Button>
-                </div>
-                <TextSearchPanel
-                  start={start}
-                  path={path}
-                  onChoose={(found) => dispatchSuggest({ type: "open-target", target: found })}
-                />
-              </>
-            )}
-          </div>
-        ) : null}
+                ) : null}
+              </div>
+              {suggestOffered ? (
+                <Button
+                  size="sm"
+                  intent="ghost"
+                  icon={<SlidersHorizontal className="size-4" />}
+                  aria-expanded={suggest.mode !== "off"}
+                  disabled={!canSuggest || !!draft || !!regionDraft}
+                  onClick={toggleTools}
+                >
+                  {t("feedback.tools")}
+                </Button>
+              ) : null}
+              {suggest.mode === "off" ? null : (
+                <>
+                  {visibility}
+                  <p className="text-sm leading-snug text-text-muted">
+                    {t(
+                      elementPick
+                        ? "review.tools.parent"
+                        : purpose === "edit"
+                          ? "draft.mode.on"
+                          : "suggest.hint",
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2 [&>button]:grow">
+                    <Button
+                      size="sm"
+                      icon={<Paintbrush className="size-4" />}
+                      aria-pressed={elementPick === "style"}
+                      disabled={!canSuggest || suggest.mode !== "choosing"}
+                      onClick={() => togglePickFor("style")}
+                    >
+                      {t("suggest.style.pick")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      icon={<Move className="size-4" />}
+                      aria-pressed={elementPick === "structure"}
+                      disabled={!canSuggest || suggest.mode !== "choosing"}
+                      onClick={() => togglePickFor("structure")}
+                    >
+                      {t("suggest.structure.pick")}
+                    </Button>
+                  </div>
+                  <TextSearchPanel
+                    start={start}
+                    path={path}
+                    onChoose={(found) => dispatchSuggest({ type: "open-target", target: found })}
+                  />
+                </>
+              )}
+            </div>
+          ) : null)}
         {canComment && draft && !draft.inline ? (
           <Composer
             key={draft.id}
@@ -1743,7 +1779,9 @@ function ReviewSession({
         />
         {ownerSide && start.suggestions === true ? (
           <>
-            <DraftPanel start={start} state={ownerDraft} />
+            {ownerDraft.draft || ownerDraft.error || suggest.mode !== "off" ? (
+              <DraftPanel start={start} state={ownerDraft} />
+            ) : null}
             <ChangeList artifactId={start.artifactId} />
           </>
         ) : null}
@@ -1759,8 +1797,10 @@ function ReviewSession({
       frame={frameArea}
       status={<DataGrantMarker artifactId={info.artifactId} />}
       sidebar={sidebar}
-      sidebarOpen={sidebarOpen}
-      onSidebar={setSidebarOpen}
+      sidebarOpen={
+        editor ? !minimized : sidebarOpen && !(suggest.mode === "structuring" && suggest.choosing)
+      }
+      onSidebar={editor ? (open) => setMinimized(!open) : setSidebarOpen}
       openCount={data?.threads.filter((thread) => thread.current && thread.state === "open").length}
     />
   );

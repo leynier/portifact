@@ -6,6 +6,7 @@
 // style, so a change has no before. Everything about the element (its tag and text) came from the
 // frame and is untrusted: it is drawn only through the typed display.
 import {
+  checkStyle,
   type DraftEdit,
   EDIT_LIMITS,
   type Edit,
@@ -42,6 +43,16 @@ const isKnown = (property: string): property is StyleProperty =>
 /** A property's name in the reader's language, or the property itself when this build lacks it. */
 export const propertyLabel = (t: T, property: string): string =>
   isKnown(property) ? t(`suggest.style.property.${property}`) : property;
+
+/** The native picker requires six hex digits even when the typed value is a name or RGB. */
+function pickerValue(value: string) {
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  if (checkStyle("color", value) !== true) return "#000000";
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return "#000000";
+  context.fillStyle = value;
+  return String(context.fillStyle);
+}
 
 function valueHint(t: T, property: StyleProperty): string | undefined {
   switch (property) {
@@ -272,7 +283,7 @@ export function StyleEditor({
             ]}
           />
           {human.field}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={() => dispatch({ type: "back" })}>{t("suggest.editor.back")}</Button>
             <Button
               intent="primary"
@@ -327,21 +338,40 @@ export function StyleEditor({
                       onChange={(after) => dispatch({ type: "style", index, change: { after } })}
                     />
                   ) : (
-                    <TextInput
-                      label={t("suggest.style.value", { number })}
-                      description={valueHint(t, row.property)}
-                      value={row.after}
-                      error={duplicate ? undefined : error}
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={(event) =>
-                        dispatch({
-                          type: "style",
-                          index,
-                          change: { after: event.target.value.trim().toLowerCase() },
-                        })
-                      }
-                    />
+                    <div className="flex min-w-0 items-end gap-2">
+                      <div className="min-w-0 flex-1">
+                        <TextInput
+                          label={t("suggest.style.value", { number })}
+                          description={valueHint(t, row.property)}
+                          value={row.after}
+                          error={duplicate ? undefined : error}
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) =>
+                            dispatch({
+                              type: "style",
+                              index,
+                              change: { after: event.target.value.trim().toLowerCase() },
+                            })
+                          }
+                        />
+                      </div>
+                      {row.property === "color" || row.property === "background-color" ? (
+                        <input
+                          type="color"
+                          aria-label={`${t("feedback.color")} · ${propertyLabel(t, row.property)}`}
+                          className="size-11 shrink-0 cursor-pointer rounded-md border border-border-strong bg-canvas p-1"
+                          value={pickerValue(row.after)}
+                          onChange={(event) =>
+                            dispatch({
+                              type: "style",
+                              index,
+                              change: { after: event.currentTarget.value },
+                            })
+                          }
+                        />
+                      ) : null}
+                    </div>
                   )}
                   {rows.length > 1 ? (
                     <div>
@@ -384,7 +414,7 @@ export function StyleEditor({
               compact
             />
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={cancel}>{t("suggest.editor.cancel")}</Button>
             <Button intent="primary" disabled={edit === null} onClick={review}>
               {t("suggest.editor.review")}

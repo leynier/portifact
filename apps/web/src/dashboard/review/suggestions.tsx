@@ -279,7 +279,7 @@ export function SuggestEditor({
             ]}
           />
           {human.field}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={() => dispatch({ type: "back" })}>{t("suggest.editor.back")}</Button>
             <Button
               intent="primary"
@@ -319,7 +319,7 @@ export function SuggestEditor({
               compact
             />
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-border bg-backdrop py-3">
             <Button onClick={cancel}>{t("suggest.editor.cancel")}</Button>
             <Button intent="primary" disabled={edit === null} onClick={review}>
               {t("suggest.editor.review")}

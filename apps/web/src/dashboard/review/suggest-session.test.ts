@@ -43,6 +43,29 @@ const offer = (epoch: number | null, target: AnnotationTarget | null = TARGET): 
   epoch,
 });
 
+describe("Changes from the comment toolbar", () => {
+  it("opens the editor for the target the reviewer chose and cannot retarget an open change", () => {
+    const choose = (
+      kind: "text" | "style" | "structure",
+      target: AnnotationTarget,
+    ): SuggestAction => ({ type: "from-selection", kind, target, rect: null });
+    const style = suggestReducer(SUGGEST_OFF, choose("style", ELEMENT));
+    expect(style).toMatchObject({ mode: "styling", target: ELEMENT });
+    expect(suggestReducer(style, choose("text", TARGET))).toBe(style);
+    expect(suggestReducer(SUGGEST_OFF, choose("structure", ELEMENT))).toMatchObject({
+      mode: "structuring",
+      target: ELEMENT,
+    });
+    expect(suggestReducer(SUGGEST_OFF, choose("text", TARGET))).toMatchObject({
+      mode: "editing",
+      target: TARGET,
+      after: "brave new world",
+    });
+    expect(suggestReducer(SUGGEST_OFF, choose("text", ELEMENT))).toBe(SUGGEST_OFF);
+    expect(suggestReducer(SUGGEST_OFF, choose("style", TARGET))).toBe(SUGGEST_OFF);
+  });
+});
+
 describe("Suggest mode's session", () => {
   it("offers only a text selection that echoes the current epoch", () => {
     const choosing = run(on);

@@ -287,7 +287,7 @@ export interface RadioGroupProps<T extends string> {
   onBlur?(): void;
   disabled?: boolean;
   /** `row` puts the options side by side on wide screens, for short ones such as types. */
-  layout?: "stack" | "row";
+  layout?: "stack" | "row" | "compact";
 }
 
 /**
@@ -308,7 +308,15 @@ export function RadioGroup<T extends string>({
   return (
     <fieldset disabled={disabled} className="min-w-0">
       <legend className="mb-3 text-sm font-semibold">{legend}</legend>
-      <div className={layout === "row" ? "grid gap-2.5 sm:grid-cols-3" : "flex flex-col gap-2.5"}>
+      <div
+        className={
+          layout === "compact"
+            ? "flex flex-wrap gap-2"
+            : layout === "row"
+              ? "grid gap-2.5 sm:grid-cols-3"
+              : "flex flex-col gap-2.5"
+        }
+      >
         {options.map((option) => {
           const optionId = `${id}-${option.value}`;
           const hintId = `${optionId}-hint`;
@@ -317,7 +325,11 @@ export function RadioGroup<T extends string>({
             // anywhere on the card chooses the option, while the name stays the label alone.
             <div
               key={option.value}
-              className="relative flex items-start gap-3 rounded-sm border border-border bg-canvas p-3.5 transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover has-checked:border-transparent has-checked:selection-band has-checked:hover:bg-selection has-disabled:hover:border-border has-disabled:hover:bg-canvas"
+              className={
+                layout === "compact"
+                  ? "relative flex grow items-center gap-2 rounded-md border border-border bg-canvas px-3 py-2 hover:border-border-strong has-checked:border-text has-checked:bg-surface-hover"
+                  : "relative flex items-start gap-3 rounded-sm border border-border bg-canvas p-3.5 transition-colors duration-150 hover:border-border-strong hover:bg-surface-hover has-checked:border-transparent has-checked:selection-band has-checked:hover:bg-selection has-disabled:hover:border-border has-disabled:hover:bg-canvas"
+              }
             >
               <input
                 id={optionId}
