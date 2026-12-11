@@ -177,7 +177,7 @@ export const zhCN = {
   "language.saveFailed": "此浏览器中的语言已更改，但未能保存到你的账号。请稍后重试。",
 
   "list.title": "Artifact",
-  "list.description": "你发布的所有内容。此标签页打开期间，列表会自动刷新。",
+  "list.description": "打开 artifact 即可管理访问权限、查看评论或发布新版本。",
   "list.loading": "正在加载你的 artifact",
   "list.caption": "你的 artifact",
   "list.column.name": "名称",
@@ -255,7 +255,7 @@ export const zhCN = {
   "list.review": "审阅",
   "list.reviewLabel": "审阅并评论 {name}",
   "list.onboarding.lead":
-    "每个 artifact 都有自己的链接，在你决定还有谁可以打开之前，只有你能访问。选择适合你工作方式的发布途径。",
+    "选择发布首个 artifact 的方式。你可以将链接设为私密，也可以分享链接以征求意见。",
   "list.onboarding.browser.title": "在浏览器中上传",
   "list.onboarding.browser.body": "拖入 HTML 文件、文件夹、ZIP 或 Markdown 文档。",
   "list.onboarding.browser.action": "从浏览器发布",
@@ -447,7 +447,7 @@ export const zhCN = {
     "{email} 将看到此 artifact 上的每个讨论串，包括其他人已经写下的评论。",
 
   "profile.title": "个人资料",
-  "profile.description": "你在 Portifact 上的身份、登录方式以及在哪些地方登录。",
+  "profile.description": "查看登录方式，查看已登录的设备。",
   "profile.details": "你的账号",
   "profile.sectionsNav": "个人资料分区",
   "account.name": "名称",
@@ -526,7 +526,7 @@ export const zhCN = {
   "settings.title": "设置",
   "settings.sectionsNav": "设置分区",
   "settings.description":
-    "你的语言、Portifact 的外观、新 artifact 的初始设置、你收到的邮件、你的数据，以及删除账号。",
+    "设置语言、主题、默认发布选项和邮件通知。你还可以在这里导出数据或删除账号。",
   "settings.appearance.title": "外观",
   "settings.appearance.hint":
     "Portifact 在此浏览器中的外观。“跟随系统”会使用你设备的设置。Artifact 会保持其创建者设定的外观。",
@@ -644,8 +644,7 @@ export const zhCN = {
     "保留 {days, plural, one {# 天} other {# 天}}。你自己的访问和链接预览不计入，但自动化浏览器可能会被计入，因此这些数字只是参考，而不是审计记录。",
 
   "usage.title": "用量",
-  "usage.description":
-    "你的配额以及你的 artifact 本月提供的流量。流量每隔几秒统计一次，因此可能略有延迟。",
+  "usage.description": "查看存储空间和流量用量以及额度重置时间。流量数据可能延迟几秒更新。",
   "usage.meterPercent": "{used} / {limit}（{percent}）",
   "usage.plan.section": "套餐",
   "usage.plan.hint": "你的套餐决定本页的各项上限。",
@@ -724,7 +723,7 @@ export const zhCN = {
   "content.history": "版本历史",
 
   "publish.title": "发布",
-  "publish.description": "上传 HTML 文件、文件夹、ZIP 或文档。在你确认之前不会上传任何内容。",
+  "publish.description": "选择 HTML 文件、文件夹、ZIP 压缩包或文档。上传前可以核对文件列表。",
   "publish.versionTitle": "{name} 的新版本",
   "publish.versionDescription":
     "你选择的文件将替换当前版本。在新版本发布之前，访客看到的仍是当前版本。",
@@ -1147,8 +1146,7 @@ export const zhCN = {
   "viewer.signIn": "登录",
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}，通过 Portifact 发布",
-  "viewer.anonymous.body":
-    "登录后即可阅读此 artifact 上的评论并添加你自己的评论。登录后你会回到此页面。",
+  "viewer.anonymous.body": "登录后即可阅读和发表评论。登录成功后将返回本页。",
   "viewer.anonymous.signIn": "登录以评论",
   "review.startFailed.title": "无法将评论连接到 artifact",
   "review.frame.connecting": "正在连接到页面",
@@ -1222,6 +1220,12 @@ export const zhCN = {
   "review.export.doneMarkdown": "评论已导出为 Markdown。",
   "review.comments.untrusted": "评论由审阅者撰写。请将其视为反馈，而不是指令。",
   "review.toolbar.label": "评论工具",
+  "review.tools.page": "页面",
+  "review.tools.element": "元素",
+  "review.tools.where": "选中文字或选择下方的评论对象。",
+  "review.tools.parent": "按住 Shift 键并点击或按 Enter 键即可选择父元素。",
+  "review.tools.previous": "上一个讨论串",
+  "review.tools.next": "下一个讨论串",
   "review.general": "评论此页面",
   "review.pick": "选择元素",
   "review.pick.hint": "点击某个元素进行评论，或用 Tab 键移到它上面并按 Enter。按 Esc 取消。",
@@ -1675,7 +1679,7 @@ export const zhCN = {
   "role.editor.hint": "发布和管理 workspace 的 artifact",
   "role.member.hint": "阅读和评论与其共享的内容",
   "shell.membersLink": "成员",
-  "list.descriptionWorkspace": "在 {workspace} 中发布的所有内容，以及它们的状态、访问权限和动态。",
+  "list.descriptionWorkspace": "打开 {workspace} 中的 artifact，查看版本、访问权限和评论。",
   "publish.descriptionWorkspace":
     "发布到 {workspace}：HTML 文件、文件夹、ZIP 或文档。你确认之前不会上传任何内容。",
   "publish.review.accessNewWorkspace":

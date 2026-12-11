@@ -39,19 +39,26 @@ export function Panel({
       aria-labelledby={headingId}
       className="scroll-mt-32 rounded-lg border border-border bg-canvas shadow-sm focus:outline-none md:scroll-mt-20 xl:scroll-mt-6"
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
         {/* The title keeps a readable width; on narrow screens the actions wrap below it. */}
         <div className="min-w-0 flex-1 basis-56">
-          <Heading id={headingId} className="text-base font-semibold tracking-tight">
+          <Heading
+            id={headingId}
+            className="text-base font-semibold tracking-tight break-words sm:text-lg"
+          >
             {title}
           </Heading>
           {description ? (
-            <div className="mt-1 max-w-3xl text-sm text-text-muted">{description}</div>
+            <div className="mt-1 max-w-prose text-sm leading-relaxed text-pretty text-text-muted">
+              {description}
+            </div>
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      <div className={flush ? "mt-4 border-t border-border" : "px-5 pt-4 pb-5"}>{children}</div>
+      <div className={flush ? "mt-4 border-t border-border" : "p-4 sm:px-5 sm:pb-5"}>
+        {children}
+      </div>
     </section>
   );
 }

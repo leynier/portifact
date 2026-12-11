@@ -272,17 +272,29 @@ export function startBridge(
     send({ type: "pick-ended" });
   };
 
+  // Shift lets a reviewer target the container of a nested label or icon.
+  const pickTarget = (node: EventTarget | null, parent: boolean) => {
+    const element = pickable(node);
+    return parent && element ? (pickable(element.parentElement) ?? element) : element;
+  };
+  const showPick = (element: Element | null) => {
+    if (!picking) return;
+    const tag = element?.localName.slice(0, 40);
+    overlay.pick(
+      element ? pageBox(window, element.getBoundingClientRect()) : null,
+      tag ? `<${tag}> · ${picking.hint}` : picking.hint,
+    );
+  };
   const onPointerMove = (event: Event) => {
     if (!picking) return;
-    const element = pickable(event.target);
-    overlay.pick(element ? pageBox(window, element.getBoundingClientRect()) : null, picking.hint);
+    showPick(pickTarget(event.target, event instanceof window.MouseEvent && event.shiftKey));
   };
 
   const onClick = (event: Event) => {
     if (!picking) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    const element = pickable(event.target);
+    const element = pickTarget(event.target, event instanceof window.MouseEvent && event.shiftKey);
     if (element) void pickElement(element);
   };
 
@@ -301,6 +313,9 @@ export function startBridge(
     if (ids.length > 0 || selected.length > 0) send({ type: "select", ids });
   };
 
+  const onFocus = (event: FocusEvent) => {
+    if (picking) showPick(pickable(event.target));
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (!picking) return;
     if (event.key === "Escape") {
@@ -310,7 +325,7 @@ export function startBridge(
       return;
     }
     if (event.key === "Enter") {
-      const element = pickable(document.activeElement);
+      const element = pickTarget(document.activeElement, event.shiftKey);
       if (!element) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -339,13 +354,15 @@ export function startBridge(
     return selected.includes(id) ? "selected" : null;
   };
 
-  const draw = () => {
+  const draw = (layoutOnly = false) => {
     syncRoute();
     overlay.clearHighlights();
     drawn.clear();
     areas = [];
     const doc = anchors();
     const results: HighlightResolution[] = [];
+    const clips = new Set<Element>();
+    const visible = visibleBoxes(window, clips);
     for (const highlight of highlights) {
       if (highlight.target.path !== config.path) continue;
       const resolution = doc.resolve(highlight.target, route === undefined ? {} : { route });
@@ -367,8 +384,11 @@ export function startBridge(
       const kind = region && resolution.kind === "element" ? "region" : resolution.kind;
       const boxes =
         resolution.kind === "text"
-          ? rangeBoxes(window, resolution.range)
-          : [elementBox(window, resolution.element as unknown as Element, region)];
+          ? rangeBoxes(window, resolution.range, visible)
+          : visible(resolution.element as unknown as Element, [
+              elementBox(window, resolution.element as unknown as Element, region),
+            ]);
+      if (!boxes.length) continue;
       const first = overlay.highlight({
         id: highlight.id,
         kind,
@@ -378,7 +398,10 @@ export function startBridge(
       areas.push({ id: highlight.id, boxes });
       if (first) drawn.set(highlight.id, first);
     }
-    send({ type: "resolved", results });
+    for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
+    for (const el of clips) if (!watched.has(el)) resize.observe(el);
+    watched = clips;
+    if (!layoutOnly) send({ type: "resolved", results });
   };
 
   const scheduleRedraw = () => {
@@ -465,8 +488,43 @@ export function startBridge(
     }
   };
 
-  const observer = new window.MutationObserver(scheduleRedraw);
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  // A disclosure can change geometry without changing any text. Reuse the anchor index
+  // for layout-only changes and coalesce nested scroll and resize events before paint.
+  let frame: number | undefined;
+  let watched = new Set<Element>();
+  const layout = () => {
+    if (frame !== undefined || !highlights.length) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = undefined;
+      if (highlights.length) draw(true);
+    });
+  };
+  const resize = new window.ResizeObserver(layout);
+  const onScroll = (event: Event) => {
+    if (event.target instanceof window.Element && watched.has(event.target)) layout();
+  };
+  const observer = new window.MutationObserver((records) => {
+    if (records.some((r) => r.type !== "attributes" || r.attributeName === "hidden"))
+      scheduleRedraw();
+    if (records.some((r) => r.type === "attributes")) layout();
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributeFilter: [
+      "open",
+      "hidden",
+      "class",
+      "style",
+      "aria-expanded",
+      "aria-hidden",
+      "data-state",
+    ],
+  });
+  document.addEventListener("transitionend", layout, true);
+  document.addEventListener("animationend", layout, true);
+  document.addEventListener("scroll", onScroll, true);
   const routeTimer = setInterval(() => {
     if (syncRoute()) scheduleRedraw();
   }, ROUTE_POLL_MS);
@@ -476,6 +534,7 @@ export function startBridge(
   window.addEventListener("pointermove", onPointerMove, true);
   window.addEventListener("click", onClick, true);
   window.addEventListener("click", onPageClick, true);
+  window.addEventListener("focusin", onFocus, true);
   window.addEventListener("keydown", onKeyDown, true);
   window.addEventListener("resize", scheduleRedraw);
   window.addEventListener("resize", onMove);
@@ -507,11 +566,17 @@ export function startBridge(
       clearTimeout(rectTimer);
       clearInterval(routeTimer);
       observer.disconnect();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      resize.disconnect();
+      document.removeEventListener("transitionend", layout, true);
+      document.removeEventListener("animationend", layout, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("message", onMessage);
       document.removeEventListener("selectionchange", onSelectionChange);
       window.removeEventListener("pointermove", onPointerMove, true);
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("click", onPageClick, true);
+      window.removeEventListener("focusin", onFocus, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("resize", scheduleRedraw);
       window.removeEventListener("resize", onMove);
@@ -545,7 +610,7 @@ function elementBox(
   region: { x: number; y: number; width: number; height: number } | undefined,
 ): Box {
   const box = pageBox(window, element.getBoundingClientRect());
-  if (!region) return box;
+  if (!region || !box.width || !box.height) return box;
   const drawn = regionBox(region, box);
   return {
     x: Math.round(drawn.x),
@@ -555,12 +620,80 @@ function elementBox(
   };
 }
 
-/** The boxes of each line of a resolved text range. */
-function rangeBoxes(window: Window, range: DomRange): Box[] {
+// A Range can still report full line rectangles inside a zero-height accordion.
+// Intersect with clipping ancestors, never the viewport: offscreen threads stay scrollable.
+function visibleBoxes(window: Window, clips: Set<Element>) {
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const styleOf = (el: Element) => {
+    let computed = styles.get(el);
+    if (!computed) {
+      computed = window.getComputedStyle(el);
+      styles.set(el, computed);
+    }
+    return computed;
+  };
+  return (target: Element, boxes: Box[], text = false): Box[] => {
+    if (styleOf(target).visibility === "hidden") return [];
+    for (let el: Element | null = target; el; el = el.parentElement) {
+      const computed = styleOf(el);
+      if (
+        computed.display === "none" ||
+        computed.contentVisibility === "hidden" ||
+        computed.opacity === "0"
+      )
+        return [];
+      if (
+        el.localName === "details" &&
+        !el.hasAttribute("open") &&
+        (text || el !== target) &&
+        !el.querySelector(":scope > summary")?.contains(target)
+      )
+        return [];
+      if ((!text && el === target) || el === window.document.body || !el.parentElement) continue;
+      const x = !!computed.overflowX && computed.overflowX !== "visible";
+      const y = !!computed.overflowY && computed.overflowY !== "visible";
+      if (!x && !y) continue;
+      clips.add(el);
+      const clip = pageBox(window, el.getBoundingClientRect());
+      boxes = boxes.map((b) => {
+        const left = x ? Math.max(b.x, clip.x) : b.x;
+        const top = y ? Math.max(b.y, clip.y) : b.y;
+        const right = x ? Math.min(b.x + b.width, clip.x + clip.width) : b.x + b.width;
+        const bottom = y ? Math.min(b.y + b.height, clip.y + clip.height) : b.y + b.height;
+        return { x: left, y: top, width: right - left, height: bottom - top };
+      });
+    }
+    return boxes.filter((b) => b.width > 0 && b.height > 0);
+  };
+}
+
+/** Measure text nodes separately so a range spanning panels respects each panel's clip. */
+function rangeBoxes(
+  window: Window,
+  range: DomRange,
+  visible: ReturnType<typeof visibleBoxes>,
+): Box[] {
   const live = window.document.createRange();
-  live.setStart(range.start.node as unknown as Node, range.start.offset);
-  live.setEnd(range.end.node as unknown as Node, range.end.offset);
-  const rects = Array.from(live.getClientRects()).filter((r) => r.width > 0 || r.height > 0);
-  if (rects.length > 0) return rects.map((rect) => pageBox(window, rect));
-  return [pageBox(window, live.getBoundingClientRect())];
+  const start = range.start.node as unknown as Node;
+  const end = range.end.node as unknown as Node;
+  live.setStart(start, range.start.offset);
+  live.setEnd(end, range.end.offset);
+  const walker = window.document.createTreeWalker(live.commonAncestorContainer, 4 /* SHOW_TEXT */);
+  walker.currentNode = start;
+  const boxes: Box[] = [];
+  for (let node: Node | null = start; node; node = walker.nextNode()) {
+    if (node.parentElement) {
+      live.setStart(node, node === start ? range.start.offset : 0);
+      live.setEnd(node, node === end ? range.end.offset : (node.textContent?.length ?? 0));
+      boxes.push(
+        ...visible(
+          node.parentElement,
+          Array.from(live.getClientRects(), (rect) => pageBox(window, rect)),
+          true,
+        ),
+      );
+    }
+    if (node === end) break;
+  }
+  return boxes;
 }

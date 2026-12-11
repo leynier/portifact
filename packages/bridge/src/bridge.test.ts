@@ -414,6 +414,31 @@ describe("element mode", () => {
     });
   });
 
+  it.each(["pointer", "keyboard"])(
+    "picks the parent of a nested target with Shift and %s",
+    async (input) => {
+      start('<section id="pricing"><button>Buy</button></section>');
+      fromViewer({ type: "init" });
+      fromViewer({ type: "pick", active: true, hint: "Pick" });
+      const button = document.querySelector("button") as HTMLElement;
+      button.focus();
+      expect(bridge?.overlay.querySelector(".hint")?.textContent).toContain("<button>");
+      if (input === "pointer") {
+        button.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, shiftKey: true }));
+        expect(bridge?.overlay.querySelector(".hint")?.textContent).toContain("<section>");
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+      } else
+        button.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+        );
+      await settle(0);
+      expect(sentOf("element")[0]?.target.anchor).toMatchObject({
+        kind: "element",
+        tagName: "section",
+      });
+    },
+  );
+
   it("picks the focused element with Enter and ends with Escape", async () => {
     start('<main><a id="docs" href="#x">Docs</a><p>Body</p></main>');
     fromViewer({ type: "init" });
@@ -504,6 +529,81 @@ function clickAt(x: number, y: number, target: Element = document.body) {
 const highlightsOf = () => [...(bridge?.overlay.querySelectorAll<HTMLElement>(".highlight") ?? [])];
 
 describe("highlights", () => {
+  beforeEach(() => {
+    const restore = layOutText();
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 200, 20));
+    return () => {
+      restore();
+      bounds.mockRestore();
+    };
+  });
+
+  it("removes paint and hit areas on collapse and restores them on reopening", async () => {
+    start("<details open><summary>More</summary><p>Hello world</p></details>");
+    fromViewer({ type: "init" });
+    const details = document.querySelector("details") as HTMLElement;
+    fromViewer({
+      type: "highlights",
+      selected: [],
+      highlights: [{ id: "a", target: await textTarget("Hello") }],
+    });
+    expect(highlightsOf()).toHaveLength(1);
+    details.removeAttribute("open");
+    await settle(50);
+    expect(highlightsOf()).toHaveLength(0);
+    clickAt(10, 10);
+    expect(sentOf("select")).toHaveLength(0);
+    details.setAttribute("open", "");
+    await settle(50);
+    clickAt(10, 10);
+    expect(sentOf("select").at(-1)?.ids).toEqual(["a"]);
+  });
+
+  it("clips a text node inside its immediate scrolling parent without sending new resolutions", async () => {
+    start('<p style="overflow-y:auto">Hello world</p>');
+    const p = document.querySelector("p") as HTMLElement;
+    const bounds = vi.spyOn(p, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 150, 10));
+    fromViewer({ type: "init" });
+    fromViewer({
+      type: "highlights",
+      selected: [],
+      highlights: [{ id: "a", target: await textTarget("Hello") }],
+    });
+    expect(highlightsOf()[0]?.style.height).toBe("10px");
+    bounds.mockReturnValue(new DOMRect(0, 40, 150, 10));
+    p.dispatchEvent(new Event("scroll"));
+    await settle(50);
+    expect(highlightsOf()).toHaveLength(0);
+    expect(sentOf("resolved")).toHaveLength(1);
+    bounds.mockRestore();
+  });
+
+  it("clips text across nested panels, even when a collapsed panel still has line rectangles", async () => {
+    start('<div style="overflow-y:hidden"><p>Hello <span>world</span></p></div>');
+    const section = document.querySelector("div") as HTMLElement;
+    const rect = vi
+      .spyOn(section, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 100, 8));
+    fromViewer({ type: "init" });
+    fromViewer({
+      type: "highlights",
+      selected: [],
+      highlights: [{ id: "a", target: await textTarget("Hello world") }],
+    });
+    expect(highlightsOf().map((h) => h.style.height)).toEqual(["8px", "8px"]);
+    rect.mockReturnValue(new DOMRect(0, 0, 100, 0));
+    section.className = "collapsed";
+    await settle(50);
+    expect(highlightsOf()).toHaveLength(0);
+    rect.mockReturnValue(new DOMRect(0, 0, 100, 30));
+    section.dispatchEvent(new Event("transitionend", { bubbles: true }));
+    await settle(50);
+    expect(highlightsOf()).toHaveLength(2);
+    rect.mockRestore();
+  });
+
   it("highlights each thread from the viewer, without markers, and reports where each was found", async () => {
     start('<p id="intro">Hello brave new world</p><p>Second paragraph</p>');
     fromViewer({ type: "init" });
@@ -558,7 +658,6 @@ describe("highlights", () => {
   });
 
   it("layers overlapping threads and emphasizes the selected ones, the first one most", async () => {
-    const restore = layOutText();
     start("<p>Hello brave new world</p>");
     fromViewer({ type: "init" });
     const outer = await textTarget("brave new world");
@@ -585,11 +684,9 @@ describe("highlights", () => {
       ],
     });
     expect(highlightsOf().map((h) => h.dataset.state)).toEqual(["selected", "primary"]);
-    restore();
   });
 
   it("reports every thread under a click, innermost first, and only real clicks", async () => {
-    const restore = layOutText();
     start("<p>Hello brave new world</p>");
     fromViewer({ type: "init" });
     const outer = await textTarget("brave new world");
@@ -633,11 +730,9 @@ describe("highlights", () => {
     });
     clickAt(5, 10);
     expect(sentOf("select").at(-1)?.ids).toEqual([]);
-    restore();
   });
 
   it("lets the page keep its clicks, and reports nothing while picking or before the handshake", async () => {
-    const restore = layOutText();
     start('<p>Hello brave <a href="#x">new</a> world</p>');
     const link = document.querySelector("a") as HTMLAnchorElement;
     const heard = vi.fn();
@@ -658,7 +753,6 @@ describe("highlights", () => {
     clickAt(5, 10);
     await settle(0);
     expect(sentOf("select")).toHaveLength(count);
-    restore();
   });
 
   it("outlines the thread the reader points at in the sidebar, across redraws", async () => {

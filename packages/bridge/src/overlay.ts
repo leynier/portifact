@@ -55,21 +55,23 @@ export function threadsAt(point: Point, drawn: readonly HitArea[]): string[] {
 const OVERLAY_CSS = `${TOKENS_CSS.replaceAll(":root", ":host")}
 :host { all: initial; }
 .highlight {
+  box-sizing: border-box;
   position: absolute;
   pointer-events: none;
   /* Translucent, so where threads overlap the layers add up to a darker band, and light enough
      that the text under it keeps its contrast. */
-  background: color-mix(in srgb, var(--pf-color-text) 14%, transparent);
+  background: color-mix(in srgb, var(--pf-color-text) 9%, transparent);
   border-bottom: var(--pf-border-width-strong) solid
     color-mix(in srgb, var(--pf-color-text) 45%, transparent);
 }
 .highlight[data-state="selected"],
 .highlight[data-state="primary"] {
-  background: color-mix(in srgb, var(--pf-color-text) 26%, transparent);
+  background: color-mix(in srgb, var(--pf-color-text) 18%, transparent);
   border-bottom-color: var(--pf-color-text);
 }
 .highlight[data-state="primary"] {
-  outline: var(--pf-border-width-strong) solid var(--pf-color-text);
+  background: color-mix(in srgb, var(--pf-color-text) 22%, transparent);
+  border-bottom-color: var(--pf-color-text);
 }
 .element {
   position: absolute;
@@ -115,6 +117,11 @@ const OVERLAY_CSS = `${TOKENS_CSS.replaceAll(":root", ":host")}
 }
 .hint {
   position: fixed;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - var(--pf-space-4));
+  overflow-wrap: anywhere;
+  text-align: center;
   top: var(--pf-space-2);
   left: 50%;
   transform: translateX(-50%);

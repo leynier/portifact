@@ -28,7 +28,7 @@ export function LogScreen() {
     <>
       <PageHeader
         title="Admin log"
-        description="Every detail page opened, every search, every notice previewed and every action taken here, kept two years. Searches are recorded by kind only; an action keeps its reason, with addresses masked, and how it ended."
+        description="Review two years of page views, searches, notice previews and actions. Searches show only the type. Actions include the outcome and reason, with addresses masked."
       />
       <PagedList
         paged={paged}

@@ -78,12 +78,12 @@ export function ModerationScreen() {
     <>
       <PageHeader
         title="Moderation"
-        description="Reports, open suspensions and legal holds. Open a report, an artifact or an account to act on it."
+        description="Review reports, suspensions and legal holds. Open a report, artifact or account to take action."
       />
       <Stack>
         <Panel
           title="Abuse reports"
-          description="The reporter's choice of reason; the full text is on the report's page."
+          description="Open a report to read the full description behind the selected reason."
           actions={
             <div className="w-44">
               <Select<(typeof STATUSES)[number]>
@@ -202,7 +202,7 @@ export function ModerationScreen() {
         </Panel>
         <Panel
           title="Legal holds"
-          description="Held artifacts stay suspended and cannot be deleted. Why is never shown here."
+          description="Artifacts on hold stay suspended and cannot be deleted. Hold reasons are private."
           actions={
             <div className="w-44">
               <Select<"open" | "all">

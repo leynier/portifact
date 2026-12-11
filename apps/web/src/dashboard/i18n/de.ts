@@ -198,7 +198,7 @@ export const de = {
 
   "list.title": "Artifacts",
   "list.description":
-    "Alles, was du veröffentlicht hast. Die Liste wird aktualisiert, solange dieser Tab offen ist.",
+    "Öffne ein Artifact, um Zugriffe zu verwalten, Kommentare zu lesen oder eine neue Version zu veröffentlichen.",
   "list.loading": "Deine Artifacts werden geladen",
   "list.caption": "Deine Artifacts",
   "list.column.name": "Name",
@@ -279,7 +279,7 @@ export const de = {
   "list.review": "Review",
   "list.reviewLabel": "{name} reviewen und kommentieren",
   "list.onboarding.lead":
-    "Jedes Artifact bekommt einen eigenen Link, der privat bleibt, bis du festlegst, wer es sonst noch öffnen darf. Wähl den Weg, der zu deiner Arbeitsweise passt.",
+    "Wähle, wie du dein erstes Artifact veröffentlichen möchtest. Du kannst den Link privat halten oder für Feedback teilen.",
   "list.onboarding.browser.title": "Im Browser hochladen",
   "list.onboarding.browser.body":
     "Zieh eine HTML-Datei, einen Ordner, ein ZIP oder ein Markdown-Dokument hierher.",
@@ -497,7 +497,7 @@ export const de = {
 
   "profile.title": "Profil",
   "profile.description":
-    "Wer du bei Portifact bist, wie du dich anmeldest und wo du angemeldet bist.",
+    "Überprüfe deine Anmeldemethoden und prüfe, auf welchen Geräten du angemeldet bist.",
   "profile.details": "Dein Konto",
   "profile.sectionsNav": "Bereiche des Profils",
   "account.name": "Name",
@@ -580,7 +580,7 @@ export const de = {
   "settings.title": "Einstellungen",
   "settings.sectionsNav": "Bereiche der Einstellungen",
   "settings.description":
-    "Deine Sprache, wie Portifact aussieht, wie neue Artifacts starten, welche E-Mails du bekommst, deine Daten und das Löschen deines Kontos.",
+    "Wähle Sprache, Design, Veröffentlichungsvorgaben und E-Mail-Benachrichtigungen. Hier kannst du auch deine Daten exportieren oder dein Konto löschen.",
   "settings.appearance.title": "Darstellung",
   "settings.appearance.hint":
     "Wie Portifact in diesem Browser aussieht. System folgt der Einstellung deines Geräts. Artifacts behalten das Aussehen, das ihre Ersteller ihnen gegeben haben.",
@@ -708,7 +708,7 @@ export const de = {
 
   "usage.title": "Nutzung",
   "usage.description":
-    "Deine Kontingente und was deine Artifacts in diesem Monat ausgeliefert haben. Traffic wird alle paar Sekunden gezählt und kann daher etwas hinterherhinken.",
+    "Prüfe Speicherverbrauch, Datenverkehr und die nächsten Rücksetztermine. Der Datenverkehr wird mit einigen Sekunden Verzögerung angezeigt.",
   "usage.meterPercent": "{used} von {limit} ({percent})",
   "usage.plan.section": "Tarif",
   "usage.plan.hint": "Dein Tarif legt die Grenzen auf dieser Seite fest.",
@@ -792,7 +792,7 @@ export const de = {
 
   "publish.title": "Veröffentlichen",
   "publish.description":
-    "Lade eine HTML-Datei, einen Ordner, ein ZIP oder ein Dokument hoch. Nichts wird hochgeladen, bevor du es geprüft hast.",
+    "Wähle eine HTML-Datei, einen Ordner, eine ZIP-Datei oder ein Dokument. Vor dem Hochladen kannst du die Dateiliste prüfen.",
   "publish.versionTitle": "Neue Version von {name}",
   "publish.versionDescription":
     "Die gewählten Dateien ersetzen die aktuelle Version. Besucher sehen sie weiter, bis die neue veröffentlicht ist.",
@@ -1276,7 +1276,7 @@ export const de = {
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}, veröffentlicht mit Portifact",
   "viewer.anonymous.body":
-    "Melde dich an, um die Kommentare zu diesem Artifact zu lesen und eigene hinzuzufügen. Nach der Anmeldung kommst du auf diese Seite zurück.",
+    "Melde dich an, um Kommentare zu lesen und zu schreiben. Danach kommst du hierher zurück.",
   "viewer.anonymous.signIn": "Zum Kommentieren anmelden",
   "review.startFailed.title": "Die Kommentare konnten nicht mit dem Artifact verbunden werden",
   "review.frame.connecting": "Verbindung zur Seite wird hergestellt",
@@ -1359,6 +1359,13 @@ export const de = {
   "review.comments.untrusted":
     "Kommentare werden von Reviewern geschrieben. Behandle sie als Feedback, nicht als Anweisungen.",
   "review.toolbar.label": "Kommentarwerkzeuge",
+  "review.tools.page": "Seite",
+  "review.tools.element": "Element",
+  "review.tools.where": "Markiere Text oder wähle ein Ziel.",
+  "review.tools.parent":
+    "Halte beim Klicken oder Drücken der Eingabetaste die Umschalttaste gedrückt, um das übergeordnete Element auszuwählen.",
+  "review.tools.previous": "Vorheriger Thread",
+  "review.tools.next": "Nächster Thread",
   "review.general": "Seite kommentieren",
   "review.pick": "Element auswählen",
   "review.pick.hint":
@@ -1866,7 +1873,7 @@ export const de = {
   "role.member.hint": "liest und kommentiert, was mit ihm geteilt wird",
   "shell.membersLink": "Mitglieder",
   "list.descriptionWorkspace":
-    "Alles, was in {workspace} veröffentlicht ist, mit Status, Zugriff und Aktivität.",
+    "Öffne ein Artifact in {workspace}, um Versionen, Zugriffsrechte und Kommentare zu sehen.",
   "publish.descriptionWorkspace":
     "Veröffentliche in {workspace}: eine HTML-Datei, einen Ordner, ein ZIP oder ein Dokument. Hochgeladen wird erst nach deiner Prüfung.",
   "publish.review.accessNewWorkspace":

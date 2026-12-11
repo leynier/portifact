@@ -128,7 +128,7 @@ export function TableHeaderCell({ children }: { children: ReactNode }) {
     <th
       scope="col"
       {...role(stacked, "columnheader")}
-      className="h-10 px-4 text-xs font-medium whitespace-nowrap text-text-muted first:pl-5 last:pr-5"
+      className="h-10 px-4 text-xs font-semibold whitespace-nowrap text-text-muted first:pl-5 last:pr-5"
     >
       {children}
     </th>

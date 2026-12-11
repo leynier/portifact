@@ -240,7 +240,7 @@ export function ArtifactListScreen() {
         </div>
       ) : null}
       {searchable ? (
-        <div className="mb-6">
+        <div className="mb-4 rounded-lg border border-border bg-canvas p-3 shadow-sm sm:p-4">
           <FilterForm
             filters={filters}
             filtered={filtered}
@@ -261,6 +261,14 @@ export function ArtifactListScreen() {
         )
       ) : (
         <>
+          <p role="status" className="mb-3 text-sm font-medium text-text-muted tabular-nums">
+            {countMessage(t, {
+              searching,
+              loadingMore: list.isFetchingNextPage,
+              filtered,
+              count: artifacts.length,
+            })}
+          </p>
           <Table caption={t(filtered ? "list.captionFiltered" : "list.caption")} stacked>
             <TableHead>
               <TableRow>
@@ -329,21 +337,13 @@ export function ArtifactListScreen() {
               ))}
             </TableBody>
           </Table>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-            <p role="status" className="text-sm text-text-muted">
-              {countMessage(t, {
-                searching,
-                loadingMore: list.isFetchingNextPage,
-                filtered,
-                count: artifacts.length,
-              })}
-            </p>
-            {list.hasNextPage && !searching ? (
+          {list.hasNextPage && !searching ? (
+            <div className="mt-4 flex justify-center">
               <Button busy={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
                 {t("list.loadMore")}
               </Button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           <p className="mt-2 text-sm text-text-muted">
             {t("list.trafficNote")} <Link to="/usage">{t("list.trafficLink")}</Link>
           </p>
@@ -508,7 +508,7 @@ function Way({
   children: ReactNode;
 }) {
   return (
-    <li className="flex min-w-0 flex-col gap-4 rounded-md border border-border bg-surface p-4">
+    <li className="flex min-w-0 flex-col gap-5 rounded-md border border-border bg-surface p-4 sm:p-5">
       <div>
         <h3 className="flex items-center gap-2 font-semibold">
           <span aria-hidden="true" className="inline-flex">
@@ -516,7 +516,7 @@ function Way({
           </span>
           {title}
         </h3>
-        <p className="mt-1 text-text-muted">{body}</p>
+        <p className="mt-2 leading-relaxed text-pretty text-text-muted">{body}</p>
       </div>
       <div className="mt-auto flex flex-col gap-3">{children}</div>
     </li>
@@ -569,6 +569,13 @@ function ContentResults({
   }
   return (
     <>
+      <p role="status" className="mb-3 text-sm font-medium text-text-muted tabular-nums">
+        {searching
+          ? t("list.content.searching")
+          : query.isFetchingNextPage
+            ? t("list.loadingMore")
+            : t("list.content.count", { count: results.length })}
+      </p>
       <Table caption={t("list.content.caption")} stacked>
         <TableHead>
           <TableRow>
@@ -632,20 +639,13 @@ function ContentResults({
           ))}
         </TableBody>
       </Table>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-        <p role="status" className="text-sm text-text-muted">
-          {searching
-            ? t("list.content.searching")
-            : query.isFetchingNextPage
-              ? t("list.loadingMore")
-              : t("list.content.count", { count: results.length })}
-        </p>
-        {query.hasNextPage && !searching ? (
+      {query.hasNextPage && !searching ? (
+        <div className="mt-4 flex justify-center">
           <Button busy={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
             {t("list.loadMore")}
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -775,8 +775,8 @@ function FilterForm({
   return (
     <form.AppForm>
       <form.Form label={t("list.filter.label")}>
-        <div className="flex flex-wrap items-start gap-2">
-          <div className="min-w-0 flex-1 sm:w-80 sm:flex-none">
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
+          <div className="min-w-0 flex-1 sm:basis-64">
             <form.AppField name="search">
               {(field) => (
                 <field.SearchField

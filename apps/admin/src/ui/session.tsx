@@ -49,7 +49,7 @@ export function SessionScreen() {
     <>
       <PageHeader
         title="Your session"
-        description="Cloudflare Access signs you in. Reading works for the whole Access session; actions need a sign-in from the last hour."
+        description="You can view records throughout your Cloudflare Access session. To make changes, sign in again if more than an hour has passed."
       />
       <Loader loaded={loaded} label="your session">
         {(me) => {

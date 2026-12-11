@@ -626,6 +626,26 @@ describe("review viewer", () => {
     );
   });
 
+  it("steps through the visible threads in both directions and locates the selected quote", async () => {
+    await open();
+    const nonce = await connect();
+    fromBridge(nonce, { type: "resolved", results: [{ id: "t1", confidence: "exact" }] });
+    const next = await screen.findByRole("button", { name: "Next thread" });
+    fireEvent.click(next);
+    expect(screen.getByRole("article", { name: "Thread 1" }).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    expect(sent().map((s) => s.message)).toContainEqual(
+      expect.objectContaining({ type: "focus", id: "t1" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Previous thread" }));
+    expect(screen.getByRole("article", { name: "Thread 2" }).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    fireEvent.click(next);
+    expect(screen.getByText("1 / 2")).toBeTruthy();
+  });
+
   it("ignores results and selections for threads it did not send to the page", async () => {
     server.annotations[ID]?.threads.push({
       ...fakeThread("t3", {
@@ -1707,6 +1727,21 @@ describe("the viewer's bar and visitors", () => {
     expect(toggle.hasAttribute("aria-controls")).toBe(false);
     fireEvent.click(toggle);
     expect(screen.getByRole("complementary", { name: "Comments" })).toBeTruthy();
+  });
+
+  it("reveals the artifact for element picking when the comments cover a tablet screen", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (media: string) => ({ media, matches: false }) as MediaQueryList,
+    );
+    renderDashboard(PATH, server);
+    await screen.findByTitle("Launch plan, published with Portifact");
+    await connect();
+    fireEvent.click(await screen.findByRole("button", { name: "Comments (2 open threads)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select an element" }));
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(sent().map((s) => s.message)).toContainEqual(
+      expect.objectContaining({ type: "pick", active: true }),
+    );
   });
 
   it("keeps the toggle and an overflow menu on narrow screens, and opens comments over the artifact", async () => {

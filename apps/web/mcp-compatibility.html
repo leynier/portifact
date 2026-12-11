@@ -29,14 +29,14 @@
       </div>
     </header>
 
-    <main id="main" class="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+    <main id="main" class="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-14">
       <h1 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl" data-i18n="mcp.intro.title">MCP compatibility</h1>
       <p class="mt-3 text-sm text-text-muted" data-i18n="mcp.intro.tested">Last tested <time datetime="2026-11-08">November 8, 2026</time>, against Portifact 0.11.0. Codex CLI token refresh and the comment tools were checked again the same day against Portifact 0.13.0.</p>
       <p class="mt-6 leading-7" data-i18n="mcp.intro.server">Portifact runs a remote MCP server at <code>https://app.portifact.com/mcp</code> (Streamable HTTP). Add it to your client and sign in with your Portifact account in the browser. The first sign-in asks only to see your artifacts; your client asks again when a tool needs more, such as publishing or deleting.</p>
 
-      <nav aria-labelledby="toc-heading" class="mt-10 rounded-md border border-border p-5">
+      <nav aria-labelledby="toc-heading" class="mt-8 rounded-lg border border-border bg-surface p-4 sm:p-6">
         <h2 id="toc-heading" class="text-sm font-semibold" data-i18n="mcp.toc.title">On this page</h2>
-        <ol class="mt-3 list-decimal space-y-1.5 pl-5 text-sm">
+        <ol class="mt-4 list-decimal space-y-2 pl-5 text-sm sm:columns-2 sm:gap-10 [&>li]:break-inside-avoid">
           <li><a href="#matrix" data-i18n="mcp.matrix.title">Tested clients</a></li>
           <li><a href="#claude-ai">Claude.ai</a></li>
           <li><a href="#claude-code">Claude Code</a></li>
@@ -45,7 +45,7 @@
         </ol>
       </nav>
 
-      <section id="matrix" aria-labelledby="matrix-heading" class="mt-12 scroll-mt-8">
+      <section id="matrix" aria-labelledby="matrix-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="matrix-heading" class="text-xl font-semibold tracking-tight" data-i18n="mcp.matrix.title">Tested clients</h2>
         <p class="mt-4 leading-7" data-i18n="mcp.matrix.intro">Each client listed, published, read back and deleted a document. All three sign in with OAuth and PKCE and identify themselves with a published client metadata document.</p>
         <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: the table scrolls sideways on narrow screens, and a scrolling region must be reachable by keyboard -->
@@ -62,24 +62,24 @@
         </section>
       </section>
 
-      <section id="claude-ai" aria-labelledby="claude-ai-heading" class="mt-12 scroll-mt-8">
+      <section id="claude-ai" aria-labelledby="claude-ai-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="claude-ai-heading" class="text-xl font-semibold tracking-tight">Claude.ai</h2>
         <p class="mt-4 leading-7" data-i18n="mcp.claudeAi.body">Add a custom connector with the server address and sign in. When you sign in, you choose what Claude may do: reading and publishing start on, and you can turn on the rest. If it later needs something you left off, it asks you to allow it. The connector shows 24 tools: 9 that only read and 15 that write or delete.</p>
       </section>
 
-      <section id="claude-code" aria-labelledby="claude-code-heading" class="mt-12 scroll-mt-8">
+      <section id="claude-code" aria-labelledby="claude-code-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="claude-code-heading" class="text-xl font-semibold tracking-tight">Claude Code</h2>
         <p class="mt-4 leading-7" data-i18n="mcp.claudeCode.body">Add the server with <code>claude mcp add --transport http portifact https://app.portifact.com/mcp</code>, then choose it in <code>/mcp</code> and sign in. When a tool needs access you have not given yet, the call fails with a message that names the missing permission. Run <code>/mcp</code>, choose Re-authenticate and allow it; Claude Code keeps what you allowed before. Non-interactive runs (<code>claude -p</code>) cannot sign in, so do it in an interactive session first.</p>
       </section>
 
-      <section id="codex" aria-labelledby="codex-heading" class="mt-12 scroll-mt-8">
+      <section id="codex" aria-labelledby="codex-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="codex-heading" class="text-xl font-semibold tracking-tight">Codex CLI</h2>
         <p class="mt-4 leading-7" data-i18n="mcp.codex.body">Add the server with <code>codex mcp add portifact --url https://app.portifact.com/mcp</code>; Codex starts the sign-in right away, and you choose there what it may do. Codex does not ask for more access on its own, so turn on everything your agent will need, or sign in again with the scopes it needs, for example:</p>
         <pre class="mt-4 overflow-x-auto rounded-md border border-border p-4 text-sm"><code>codex mcp login portifact --scopes artifacts:read,artifacts:write,artifacts:delete,offline_access</code></pre>
         <p class="mt-4 leading-7" data-i18n="mcp.codex.comments">Add <code>annotations:read</code>, <code>annotations:write</code> or <code>annotations:moderate</code> for the comment tools; with all three, Codex turned comments on, commented, replied, resolved and exported the comments of a document. Codex asks you to approve tools that delete before it runs them. It renews its access on its own when the hour-long token expires.</p>
       </section>
 
-      <section id="other" aria-labelledby="other-heading" class="mt-12 scroll-mt-8">
+      <section id="other" aria-labelledby="other-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="other-heading" class="text-xl font-semibold tracking-tight" data-i18n="mcp.other.title">Other clients</h2>
         <p class="mt-4 leading-7" data-i18n="mcp.other.body">Any client that supports remote MCP servers with OAuth should work: Portifact follows the MCP authorization specification of 2026-07-28 and also accepts dynamic client registration and the 2025 protocol revisions. If yours does not, the <code>portifact</code> CLI and the agent skill work in every agent with a shell. Tell us about it on <a href="https://github.com/leynier/portifact/issues">GitHub</a>.</p>
       </section>

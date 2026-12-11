@@ -89,7 +89,7 @@ export function ViewerShell({
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <div className="flex h-9 shrink-0 items-center">{brand}</div>
             <div className="flex min-w-0 items-center gap-2 border-l border-border pl-2 sm:pl-3">
-              <h1 title={artifact.title} className="min-w-0 truncate text-sm font-normal">
+              <h1 title={artifact.title} className="min-w-0 truncate text-sm font-medium">
                 {artifact.title}
               </h1>
               {artifact.details ? (
@@ -136,7 +136,7 @@ export function ViewerShell({
                 onClick={sidebar.onClose}
               />
             </div>
-            <div className="flex flex-col gap-4 p-4">{sidebar.content}</div>
+            <div className="flex min-w-0 flex-col gap-4 p-3 sm:p-4">{sidebar.content}</div>
           </aside>
         ) : null}
       </div>
@@ -219,7 +219,7 @@ export function ViewerBarPreview({ caption, theme, brand, title, notice }: Viewe
         <div className="flex h-12 items-center gap-2 border-b border-border bg-canvas px-3 shadow-sm sm:gap-3">
           <div className="flex h-9 min-w-0 shrink items-center">{brand}</div>
           <div className="flex min-w-0 items-center border-l border-border pl-2 sm:pl-3">
-            <span className="truncate text-sm">{title}</span>
+            <span className="truncate text-sm font-medium">{title}</span>
           </div>
         </div>
         {notice}

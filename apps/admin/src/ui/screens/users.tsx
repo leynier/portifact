@@ -78,7 +78,7 @@ export function UsersScreen() {
     <>
       <PageHeader
         title="Users"
-        description="Search by email, name or account ID. Each search is recorded in the admin log, without what was searched for."
+        description="Find an account by email, name or ID. The admin log records that you searched and omits the search text."
       />
       <SearchForm label="Search users" onSearch={setQuery} />
       <PagedList

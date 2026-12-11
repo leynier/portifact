@@ -199,7 +199,7 @@ export const es: AuthCatalog = {
 
     // login.html
     "login.title": "Iniciar sesión en Portifact",
-    "login.intro": "¿Eres nuevo? Tu primer inicio de sesión crea tu cuenta.",
+    "login.intro": "Elige cómo iniciar sesión. Si es tu primera vez, se creará tu cuenta.",
     "login.signedInHint":
       "Puedes abrir tu panel, cerrar esta página o cerrar la sesión en este navegador.",
     "login.openDashboard": "Abrir tu panel",
@@ -260,7 +260,8 @@ export const es: AuthCatalog = {
     "device.title": "Conectar un dispositivo a Portifact",
     "device.eyebrow": "CLI y apps de Portifact",
     "device.heading": "Conectar un dispositivo",
-    "device.intro": "Aprueba la CLI de Portifact u otra app que te mostró un código.",
+    "device.intro":
+      "Comprueba el código que aparece en la terminal o en la aplicación y revisa los permisos que solicita.",
     "device.codeLabel": "Código que muestra tu terminal",
     "device.continue": "Continuar",
     "device.reviewHeading": "¿Apruebas este inicio de sesión?",
@@ -326,7 +327,8 @@ export const es: AuthCatalog = {
     // share.html
     "share.title": "Abrir un artifact compartido",
     "share.heading": "Abrir un artifact compartido",
-    "share.passwordIntro": "Quien compartió este artifact lo protegió con una contraseña.",
+    "share.passwordIntro":
+      "Para abrir el artifact, introduce la contraseña que te dio quien compartió el enlace.",
     "share.passwordLabel": "Contraseña",
     "share.humanCheckHint":
       "Después de varias contraseñas incorrectas, confirma que eres humano para volver a intentarlo.",

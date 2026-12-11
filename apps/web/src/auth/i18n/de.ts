@@ -204,7 +204,7 @@ export const de: AuthCatalog = {
 
     // login.html
     "login.title": "Bei Portifact anmelden",
-    "login.intro": "Neu hier? Deine erste Anmeldung erstellt dein Konto.",
+    "login.intro": "Wähle eine Anmeldemethode. Bei der ersten Anmeldung wird dein Konto erstellt.",
     "login.signedInHint":
       "Du kannst dein Dashboard öffnen, diese Seite schließen oder dich in diesem Browser abmelden.",
     "login.openDashboard": "Dashboard öffnen",
@@ -266,7 +266,7 @@ export const de: AuthCatalog = {
     "device.eyebrow": "Portifact-CLI und Apps",
     "device.heading": "Gerät verbinden",
     "device.intro":
-      "Bestätige die Portifact-CLI oder eine andere App, die dir einen Code angezeigt hat.",
+      "Prüfe den Code aus deinem Terminal oder deiner App und die angeforderten Berechtigungen.",
     "device.codeLabel": "Code aus deinem Terminal",
     "device.continue": "Weiter",
     "device.reviewHeading": "Diese Anmeldung bestätigen?",
@@ -333,7 +333,7 @@ export const de: AuthCatalog = {
     "share.title": "Ein geteiltes Artifact öffnen",
     "share.heading": "Ein geteiltes Artifact öffnen",
     "share.passwordIntro":
-      "Die Person, die dieses Artifact geteilt hat, hat es mit einem Passwort geschützt.",
+      "Gib das Passwort der Person ein, die diesen Link geteilt hat, um das Artifact zu öffnen.",
     "share.passwordLabel": "Passwort",
     "share.humanCheckHint":
       "Nach mehreren falschen Passwörtern bestätige, dass du ein Mensch bist, um es erneut zu versuchen.",

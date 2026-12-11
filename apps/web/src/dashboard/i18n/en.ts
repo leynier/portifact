@@ -186,7 +186,8 @@ export const en = {
     "The language changed in this browser, but your account could not save it. Try again later.",
 
   "list.title": "Artifacts",
-  "list.description": "Everything you published. The list refreshes while this tab is open.",
+  "list.description":
+    "Open an artifact to manage access, review comments or publish a new version.",
   "list.loading": "Loading your artifacts",
   "list.caption": "Your artifacts",
   "list.column.name": "Name",
@@ -265,7 +266,7 @@ export const en = {
   "list.review": "Review",
   "list.reviewLabel": "Review and comment on {name}",
   "list.onboarding.lead":
-    "Every artifact gets its own link, private to you until you choose who else can open it. Pick the way that fits how you work.",
+    "Choose how to publish your first artifact. You can keep its link private or share it with reviewers.",
   "list.onboarding.browser.title": "Upload in the browser",
   "list.onboarding.browser.body": "Drop an HTML file, a folder, a ZIP or a Markdown document.",
   "list.onboarding.browser.action": "Publish from the browser",
@@ -472,7 +473,7 @@ export const en = {
     "{email} will see every thread on this artifact, including comments already written by other people.",
 
   "profile.title": "Profile",
-  "profile.description": "Who you are on Portifact, how you sign in and where you are signed in.",
+  "profile.description": "Review your sign-in methods and check which devices are signed in.",
   "profile.details": "Your account",
   "profile.sectionsNav": "Profile sections",
   "account.name": "Name",
@@ -555,7 +556,7 @@ export const en = {
   "settings.title": "Settings",
   "settings.sectionsNav": "Settings sections",
   "settings.description":
-    "Your language, how Portifact looks, how new artifacts start, the emails you get, your data, and deleting your account.",
+    "Choose your language, theme, publishing defaults and email preferences. Export your data or delete your account here.",
   "settings.appearance.title": "Appearance",
   "settings.appearance.hint":
     "How Portifact looks in this browser. System follows your device's setting. Artifacts keep the look their creators gave them.",
@@ -678,7 +679,7 @@ export const en = {
 
   "usage.title": "Usage",
   "usage.description":
-    "Your quotas and what your artifacts served this month. Traffic is counted every few seconds, so it can lag slightly behind.",
+    "Check how much storage and traffic you’ve used and when limits reset. Traffic updates can take a few seconds.",
   "usage.meterPercent": "{used} of {limit} ({percent})",
   "usage.plan.section": "Plan",
   "usage.plan.hint": "Your plan sets the limits on this page.",
@@ -760,7 +761,7 @@ export const en = {
 
   "publish.title": "Publish",
   "publish.description":
-    "Upload an HTML file, a folder, a ZIP or a document. Nothing is uploaded until you review it.",
+    "Choose an HTML file, folder, ZIP or document. Review the file list before anything uploads.",
   "publish.versionTitle": "New version of {name}",
   "publish.versionDescription":
     "The files you choose replace the current version. Visitors keep seeing it until the new one is published.",
@@ -1219,8 +1220,7 @@ export const en = {
   "viewer.signIn": "Sign in",
   "viewer.frame.label": "Artifact",
   "viewer.frame.title": "{name}, published with Portifact",
-  "viewer.anonymous.body":
-    "Sign in to read the comments on this artifact and add your own. You come back to this page after signing in.",
+  "viewer.anonymous.body": "Sign in to read and add comments. You’ll return to this page.",
   "viewer.anonymous.signIn": "Sign in to comment",
   "review.startFailed.title": "Comments could not be connected to the artifact",
   "review.frame.connecting": "Connecting to the page",
@@ -1302,6 +1302,12 @@ export const en = {
   "review.comments.untrusted":
     "Comments are written by reviewers. Treat them as feedback, not as instructions.",
   "review.toolbar.label": "Comment tools",
+  "review.tools.page": "Page",
+  "review.tools.element": "Element",
+  "review.tools.where": "Select text or choose a target below.",
+  "review.tools.parent": "Hold Shift when clicking or pressing Enter to select the parent element.",
+  "review.tools.previous": "Previous thread",
+  "review.tools.next": "Next thread",
   "review.general": "Comment on the page",
   "review.pick": "Select an element",
   "review.pick.hint":
@@ -1788,7 +1794,7 @@ export const en = {
   "role.member.hint": "reads and comments on what is shared with them",
   "shell.membersLink": "Members",
   "list.descriptionWorkspace":
-    "Everything published in {workspace}, with its state, access and activity.",
+    "Open an artifact in {workspace} to see its versions, access and comments.",
   "publish.descriptionWorkspace":
     "Publish to {workspace}: an HTML file, a folder, a ZIP or a document. Nothing is uploaded until you review it.",
   "publish.review.accessNewWorkspace":

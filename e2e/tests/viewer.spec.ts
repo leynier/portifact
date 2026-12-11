@@ -171,6 +171,51 @@ async function selectQuote(frame: Awaited<ReturnType<typeof artifactFrame>>, quo
   }, quote);
 }
 
+test("a folded accordion leaves no comment highlight over the next row and restores it on reopening", async ({
+  page,
+  context,
+  engine,
+}) => {
+  test.skip(!engine.reviewWorks, "Requires the review bridge");
+  const owner = await createUser("Owner");
+  const { artifactId } = await publish({
+    ownerId: owner.userId,
+    ...SITE,
+    files: {
+      "index.html": `<!doctype html><style>#panel{overflow:hidden} .folded{height:0} #next{height:60px}</style><h1>Plan</h1><div id="panel"><span>${QUOTE}</span></div><div id="next">Next question</div>`,
+    },
+  });
+  await signIn(context, owner);
+  await page.goto(`${APP_ORIGIN}/view/${artifactId}`);
+  const frame = await artifactFrame(page, artifactId);
+  await expect(frame.getByText(QUOTE)).toBeVisible();
+  await expect(page.getByText("Connecting to the page")).toBeHidden();
+  const fold = (closed: boolean) =>
+    frame.locator("#panel").evaluate((el, value) => el.classList.toggle("folded", value), closed);
+  const below = frame.locator("#next");
+  await fold(true);
+  const clean = await below.screenshot();
+  await fold(false);
+  await selectQuote(frame, QUOTE);
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const composer = page.getByRole("region", { name: "Comment on the selection" });
+  await composer.getByRole("textbox", { name: "Comment" }).fill("Check this section");
+  await composer.getByRole("button", { name: "Save" }).click();
+  const card = page.getByRole("article", { name: "Thread 1" });
+  await expect(card.getByRole("button", { name: "Show in the artifact" })).toBeVisible();
+  const line = frame.locator("#panel span");
+  await line.click();
+  await expect(card).toHaveAttribute("aria-current", "true");
+  await frame.getByRole("heading").click();
+  await expect(card).not.toHaveAttribute("aria-current", "true");
+  await fold(true);
+  await expect.poll(async () => clean.equals(await below.screenshot())).toBe(true);
+  await below.click({ position: { x: 12, y: 8 } });
+  await fold(false);
+  await line.click();
+  await expect(card).toHaveAttribute("aria-current", "true");
+});
+
 test("a visitor's first inline comments pass the human check invisibly, or in the composer when asked", async ({
   page,
   context,
