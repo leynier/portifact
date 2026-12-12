@@ -13,6 +13,7 @@ import {
   Panel,
   rowControlClasses,
   rowLinkClasses,
+  SearchField,
   Select,
   StatGrid,
   Table,
@@ -21,7 +22,6 @@ import {
   TableHead,
   TableHeaderCell,
   TableRow,
-  TextInput,
 } from "@portifact/ui";
 import { Pin } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -147,50 +147,61 @@ export function ArtifactsScreen() {
         title="Artifacts"
         description="Browse artifacts across regions, with the newest region last. Filtering by owner records a search in the admin log."
       />
-      <div className="mb-4 flex flex-wrap items-end gap-4">
-        <div className="w-44">
-          <Select
-            label="State"
-            value={state}
-            options={STATES.map((value) => ({ value, label: value === "" ? "Any state" : value }))}
-            onChange={(value) => go({ state: value })}
-          />
-        </div>
-        <div className="w-44">
-          <Select
-            label="Region"
-            value={region}
-            options={REGIONS.map((value) => ({
-              value,
-              label: value === "" ? "Any region" : value,
-            }))}
-            onChange={(value) => go({ region: value })}
-          />
-        </div>
-        <form onSubmit={submitOwner} className="flex items-end gap-2">
-          <TextInput
-            label="Owner ID"
-            value={ownerText}
-            maxLength={100}
-            error={ownerError}
-            onChange={(event) => setOwnerText(event.target.value)}
-          />
-          <Button intent="secondary" type="submit">
+      <div className="mb-4 flex flex-wrap items-start justify-end gap-2">
+        <form onSubmit={submitOwner} className="flex min-w-0 flex-1 basis-64 items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchField
+              label="Owner ID"
+              value={ownerText}
+              maxLength={100}
+              error={ownerError}
+              clearLabel="Clear owner ID"
+              onChange={(event) => setOwnerText(event.target.value)}
+              onClear={() => {
+                setOwnerText("");
+                setOwnerError(undefined);
+                if (given) go({ owner: "" });
+              }}
+            />
+          </div>
+          <Button size="sm" type="submit">
             Filter
           </Button>
         </form>
-        {filtered ? (
-          <Button
-            intent="ghost"
-            onClick={() => {
-              setOwnerText("");
-              setOwnerError(undefined);
-              navigate("/artifacts");
-            }}
-          >
-            Clear filters
-          </Button>
-        ) : null}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+          <Select
+            label="State"
+            variant="compact"
+            active={state !== ""}
+            value={state}
+            options={STATES.map((value) => ({ value, label: value === "" ? "Any" : value }))}
+            onChange={(value) => go({ state: value })}
+          />
+          <Select
+            label="Region"
+            variant="compact"
+            active={region !== ""}
+            value={region}
+            options={REGIONS.map((value) => ({
+              value,
+              label: value === "" ? "Any" : value,
+            }))}
+            onChange={(value) => go({ region: value })}
+          />
+          {filtered ? (
+            <Button
+              intent="ghost"
+              size="sm"
+              onClick={() => {
+                setOwnerText("");
+                setOwnerError(undefined);
+                navigate("/artifacts");
+              }}
+            >
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
       </div>
       <PagedList
         paged={paged}

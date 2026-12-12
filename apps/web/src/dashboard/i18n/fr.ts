@@ -262,6 +262,7 @@ export const fr = {
   "list.filter.close": "Fermer les filtres",
   "list.filter.done": "Terminé",
   "list.filter.clear": "Effacer les filtres",
+  "list.content.short": "Contenu",
   "list.content.toggle": "Rechercher dans le contenu",
   "list.content.toggleHint":
     "Trouvez des mots dans le texte des artifacts actifs, pas seulement dans leurs noms.",

@@ -252,6 +252,7 @@ export const ptBR = {
   "list.filter.close": "Fechar os filtros",
   "list.filter.done": "Concluir",
   "list.filter.clear": "Limpar filtros",
+  "list.content.short": "Conteúdo",
   "list.content.toggle": "Pesquisar no conteúdo",
   "list.content.toggleHint": "Encontre palavras no texto dos artifacts ativos, não só nos nomes.",
   "list.content.search": "Pesquisar no conteúdo",

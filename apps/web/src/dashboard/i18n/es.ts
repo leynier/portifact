@@ -252,6 +252,7 @@ export const es = {
   "list.filter.close": "Cerrar los filtros",
   "list.filter.done": "Listo",
   "list.filter.clear": "Borrar filtros",
+  "list.content.short": "Contenido",
   "list.content.toggle": "Buscar dentro del contenido",
   "list.content.toggleHint":
     "Encuentra palabras en el texto de los artifacts activos, no solo en sus nombres.",
