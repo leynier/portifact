@@ -43,7 +43,7 @@ beforeEach(() => {
   ];
 });
 
-const toggle = () => screen.queryByRole("checkbox", { name: /Search inside content/ });
+const toggle = () => screen.queryByRole("button", { name: /Search inside content/ });
 const searchPaths = () =>
   server.requests.filter((r) => r.path.startsWith("/api/v1/search")).map((r) => r.path);
 
@@ -52,8 +52,9 @@ describe("searching inside content", () => {
     server.usage = teamUsage();
     const { container, router } = renderDashboard("/", server);
     await screen.findByRole("table", { name: "Your artifacts" });
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Search inside content/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Search inside content/ }));
     await waitFor(() => expect(router.state.location.search).toEqual({ in: "content" }));
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
     // The filters describe names and settings, so they step aside.
     expect(screen.queryByRole("combobox", { name: "Type" })).toBeNull();
 

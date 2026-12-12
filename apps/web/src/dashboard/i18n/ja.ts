@@ -250,6 +250,7 @@ export const ja = {
   "list.filter.close": "フィルターを閉じる",
   "list.filter.done": "完了",
   "list.filter.clear": "フィルターを解除",
+  "list.content.short": "本文",
   "list.content.toggle": "内容を検索",
   "list.content.toggleHint": "名前だけでなく、アクティブなartifactの本文から語句を探します。",
   "list.content.search": "内容を検索",

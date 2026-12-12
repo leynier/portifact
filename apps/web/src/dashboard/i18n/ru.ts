@@ -258,6 +258,7 @@ export const ru = {
   "list.filter.close": "Закрыть фильтры",
   "list.filter.done": "Готово",
   "list.filter.clear": "Сбросить фильтры",
+  "list.content.short": "Содержимое",
   "list.content.toggle": "Искать в содержимом",
   "list.content.toggleHint":
     "Находит слова в тексте активных artifact, а не только в их названиях.",

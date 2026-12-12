@@ -236,6 +236,7 @@ export const zhCN = {
   "list.filter.close": "关闭筛选",
   "list.filter.done": "完成",
   "list.filter.clear": "清除筛选",
+  "list.content.short": "内容",
   "list.content.toggle": "搜索内容",
   "list.content.toggleHint": "在活动 artifact 的正文中查找词语，而不仅是名称。",
   "list.content.search": "搜索内容",

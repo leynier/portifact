@@ -246,6 +246,7 @@ export const en = {
   "list.filter.close": "Close the filters",
   "list.filter.done": "Done",
   "list.filter.clear": "Clear filters",
+  "list.content.short": "Content",
   "list.content.toggle": "Search inside content",
   "list.content.toggleHint": "Find words in the text of active artifacts, not only in their names.",
   "list.content.search": "Search inside content",

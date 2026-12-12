@@ -14,7 +14,6 @@ import {
   Button,
   buttonClasses,
   Callout,
-  Checkbox,
   CopyField,
   EmptyState,
   HighlightedText,
@@ -29,16 +28,18 @@ import {
   TableHead,
   TableHeaderCell,
   TableRow,
+  Tooltip,
   useMediaQuery,
-  WIDE_QUERY,
 } from "@portifact/ui";
 import { revalidateLogic, useAppForm } from "@portifact/ui/forms";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   Bot,
+  Check,
   CircleAlert,
   ExternalLink,
+  FileSearch,
   Inbox,
   MessageSquareText,
   RefreshCw,
@@ -697,7 +698,8 @@ function FilterForm({
     form.reset(formValues(JSON.parse(current) as ArtifactListFilters));
   }, [current]);
 
-  const wide = useMediaQuery(WIDE_QUERY);
+  // Five compact selects need more space than the two-button layout.
+  const wide = useMediaQuery(content === undefined ? "(min-width: 64rem)" : "(min-width: 80rem)");
   const [sheet, setSheet] = useState(false);
   // Filters that are on, besides the search, for the narrow layout's "Filters" button.
   const active = SELECTS.filter((name) => filters[name] !== undefined).length;
@@ -757,30 +759,43 @@ function FilterForm({
   // Inside content, the search alone applies: the filters describe names and settings.
   const contentToggle =
     content === undefined ? null : (
-      <div className="w-full">
-        <Checkbox
-          label={t("list.content.toggle")}
-          description={t("list.content.toggleHint")}
-          checked={content}
-          onChange={(event) => {
+      <Tooltip label={t("list.content.toggleHint")} align="end">
+        <Button
+          size="sm"
+          intent={content ? "primary" : "secondary"}
+          aria-pressed={content}
+          aria-label={t("list.content.toggle")}
+          aria-description={t("list.content.toggleHint")}
+          icon={content ? <Check className="size-4" /> : <FileSearch className="size-4" />}
+          onClick={() => {
             const search = form.state.values.search.trim();
             onApply({
               ...(search ? { search } : {}),
-              ...(event.currentTarget.checked ? { in: "content" as const } : {}),
+              ...(!content ? { in: "content" as const } : {}),
             });
           }}
-        />
-      </div>
+        >
+          <span className="hidden xl:inline">{t("list.content.toggle")}</span>
+          <span className="xl:hidden">{t("list.content.short")}</span>
+        </Button>
+      </Tooltip>
     );
   return (
     <form.AppForm>
       <form.Form label={t("list.filter.label")}>
-        <div className="flex flex-wrap items-start gap-x-2 gap-y-3">
-          <div className="min-w-0 flex-1 sm:basis-64">
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          <div
+            className={
+              content === undefined
+                ? "min-w-0 flex-1 sm:basis-52"
+                : "min-w-0 basis-full sm:flex-1 sm:basis-52"
+            }
+          >
             <form.AppField name="search">
               {(field) => (
                 <field.SearchField
-                  label={t(content ? "list.content.search" : "list.filter.search")}
+                  label={t("list.filter.search")}
+                  aria-label={content ? t("list.content.search") : undefined}
                   placeholder={t(
                     content ? "list.content.placeholder" : "list.filter.searchPlaceholder",
                   )}
@@ -791,52 +806,51 @@ function FilterForm({
               )}
             </form.AppField>
           </div>
-          {content ? null : wide ? (
-            <>
-              {selects}
-              {clear}
-            </>
-          ) : (
-            // Phones keep the search in sight and put the filters in a sheet.
-            <>
-              <Button
-                size="sm"
-                icon={<SlidersHorizontal className="size-4" />}
-                aria-haspopup="dialog"
-                onClick={() => setSheet(true)}
-              >
-                {t("list.filter.open")}
-                {active > 0 ? (
-                  <span className="rounded-xs bg-surface-inverse px-1.5 text-xs font-semibold text-text-inverse tabular-nums">
-                    {active}
-                    <span className="sr-only"> {t("list.filter.activeCount")}</span>
-                  </span>
-                ) : null}
-              </Button>
-              {clear ? <div className="w-full">{clear}</div> : null}
-              <Sheet
-                open={sheet}
-                title={t("list.filter.sheetTitle")}
-                closeLabel={t("list.filter.close")}
-                onClose={() => setSheet(false)}
-                footer={
-                  <>
-                    {filtered ? (
-                      <Button intent="ghost" onClick={() => onApply({})}>
-                        {t("list.filter.clear")}
+          <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+            {content ? null : wide ? (
+              selects
+            ) : (
+              // Phones keep the search in sight and put the filters in a sheet.
+              <>
+                <Button
+                  size="sm"
+                  icon={<SlidersHorizontal className="size-4" />}
+                  aria-haspopup="dialog"
+                  onClick={() => setSheet(true)}
+                >
+                  {t("list.filter.open")}
+                  {active > 0 ? (
+                    <span className="rounded-xs bg-surface-inverse px-1.5 text-xs font-semibold text-text-inverse tabular-nums">
+                      {active}
+                      <span className="sr-only"> {t("list.filter.activeCount")}</span>
+                    </span>
+                  ) : null}
+                </Button>
+                <Sheet
+                  open={sheet}
+                  title={t("list.filter.sheetTitle")}
+                  closeLabel={t("list.filter.close")}
+                  onClose={() => setSheet(false)}
+                  footer={
+                    <>
+                      {filtered ? (
+                        <Button intent="ghost" onClick={() => onApply({})}>
+                          {t("list.filter.clear")}
+                        </Button>
+                      ) : null}
+                      <Button intent="primary" onClick={() => setSheet(false)}>
+                        {t("list.filter.done")}
                       </Button>
-                    ) : null}
-                    <Button intent="primary" onClick={() => setSheet(false)}>
-                      {t("list.filter.done")}
-                    </Button>
-                  </>
-                }
-              >
-                <div className="flex flex-col gap-4">{selects}</div>
-              </Sheet>
-            </>
-          )}
-          {contentToggle}
+                    </>
+                  }
+                >
+                  <div className="flex flex-col gap-4">{selects}</div>
+                </Sheet>
+              </>
+            )}
+            {contentToggle}
+            {wide && !content ? clear : null}
+          </div>
         </div>
       </form.Form>
     </form.AppForm>

@@ -1,6 +1,7 @@
 import { AdminUserDetail, AdminUserPage } from "@portifact/contracts/admin";
 import {
   Badge,
+  Button,
   Callout,
   DetailList,
   PageHeader,
@@ -51,19 +52,27 @@ export function SearchForm({
     onSearch(text.trim() === "" ? null : text.trim());
   };
   return (
-    <search className="mb-4 block max-w-md">
-      <form onSubmit={submit}>
-        <SearchField
-          label={label}
-          value={text}
-          maxLength={200}
-          clearLabel="Clear the search"
-          onChange={(event) => setText(event.target.value)}
-          onClear={() => {
-            setText("");
-            onSearch(null);
-          }}
-        />
+    <search className="mb-4 block max-w-xl">
+      <form onSubmit={submit} className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchField
+            label={label}
+            labelVisible={false}
+            placeholder={label}
+            enterKeyHint="search"
+            value={text}
+            maxLength={200}
+            clearLabel="Clear the search"
+            onChange={(event) => setText(event.target.value)}
+            onClear={() => {
+              setText("");
+              onSearch(null);
+            }}
+          />
+        </div>
+        <Button size="sm" type="submit">
+          Search
+        </Button>
       </form>
     </search>
   );

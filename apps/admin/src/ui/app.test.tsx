@@ -61,7 +61,7 @@ describe("the screens", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Search users" }), {
       target: { value: "  alice@example.com " },
     });
-    submitSearch();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(calls.filter((call) => call.url === "/api/users")).toHaveLength(2));
     const last = calls.at(-1);
     expect(last?.method).toBe("POST");
@@ -122,7 +122,7 @@ describe("the screens", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Search workspaces" }), {
       target: { value: "acme" },
     });
-    submitSearch();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() =>
       expect(JSON.parse(calls.at(-1)?.body ?? "{}")).toEqual({ query: "acme", cursor: null }),
     );
@@ -140,19 +140,21 @@ describe("the screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByRole("link", { name: "Second" });
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-    fireEvent.change(screen.getByRole("textbox", { name: "Owner ID" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Owner ID" }), {
       target: { value: "u_alice" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
     await waitFor(() => expect(calls.at(-1)?.url).toBe("/api/artifacts?owner=u_alice"));
     expect(window.location.search).toBe("?owner=u_alice");
+    fireEvent.click(screen.getByRole("button", { name: "Clear owner ID" }));
+    await waitFor(() => expect(window.location.search).toBe(""));
     await noViolations(view.container);
   });
 
   it("refuses an owner that is not an ID before it reaches the address or a request", async () => {
     const { calls, view } = renderAt("/artifacts");
     await screen.findByRole("link", { name: "Launch plan" });
-    fireEvent.change(screen.getByRole("textbox", { name: "Owner ID" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Owner ID" }), {
       target: { value: "someone@example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
@@ -179,7 +181,7 @@ describe("the screens", () => {
     const { calls } = renderAt("/artifacts", table);
     await screen.findByRole("link", { name: "Launch plan" });
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Owner ID" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Owner ID" }), {
       target: { value: "u_alice" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Filter" }));
