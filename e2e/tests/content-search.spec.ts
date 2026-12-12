@@ -28,7 +28,39 @@ test("an owner on Team finds an artifact by a word in its page", async ({ page }
 
   await signIn(page.context(), owner);
   await page.goto(`${APP_ORIGIN}/`);
-  await page.getByRole("checkbox", { name: /Search inside content/ }).check();
+  const toggle = page.getByRole("button", { name: "Search inside content" });
+  const toolbar = page.getByRole("form", { name: "Search and filter artifacts" });
+  for (const width of [1564, 1024, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const neighbor =
+      width === 1564
+        ? page.getByRole("combobox", { name: "Expiry" })
+        : page.getByRole("button", { name: "Filters", exact: true });
+    await expect(neighbor).toBeVisible();
+    await expect(toggle).toBeVisible();
+    await expect
+      .poll(async () => {
+        const left = await neighbor.boundingBox();
+        const right = await toggle.boundingBox();
+        return (
+          !!left && !!right && left.x + left.width <= right.x && Math.abs(left.y - right.y) < 2
+        );
+      })
+      .toBe(true);
+    expect(await toolbar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await toggle.focus();
+    const hint = page.getByText(
+      "Find words in the text of active artifacts, not only in their names.",
+    );
+    await expect(hint).toBeVisible();
+    const box = await hint.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+    await page.keyboard.press("Escape");
+    await toggle.blur();
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 1280, height: 800 });
   const search = page.getByRole("searchbox", { name: "Search inside content" });
   await search.fill("roadmap");
   await search.press("Enter");

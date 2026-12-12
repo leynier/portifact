@@ -161,7 +161,7 @@ export function Tooltip({
               : tooltipClasses({ side, align })
           }
         >
-          <span className="rounded-xs bg-surface-inverse px-2 py-1 text-xs font-medium whitespace-nowrap text-text-inverse shadow-raised">
+          <span className="w-max max-w-60 rounded-xs bg-surface-inverse px-2 py-1 text-xs font-medium whitespace-normal text-text-inverse break-words shadow-raised">
             {label}
           </span>
         </span>

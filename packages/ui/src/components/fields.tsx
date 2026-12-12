@@ -65,8 +65,10 @@ export function TextInput({ label, description, error, type = "text", ...rest }:
 }
 
 export interface SearchFieldProps extends Omit<NativeInput, "value"> {
-  /** Shown inside the box, before the input, and its accessible name. */
+  /** The accessible name, shown before the input by default. */
   label: string;
+  /** Hide the prefix visually when the adjacent submit button already labels the action. */
+  labelVisible?: boolean;
   value: string;
   /** The validation message; marks the field invalid. */
   error?: string | undefined;
@@ -79,7 +81,14 @@ export interface SearchFieldProps extends Omit<NativeInput, "value"> {
  * A compact search box for toolbars: a search icon, the visible label, the input and a clear
  * button while it has text. The box, not the input, shows focus, so the ring surrounds all of it.
  */
-export function SearchField({ label, error, clearLabel, onClear, ...rest }: SearchFieldProps) {
+export function SearchField({
+  label,
+  labelVisible = true,
+  error,
+  clearLabel,
+  onClear,
+  ...rest
+}: SearchFieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
   const input = useRef<HTMLInputElement>(null);
@@ -87,7 +96,7 @@ export function SearchField({ label, error, clearLabel, onClear, ...rest }: Sear
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex h-8 min-w-0 items-center gap-2 rounded-sm border border-border-strong bg-canvas pr-1 pl-2.5 text-sm transition-colors duration-150 hover:border-text has-aria-invalid:border-2 has-aria-invalid:border-text input-focus:border-text input-focus:outline-2 input-focus:outline-offset-2 input-focus:outline-focus">
         <Search aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
-        <label htmlFor={id} className="shrink-0 text-text-muted">
+        <label htmlFor={id} className={labelVisible ? "shrink-0 text-text-muted" : "sr-only"}>
           {label}
         </label>
         <input

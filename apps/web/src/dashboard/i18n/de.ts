@@ -259,6 +259,7 @@ export const de = {
   "list.filter.close": "Filter schließen",
   "list.filter.done": "Fertig",
   "list.filter.clear": "Filter zurücksetzen",
+  "list.content.short": "Inhalt",
   "list.content.toggle": "Im Inhalt suchen",
   "list.content.toggleHint": "Findet Wörter im Text aktiver Artifacts, nicht nur in ihren Namen.",
   "list.content.search": "Im Inhalt suchen",
