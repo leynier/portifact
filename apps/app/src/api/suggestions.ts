@@ -138,6 +138,7 @@ export function suggestionRoutes(
           submitSuggestion(db, {
             ...actor(c, userId, at),
             ...suggestion,
+            postedVia: c.req.header("authorization") ? "api" : "web",
             humanCheck: humanCheck(c.env, siteverify(c.env), c.req.raw, turnstileToken),
           }),
       );

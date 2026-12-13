@@ -26,7 +26,9 @@ export const SITE_PAGE_PATHS = [
   "/privacy",
   "/acceptable-use",
   "/dpa",
+  "/explore",
   "/mcp-compatibility",
+  "/connect",
 ] as const;
 
 export interface SitePageLocale {

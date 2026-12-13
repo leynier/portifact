@@ -595,3 +595,55 @@ describe("human check on a visitor's first comments", () => {
     error.mockRestore();
   });
 });
+
+describe("dashboard activity", () => {
+  it("rechecks scope and stores only monotonic, server-bounded read progress for the signed-in user", async () => {
+    const s = await setup();
+    const thread = await startThread(s, s.reader, "private feedback");
+    const activity = (client: TokenClient, through?: number, workspace = "") =>
+      s.h.request(
+        "/api/v1/activity?" +
+          new URLSearchParams({
+            ...(through !== undefined ? { through: String(through) } : {}),
+            ...(workspace ? { workspace } : {}),
+          }),
+        {
+          method: through === undefined ? "GET" : "POST",
+          headers: {
+            cookie: client.cookie,
+            origin: ORIGIN,
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+          },
+          ...(through === undefined ? {} : { body: "{}" }),
+        },
+      );
+    expect((await s.owner.call("/api/v1/activity")).status).toBe(403);
+    const response = await activity(s.owner);
+    expect(response.status).toBe(200);
+    const page = await response.json<import("@portifact/contracts").ActivityPage>();
+    expect(page).toMatchObject({
+      readAt: 0,
+      items: [{ artifactId: s.id, threadId: thread.id, kind: "comment" }],
+    });
+    expect(JSON.stringify(page)).not.toContain("private feedback");
+    expect(await (await activity(s.stranger)).json()).toMatchObject({ items: [] });
+    expect((await activity(s.owner, undefined, "not-a-workspace")).status).toBe(404);
+    expect((await activity(s.owner, page.asOf + 86400000)).status).toBe(400);
+    expect(await (await activity(s.owner, page.asOf)).json()).toMatchObject({ readAt: page.asOf });
+    expect(await (await activity(s.owner, page.asOf - 1)).json()).toMatchObject({
+      readAt: page.asOf,
+    });
+    expect(await (await activity(s.owner)).json()).toMatchObject({ readAt: page.asOf });
+    expect(await (await activity(s.reader)).json()).toMatchObject({ readAt: 0, items: [] });
+    expect(
+      (
+        await s.owner.call(
+          `${s.base}/threads/${thread.id}/messages`,
+          keyed({ body: "I can fix this" }),
+        )
+      ).status,
+    ).toBe(201);
+    expect(await (await activity(s.owner)).json()).toMatchObject({ items: [{ kind: "reply" }] });
+  });
+});

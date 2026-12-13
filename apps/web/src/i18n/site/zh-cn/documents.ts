@@ -3,6 +3,17 @@
 import type { PageMessages } from "../../markers.ts";
 
 export const documents: PageMessages = {
+  "connect.title": "连接你的智能体",
+  "connect.intro": "选择客户端，复制配置并登录 Portifact。仅授予必要的权限。",
+  "connect.connector": "使用此服务器网址添加自定义连接器。",
+  "connect.demo": "一分钟导览",
+  "connect.publish": "发布私密提案。向智能体索取链接并邀请审核者。",
+  "connect.review": "选择一句话并建议更清晰的表述。原文仍然可见。",
+  "connect.update": "让智能体总结评论。确认修改，发布新版本并通过同一链接查看。",
+  "connect.play": "播放",
+  "connect.pause": "暂停",
+  "connect.restart": "重新开始",
+
   // Chrome of the legal pages (terms, privacy, acceptable-use), shared across the three.
   "legal.skip": "跳到内容",
   "legal.home": "Portifact 首页",
@@ -26,6 +37,25 @@ export const documents: PageMessages = {
     "Portifact 代表客户处理个人数据的条件，包括标准合同条款和次级处理者名单。",
 
   // MCP compatibility page.
+  "gallery.title": "公共作品库",
+  "gallery.design": "设计",
+  "gallery.engineering": "工程",
+  "gallery.education": "教育",
+  "gallery.research": "研究",
+  "gallery.other": "其他",
+  "gallery.intro": "探索创作者主动分享的作品。名称由创作者自行填写。请谨慎打开外部内容。",
+  "gallery.newest": "最新发布",
+  "gallery.popular": "最多浏览",
+  "gallery.featured": "本周精选",
+  "gallery.all": "所有类别",
+  "gallery.report": "举报",
+  "gallery.previous": "上一页",
+  "gallery.next": "下一页",
+  "gallery.empty": "没有符合这些筛选条件的公开作品。",
+  "gallery.error": "无法加载作品库。",
+  "gallery.loading": "正在加载作品库",
+  "gallery.opens": "从作品库打开的次数",
+  "gallery.creators": "所有创作者",
   "mcp.meta.title": "MCP 兼容性：Portifact",
   "mcp.meta.description":
     "哪些 MCP 客户端可以使用 Portifact 远程 MCP 服务器、它们如何登录，以及每个客户端的预期表现。",

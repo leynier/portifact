@@ -105,14 +105,23 @@ export function useThreads(
   return useQuery({
     queryKey: key,
     enabled,
-    queryFn: () =>
-      loadThreads(
-        api,
-        artifactId,
-        version,
-        queryClient.getQueryData<ThreadsState>(key),
-        suggestions,
-      ),
+    queryFn: async () => {
+      const previous = queryClient.getQueryData<ThreadsState>(key);
+      const next = await loadThreads(api, artifactId, version, previous, suggestions);
+      // The current-version list is replaced on publication. Keep an open reply mounted until
+      // it closes, but never retain threads across an access, scope or comment mode change.
+      if (
+        previous &&
+        previous.currentVersionId !== next.currentVersionId &&
+        previous.role === next.role &&
+        previous.commentScope === next.commentScope &&
+        previous.annotations === next.annotations &&
+        next.annotations === "open" &&
+        document.querySelector("[data-live-comment] textarea")
+      )
+        return previous;
+      return next;
+    },
     // Another version's threads load behind the ones on screen, so the panel never empties.
     placeholderData: keepPreviousData,
     ...refreshOptions,

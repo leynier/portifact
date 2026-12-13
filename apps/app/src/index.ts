@@ -6,6 +6,7 @@ import { type AuthDeps, workerDeps } from "./auth/deps.ts";
 import type { Env } from "./env.ts";
 import { createSite, SITE_HOST } from "./site.ts";
 
+export { ReviewRoom } from "./live-review.ts";
 export type { Env };
 
 export function createWorker(depsFor: (env: Env) => AuthDeps) {

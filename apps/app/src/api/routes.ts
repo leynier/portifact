@@ -1,6 +1,7 @@
 // The publishing and artifact API under /api/v1 (plan sections 6 and 9). Each route checks the
 // token for the API resource and one scope, validates input with the shared contracts and calls
 // a service; the acting user always comes from the token. Business rules stay in services.
+
 import {
   AccessPolicyView,
   AccessUpdate,
@@ -42,6 +43,7 @@ import { recordServiceToken } from "../auth/credentials.ts";
 import type { FetchLike } from "../auth/deps.ts";
 import type { Introspect, ProtectedResource } from "../auth/resource.ts";
 import type { Env } from "../env.ts";
+import { notifyReview } from "../live-review.ts";
 import { artifactListItem, artifactSummary } from "../mcp/present.ts";
 import {
   artifactDb,
@@ -63,6 +65,7 @@ import { dataRoutes } from "./data.ts";
 import { documentRoutes } from "./documents.ts";
 import { domainRoutes } from "./domains.ts";
 import { feedbackRoutes } from "./feedback.ts";
+import { galleryRoutes } from "./gallery.ts";
 import {
   type AccountGuarded,
   type ApiContext,
@@ -110,7 +113,7 @@ export function apiRoutes(deps: ApiDeps) {
 
   api.use("/api/v1/*", async (c, next) => {
     await next();
-    c.res.headers.set("Cache-Control", "no-store");
+    if (c.res.status !== 101) c.res.headers.set("Cache-Control", "no-store");
   });
 
   /**
@@ -236,6 +239,7 @@ export function apiRoutes(deps: ApiDeps) {
         now: deps.now(),
       });
       if (!result.ok) return error(c, result.code, result.message);
+      await notifyReview(c.env, result.value.artifactId, "publication");
       return c.json(
         CommittedPublish.parse({
           artifactId: result.value.artifactId,
@@ -430,8 +434,9 @@ export function apiRoutes(deps: ApiDeps) {
   statsRoutes(api, guarded, deps.now);
   dataRoutes(api, guarded, deps.now);
   suggestionPreviewRoutes(api, guarded, { accountSession: deps.accountSession, now: deps.now });
-  searchRoutes(api, guarded, deps.now);
+  searchRoutes(api, guarded, accountGuarded, deps.now);
   feedbackRoutes(api, guarded, deps.now);
+  galleryRoutes(api, guarded, deps.now);
   webhookRoutes(api, guarded, accountGuarded, deps.now);
   integrationApiRoutes(api, guarded, deps.now);
   domainRoutes(api, guarded, deps.domains, deps.now);

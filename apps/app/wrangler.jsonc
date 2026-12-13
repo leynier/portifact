@@ -7,6 +7,7 @@
   // internal addresses (docs/decisions/0001-oauth-server.md).
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
+  "ai": { "binding": "AI" },
   "preview_urls": false,
   // The Worker routes by host: the site on the apex and www, identity and OAuth on app.
   "routes": [
@@ -77,8 +78,10 @@
   // Worker). The owner document API (delivery 5) calls them for an artifact's admins and editors;
   // nothing reaches them while ARTIFACT_DATA_ENABLED is unset, except the owner's export of an
   // object that exists.
+  "migrations": [{ "tag": "review-v1", "new_sqlite_classes": ["ReviewRoom"] }],
   "durable_objects": {
     "bindings": [
+      { "name": "REVIEW_ROOMS", "class_name": "ReviewRoom" },
       {
         "name": "ARTIFACT_DOCUMENTS",
         "class_name": "ArtifactDocuments",

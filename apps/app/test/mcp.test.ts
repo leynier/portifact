@@ -41,6 +41,7 @@ const TOOLS = [
   "restore_artifact",
   "rollback_artifact",
   "search_content",
+  "list_related_artifacts",
   "set_comment_visibility",
   "set_portifact_bar",
   "unpin_artifact",
@@ -104,6 +105,16 @@ describe("the MCP endpoint", () => {
     const h = createHarness();
     const client = await connect(h, await mcpToken(h, "tools@example.test"));
     const { tools } = await client.listTools();
+    const uri = "ui://portifact/review-v1.html";
+    expect(tools.find((x) => x.name === "publish_document")?._meta?.ui).toEqual({
+      resourceUri: uri,
+    });
+    const card = await client.readResource({ uri });
+    expect(card.contents[0]).toMatchObject({
+      mimeType: "text/html;profile=mcp-app",
+      text: expect.stringContaining("ui/notifications/tool-result"),
+    });
+    expect(JSON.stringify(card.contents[0])).not.toContain("innerHTML");
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
     for (const tool of tools) {
       expect(tool.description?.length, tool.name).toBeGreaterThan(60);
@@ -123,6 +134,7 @@ describe("the MCP endpoint", () => {
       "get_artifact_stats",
       "get_audit_log",
       "search_content",
+      "list_related_artifacts",
     ]) {
       expect(byName.get(name)?.annotations?.readOnlyHint, name).toBe(true);
     }

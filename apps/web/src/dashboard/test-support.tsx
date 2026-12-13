@@ -711,6 +711,7 @@ export interface FakeServer {
    * Content search hits by space (`""` for the personal space): GET /api/v1/search returns the
    * hits whose snippet contains the query, in this order, after the role and plan checks.
    */
+  semantic: Set<string>;
   search: Record<
     string,
     { artifactId: string; path: string; snippet: SearchSnippet; partial: boolean }[]
@@ -804,6 +805,7 @@ export function fakeServer(artifacts: ArtifactSummary[] = []): FakeServer {
     },
     accessLogs: {},
     search: {},
+    semantic: new Set(),
     audit: {},
     auditExportable: new Set(),
     auditExportPart: 2,
@@ -1254,6 +1256,7 @@ const seatsOf = (w: FakeWorkspace) => ({
 function workspaceRoute(server: FakeServer, method: string, url: URL): Response | undefined {
   const path = url.pathname;
   const body = server.bodies.at(-1) as Record<string, unknown> | undefined;
+  if (path === "/api/v1/activity") return Response.json({ asOf: 1, readAt: 0, items: [] });
   if (path === "/api/v1/workspaces" && method === "GET") {
     return json({ items: Object.values(server.workspaces).map((w) => w.view) });
   }
@@ -2032,13 +2035,28 @@ function route(server: FakeServer, method: string, url: URL, headers: Headers): 
       },
     });
   }
-  if (path === "/api/v1/search" && method === "GET") {
+  if (path === "/api/v1/semantic-search") {
+    const slug = url.searchParams.get("workspace") ?? "";
+    if (method === "PATCH") {
+      if ((server.bodies.at(-1) as { enabled: boolean }).enabled) server.semantic.add(slug);
+      else server.semantic.delete(slug);
+    }
+    return json({
+      available: true,
+      enabled: server.semantic.has(slug),
+      canManage: !slug || server.workspaces[slug]?.view.role === "admin",
+    });
+  }
+  if ((path === "/api/v1/search" || path === "/api/v1/related") && method === "GET") {
     const slug = url.searchParams.get("workspace") ?? "";
     const space = slug ? server.workspaces[slug] : undefined;
     if (slug && !space) return apiError("not_found", 404);
     if (space?.view.role === "member") return apiError("forbidden", 403);
     const usage = space ? space.usage : server.usage;
-    if (!usage.plan.features.includes("contentSearch")) return apiError("plan_required", 403);
+    if (url.searchParams.has("mode") || path === "/api/v1/related") {
+      if (!server.semantic.has(slug)) return apiError("forbidden", 403);
+    } else if (!usage.plan.features.includes("contentSearch"))
+      return apiError("plan_required", 403);
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const items = (server.search[slug] ?? [])
       .filter((hit) => hit.snippet.text.toLowerCase().includes(q))
@@ -2184,6 +2202,14 @@ function route(server: FakeServer, method: string, url: URL, headers: Headers): 
     }
     server.apps = server.apps.filter((a) => a.clientId !== clientId);
     return Response.json({ clientId, disconnected: true });
+  }
+  const gallery = /^\/api\/v1\/artifacts\/([^/]+)\/gallery$/.exec(path);
+  if (gallery && method === "GET") {
+    const item = server.artifacts.find((a) => a.id === gallery[1]);
+    return Response.json({
+      entry: null,
+      canList: item?.state === "active" && item.accessMode === "public",
+    });
   }
   const access = /^\/api\/v1\/artifacts\/([^/]+)\/access$/.exec(path);
   const owned = access && server.artifacts.find((a) => a.id === access[1]);

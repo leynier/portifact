@@ -159,7 +159,7 @@ const pill = () => screen.findByRole("button", { name: "Comment" });
 function placement(element: HTMLElement): { x: number; y: number } | null {
   // The floating wrapper is the only element positioned at runtime.
   const floating = element.closest<HTMLElement>("[style]");
-  if (!floating || floating.style.visibility !== "visible") return null;
+  if (floating?.style.visibility !== "visible") return null;
   const match = /translate\((-?\d+)px, (-?\d+)px\)/.exec(floating.style.transform);
   return match ? { x: Number(match[1]), y: Number(match[2]) } : null;
 }
@@ -1416,6 +1416,87 @@ describe("review states", () => {
     fireEvent.load(screen.getByTitle("Launch plan, published with Portifact"));
     await act(() => vi.advanceTimersByTimeAsync(BRIDGE_TIMEOUT_MS));
     await screen.findByText("The page does not answer the review tools");
+  });
+
+  it("refreshes a changed thread and follows a publication only after an open reply is closed", async () => {
+    const sockets: Socket[] = [];
+    class Socket {
+      onmessage?: (event: MessageEvent) => void;
+      constructor(readonly url: URL) {
+        sockets.push(this);
+      }
+      close() {}
+      receive(event: unknown) {
+        act(() => this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(event) })));
+      }
+    }
+    vi.stubGlobal("WebSocket", Socket);
+    vi.stubGlobal("location", new URL("https://app.portifact.com"));
+    try {
+      await open();
+      await connect({ path: "index.html", route: "/inside#part" });
+      const first = sockets.at(-1);
+      expect(first?.url.href).toBe(`wss://app.portifact.com/api/v1/artifacts/${ID}/viewer/live`);
+      first?.receive({
+        kind: "presence",
+        member: true,
+        count: 2,
+        people: [{ name: "Grace", typing: true }],
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Live review 2" }));
+      const dialog = screen.getByRole("dialog", { name: "Live review" });
+      expect(within(dialog).getByText("Grace")).toBeTruthy();
+      expect(within(dialog).getByText("Typing…")).toBeTruthy();
+      fireEvent.click(within(dialog).getByLabelText("Share my name and typing activity"));
+      expect(sockets.at(-1)?.url.search).toBe("?share=yes");
+      fireEvent.click(within(dialog).getByLabelText("Follow new versions"));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      const latest = sockets.at(-1);
+      const store = server.annotations[ID];
+      if (!store) throw Error("Missing fixture");
+      store.threads.push({
+        ...fakeThread("t3", { messages: [fakeMessage({ body: "A new live comment" })] }),
+        seq: ++store.seq,
+      });
+      latest?.receive({ kind: "refresh" });
+      await screen.findByText("A new live comment");
+      const thread = screen.getByRole("article", { name: "Thread 1" });
+      fireEvent.click(within(thread).getByRole("button", { name: "Reply" }));
+      const reply = within(thread).getByRole("textbox", { name: "Reply" });
+      fireEvent.change(reply, { target: { value: "Keep this reply" } });
+      server.viewers[ID] = {
+        artifactId: ID,
+        versionNumber: 2,
+        origin: ORIGIN,
+        role: "owner",
+        accessMode: "restricted",
+        name: START.name,
+        type: "site",
+        annotations: "open",
+        brand: null,
+      };
+      store.currentVersionId = "v2";
+      server.reviews[ID] = { ...START, versionId: "v2" };
+      latest?.receive({ kind: "publication" });
+      await screen.findByText("A newer version was published");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      });
+      expect(server.requests.filter((r) => r.path.endsWith("/review"))).toHaveLength(1);
+      expect(within(thread).getByDisplayValue("Keep this reply")).toBeTruthy();
+      fireEvent.keyDown(reply, { key: "Escape" });
+      await waitFor(
+        () => expect(server.requests.filter((r) => r.path.endsWith("/review"))).toHaveLength(2),
+        { timeout: 2500 },
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByTitle("Launch plan, published with Portifact").getAttribute("src"),
+        ).toContain("to=%2Finside#part"),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("tells the reader a newer version exists and reviews it on request", async () => {

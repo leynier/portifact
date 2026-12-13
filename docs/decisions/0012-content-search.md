@@ -90,3 +90,11 @@ An independent review of the first implementation found these, all fixed with te
 - **Extractor.** `/>` is honored only in `svg` and `math`; scripts follow the tokenizer's escaped and double-escaped states; templates nest.
 - **Scans.** Both scans resume from a cursor in `maintenance_cursors` with four queries a run.
 - **CLI.** Snippets, names and paths go through `plain()`, so no bidi control or line separator reaches the terminal.
+
+## On-demand semantic search
+
+The default indexed text search remains unchanged. Owners and workspace admins can explicitly opt in to semantic search and related artifacts in the dashboard. In the default region this uses the app Worker's `AI` binding and [multilingual BGE-M3](https://developers.cloudflare.com/workers-ai/models/bge-m3/). A missing binding or a different region disables this path. No vector database, external credentials, publish-time inference or ingestion job is needed. The request discards the vectors after ranking. Local tests disable remote bindings and use a deterministic model double.
+
+All plans share the same request budget of 8 per minute per actor and 50 per day per space across modes, including additional pages. A request selects the 40 most recently updated active, unexpired artifacts within the caller's reach, reserving one place for the source in related mode. Only the published entrypoint is read, up to 64 KiB. Each passage consists of the name and up to 1 KiB of extracted text. This sample does not cover every page or all historical artifacts. The semantic ranker uses cosine similarity with a 0.45 cutoff. Hybrid mode combines that ranking with literal term matches using reciprocal rank fusion. Related mode uses the source as the query and never returns it. Results can change between pages as artifacts change.
+
+`GET /api/v1/search?mode=hybrid&q=…`, `mode=semantic` and `GET /api/v1/related?artifactId=…` require explicit opt-in. Without it they return `forbidden`. A quota refusal returns `rate_limited`. Missing or malformed model responses return `capacity_unavailable`. The dashboard, CLI and MCP use the same service. Users can keep searching by name and ID or use indexed text search on eligible plans without sending anything to AI.

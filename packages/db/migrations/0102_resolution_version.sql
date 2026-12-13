@@ -1,0 +1,1 @@
+ALTER TABLE `annotation_threads` ADD `resolved_on_version` integer;

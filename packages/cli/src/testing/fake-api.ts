@@ -1768,7 +1768,7 @@ export function createFakeApi(origin: () => string, clock: () => number) {
         },
       };
     }
-    if (route === "GET /search") {
+    if (route === "GET /search" || route === "GET /related") {
       state.searchQueries.push(url.search);
       const body = state.search.get(url.searchParams.get("workspace") ?? "personal");
       return body ? { status: 200, body } : error("not_found", "Workspace not found.");

@@ -162,9 +162,10 @@ export async function submitSuggestion(
         db
           .insert(th)
           .select(
-            sql`select ${threadId}, ${a.id}, ${input.versionId}, ${a.ownerId}, ${input.userId}, ${targetJson}, ${targetBytes}, ${target.path}, 'open', 1, 1, ${annotationParts.claimedEventId(writeId)}, null, null, ${input.now}, ${input.now}, 'suggestion', 'pending', ${editJson}, ${editBytes}, null, 1, null, null, null, null, null, null, null, null where ${claimed}`,
+            sql`select ${threadId}, ${a.id}, ${input.versionId}, ${a.ownerId}, ${input.userId}, ${targetJson}, ${targetBytes}, ${target.path}, 'open', 1, 1, ${annotationParts.claimedEventId(writeId)}, null, null, null, ${input.now}, ${input.now}, 'suggestion', 'pending', ${editJson}, ${editBytes}, null, 1, null, null, null, null, null, null, null, null where ${claimed}`,
           ),
         annotationParts.insertMessage(db, {
+          postedVia: input.postedVia ?? null,
           id: messageId,
           threadId,
           artifact: a,

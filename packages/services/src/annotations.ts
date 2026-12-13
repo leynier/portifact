@@ -152,6 +152,7 @@ interface Authorized extends Loaded {
 }
 
 export interface AnnotationActor {
+  postedVia?: "web" | "api" | "mcp";
   userId: string;
   artifactId: string;
   now: number;
@@ -1007,7 +1008,7 @@ export async function createAnnotationThread(
           guard,
         ),
         // Columns in schema order: id, artifact, version, owner, author, target, target bytes,
-        // path, state, messages, revision, change_seq, resolved_at, resolved_by, created, updated,
+        // path, state, messages, revision, change_seq, resolved_at, resolved_by, resolved_on_version, created, updated,
         // then the suggestion columns (decision 0027), empty for a comment: kind, suggestion
         // state, edit, edit bytes, edit proofs, suggestion revision, attempt, attempt reason,
         // decided by, decided at, result version, origin version, origin target, and the image
@@ -1015,13 +1016,14 @@ export async function createAnnotationThread(
         db
           .insert(th)
           .select(
-            sql`select ${threadId}, ${a.id}, ${input.versionId}, ${a.ownerId}, ${input.userId}, ${targetJson}, ${targetBytes}, ${input.target.path}, 'open', 1, 1, ${claimedEventId(writeId)}, null, null, ${input.now}, ${input.now}, 'comment', null, null, 0, null, 0, null, null, null, null, null, null, null, ${regionJson} where ${claimed(writeId)}`,
+            sql`select ${threadId}, ${a.id}, ${input.versionId}, ${a.ownerId}, ${input.userId}, ${targetJson}, ${targetBytes}, ${input.target.path}, 'open', 1, 1, ${claimedEventId(writeId)}, null, null, null, ${input.now}, ${input.now}, 'comment', null, null, 0, null, 0, null, null, null, null, null, null, null, ${regionJson} where ${claimed(writeId)}`,
           ),
         insertMessage(db, {
           id: messageId,
           threadId,
           artifact: a,
           authorId: input.userId,
+          postedVia: input.postedVia ?? null,
           body: input.body,
           bodyBytes,
           now: input.now,
@@ -1070,6 +1072,7 @@ function insertMessage(
     id: string;
     threadId: string;
     artifact: ArtifactRow;
+    postedVia: "web" | "api" | "mcp" | null;
     authorId: string;
     body: string;
     bodyBytes: number;
@@ -1078,11 +1081,11 @@ function insertMessage(
   },
 ) {
   // Columns in schema order: id, thread, artifact, owner, author, body, bytes, state, revision,
-  // edited_at, created_at.
+  // edited_at, created_at, posted_via.
   return db
     .insert(schema.annotationMessages)
     .select(
-      sql`select ${m.id}, ${m.threadId}, ${m.artifact.id}, ${m.artifact.ownerId}, ${m.authorId}, ${m.body}, ${m.bodyBytes}, 'visible', 1, null, ${m.now} where ${claimed(m.writeId)}`,
+      sql`select ${m.id}, ${m.threadId}, ${m.artifact.id}, ${m.artifact.ownerId}, ${m.authorId}, ${m.body}, ${m.bodyBytes}, 'visible', 1, null, ${m.now}, ${m.postedVia} where ${claimed(m.writeId)}`,
     );
 }
 
@@ -1150,6 +1153,7 @@ export async function replyToAnnotationThread(
           threadId: input.threadId,
           artifact: a,
           authorId: input.userId,
+          postedVia: input.postedVia ?? null,
           body: input.body,
           bodyBytes,
           now: input.now,
@@ -1537,6 +1541,10 @@ export async function setAnnotationThreadState(
           state: input.state,
           resolvedAt: resolved ? input.now : null,
           resolvedBy: resolved ? input.userId : null,
+          // Resolve against the actual publication at write time, even after a rollback.
+          resolvedOnVersion: resolved
+            ? sql`(select v.number from versions v join artifacts a on a.current_version_id = v.id where a.id = ${thread.artifactId} and v.artifact_id = a.id)`
+            : null,
         }),
         // Reopening a thread is not news for anyone.
         ...(resolved

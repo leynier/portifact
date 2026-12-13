@@ -2,6 +2,7 @@
 // compatibility page and the installer redirects.
 import { DEFAULT_LOCALE, LOCALE_CODES } from "@portifact/contracts/locales";
 import { Hono } from "hono";
+import { publicGalleryRoutes } from "./api/gallery.ts";
 import { AUTH_PAGES, DASHBOARD_PAGE, PAGE_CSP } from "./app-host.ts";
 import type { Env } from "./env.ts";
 import { languageRedirect, sitePageLocale } from "./site-language.ts";
@@ -27,7 +28,12 @@ const appOnlyPaths = new Set<string>(
 export const LEGAL_PAGES = ["/terms", "/privacy", "/acceptable-use", "/dpa"] as const;
 
 /** Static documents served like the legal pages: the MCP compatibility matrix (plan section 17). */
-export const DOCUMENT_PAGES = [...LEGAL_PAGES, "/mcp-compatibility"] as const;
+export const DOCUMENT_PAGES = [
+  ...LEGAL_PAGES,
+  "/explore",
+  "/mcp-compatibility",
+  "/connect",
+] as const;
 
 /**
  * The same documents in every other language, under the language's prefix (`/es/terms`), as
@@ -87,10 +93,24 @@ export function createSite() {
     });
   }
 
+  publicGalleryRoutes(site);
   for (const page of [...DOCUMENT_PAGES, ...LOCALIZED_DOCUMENT_PAGES]) {
     site.get(page, async (c) =>
       legalPage(await c.env.ASSETS.fetch(new Request(new URL(page, c.req.url)))),
     );
+  }
+
+  for (const path of ["/skill.md", "/llms.txt"]) {
+    site.get(path, async (c) => {
+      const asset = await c.env.ASSETS.fetch(new Request(new URL(path, c.req.url)));
+      if (!asset.ok) return c.text("Not found", 404);
+      const response = legalPage(asset);
+      response.headers.set(
+        "Content-Type",
+        path === "/skill.md" ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8",
+      );
+      return response;
+    });
   }
 
   // The notices are plain text built from third-party-notices.md (`bun run notices`).

@@ -1,3 +1,4 @@
+import { cardMetadata, registerCard } from "./card.ts";
 // The Portifact MCP tools (plan section 6). Each one is a thin adapter: it validates input with
 // the shared contracts, calls the same service as the matching /api/v1 route and returns the
 // API's response body as structured content. The acting user always comes from the token.
@@ -54,6 +55,7 @@ import {
 } from "@portifact/services";
 import type { Presigner } from "../api/presign.ts";
 import type { Env } from "../env.ts";
+import { notifyReview } from "../live-review.ts";
 import {
   artifactDb,
   artifactRegion,
@@ -188,9 +190,14 @@ export function createPortifactServer(context: ToolContext): McpServer {
     { name: "portifact", title: "Portifact", version: "1.0.0" },
     { instructions: SERVER_INSTRUCTIONS },
   );
+  registerCard(server);
   registerPortifactTools(context, (name, scope, config, callback) => {
     // A second line of defense: the /mcp gate already required this scope for the call.
-    server.registerTool(name, { ...config, scopeChallenge: requireScopes(scope) }, callback);
+    server.registerTool(
+      name,
+      { ...config, ...cardMetadata(name), scopeChallenge: requireScopes(scope) },
+      callback,
+    );
   });
   return server;
 }
@@ -220,7 +227,29 @@ export function registerPortifactTools(context: ToolContext, sink: ToolSink): vo
       // It ignores the arguments, so it fits every tool's callback.
       refused
         ? (termsRefusedTool(context.env.APP_ORIGIN) as unknown as ToolCallback<Input>)
-        : callback,
+        : ((async (...args: Parameters<ToolCallback<Input>>) => {
+            const result = await callback(args[0], args[1]);
+            if (!result.isError && !config.annotations.readOnlyHint) {
+              const input: unknown = args[0];
+              const target =
+                typeof input === "object" && input !== null && "artifactId" in input
+                  ? input.artifactId
+                  : undefined;
+              if (["publish_document", "commit_upload", "rollback_artifact"].includes(name)) {
+                const output = result.structuredContent;
+                await notifyReview(
+                  context.env,
+                  typeof output === "object" && output !== null && "artifactId" in output
+                    ? output.artifactId
+                    : target,
+                  "publication",
+                );
+              } else if (scope.startsWith("annotations:") || name === "set_comment_visibility") {
+                await notifyReview(context.env, target, "refresh");
+              }
+            }
+            return result;
+          }) as ToolCallback<Input>),
     );
   };
 

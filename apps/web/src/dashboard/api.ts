@@ -10,6 +10,7 @@ import {
   type AccountSettingsUpdate,
   AccountSuspensionView,
   AccountUsageView,
+  ActivityPage,
   ANNOTATION_HISTORY_PAGE,
   AnnotationDeleteResult,
   AnnotationEditResult,
@@ -75,6 +76,8 @@ import {
   type ErrorCode,
   ErrorDetail,
   FileDiff,
+  type GalleryRequest,
+  GalleryStatus,
   type GitHubTrustRuleCreate,
   GitHubTrustRuleList,
   GitHubTrustRuleView,
@@ -107,7 +110,9 @@ import {
   type ScimSettingsUpdate,
   type ScimTokenCreate,
   ScimTokenCreated,
+  SEMANTIC_LIMITS,
   SearchResults,
+  SemanticPreference,
   type ServiceTokenCreate,
   ServiceTokenCreated,
   ServiceTokenList,
@@ -215,9 +220,17 @@ export interface DashboardApi {
     filters?: ArtifactListFilters,
     workspace?: string,
   ): Promise<ArtifactList>;
+  activity(workspace?: string, through?: number): Promise<ActivityPage>;
   getArtifact(artifactId: string): Promise<ArtifactSummary>;
   /** Searches inside the text of a space's artifacts (premium plan T8). */
-  searchContent(query: string, cursor?: string, workspace?: string): Promise<SearchResults>;
+  semanticPreference(workspace: string | undefined, enabled?: boolean): Promise<SemanticPreference>;
+  related(artifactId: string, workspace?: string): Promise<SearchResults>;
+  searchContent(
+    query: string,
+    cursor?: string,
+    workspace?: string,
+    mode?: "semantic" | "hybrid",
+  ): Promise<SearchResults>;
   lifecycle(artifactId: string, action: LifecycleAction): Promise<LifecycleResult>;
   getAccess(artifactId: string): Promise<AccessPolicyView>;
   updateAccess(artifactId: string, change: AccessUpdate): Promise<AccessPolicyView>;
@@ -238,6 +251,8 @@ export interface DashboardApi {
   /** Sends the logo file's bytes as they are; the server judges them. */
   uploadBrandLogo(file: Blob, workspace?: string): Promise<BrandSettings>;
   removeBrandLogo(workspace?: string): Promise<BrandSettings>;
+  gallery(artifactId: string): Promise<GalleryStatus>;
+  setGallery(artifactId: string, change: GalleryRequest | null): Promise<GalleryStatus>;
   /** Whether the artifact's owner has comment notices, and whether the caller muted it. */
   commentNoticeMute(artifactId: string): Promise<CommentNoticeMute>;
   /** Mutes or unmutes the artifact's comment notices for the caller. */
@@ -703,13 +718,38 @@ export function dashboardApi({ fetch, onUnauthenticated }: DashboardApiOptions):
       const query = params.size > 0 ? `?${params}` : "";
       return call(`/api/v1/artifacts${query}`, ArtifactList);
     },
+    activity(workspace, through) {
+      const marking = through !== undefined;
+      return call(
+        inSpace("/api/v1/activity" + (marking ? "?through=" + through : ""), workspace),
+        ActivityPage,
+        marking ? "POST" : "GET",
+        marking ? {} : undefined,
+      );
+    },
     getArtifact(artifactId) {
       return call(`/api/v1/artifacts/${encodeURIComponent(artifactId)}`, ArtifactSummary);
     },
-    searchContent(query, cursor, workspace) {
+    semanticPreference(workspace, enabled) {
+      const path =
+        "/api/v1/semantic-search" + (workspace ? "?" + new URLSearchParams({ workspace }) : "");
+      return enabled === undefined
+        ? call(path, SemanticPreference)
+        : call(path, SemanticPreference, "PATCH", { enabled });
+    },
+    related(artifactId, workspace) {
+      const params = new URLSearchParams({ artifactId });
+      if (workspace) params.set("workspace", workspace);
+      return call(`/api/v1/related?${params}`, SearchResults);
+    },
+    searchContent(query, cursor, workspace, mode) {
       const params = new URLSearchParams({ q: query });
       if (workspace) params.set("workspace", workspace);
       if (cursor) params.set("cursor", cursor);
+      if (mode) {
+        params.set("mode", mode);
+        params.set("limit", String(SEMANTIC_LIMITS.candidates));
+      }
       return call(`/api/v1/search?${params}`, SearchResults);
     },
     lifecycle(artifactId, action) {
@@ -964,6 +1004,17 @@ export function dashboardApi({ fetch, onUnauthenticated }: DashboardApiOptions):
         `/api/v1/account/data-grants/${encodeURIComponent(artifactId)}`,
         DataGrantRevocation,
         "DELETE",
+      );
+    },
+    gallery(artifactId) {
+      return call(`/api/v1/artifacts/${encodeURIComponent(artifactId)}/gallery`, GalleryStatus);
+    },
+    setGallery(artifactId, change) {
+      return call(
+        `/api/v1/artifacts/${encodeURIComponent(artifactId)}/gallery`,
+        GalleryStatus,
+        change ? "PUT" : "DELETE",
+        change ?? undefined,
       );
     },
     commentNoticeMute(artifactId) {

@@ -57,6 +57,7 @@ import { refreshOptions } from "../refresh.ts";
 import { spaceCan, useReadySpace } from "../space.tsx";
 import { useDocumentTitle } from "../use-document-title.ts";
 import { ApprovalStatusBadge } from "./approval-review.tsx";
+import { SemanticButton } from "./semantic.tsx";
 import { RoleNotice, SpaceBadge } from "./space-parts.tsx";
 import { TrafficNotice, trafficBlock, useUsage } from "./usage.tsx";
 
@@ -170,12 +171,21 @@ export function ArtifactListScreen() {
           : t("list.description")
       }
       actions={
-        spaceCan(space, "publish") ? (
-          <Link to="/publish" className={buttonClasses({ intent: "primary" })}>
-            <Upload aria-hidden="true" className="size-4" />
-            {t("list.publish")}
-          </Link>
-        ) : undefined
+        <>
+          {spaceCan(space, "search") ? (
+            <SemanticButton
+              key={space.slug ?? ""}
+              workspace={space.slug}
+              initial={filters.search ?? ""}
+            />
+          ) : null}
+          {spaceCan(space, "publish") ? (
+            <Link to="/publish" className={buttonClasses({ intent: "primary" })}>
+              <Upload aria-hidden="true" className="size-4" />
+              {t("list.publish")}
+            </Link>
+          ) : null}
+        </>
       }
     />
   );

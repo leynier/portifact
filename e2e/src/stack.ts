@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { unstable_startWorker } from "wrangler";
 import {
+  APP_HOST,
   CONTENT_SITE,
   CONTROL_COOKIE,
   CONTROL_HOST,
@@ -219,12 +220,12 @@ export async function startStack(): Promise<Stack> {
       }
     },
   );
-  // WebSocket handshakes to artifact hosts (artifact data's live updates) are tunnelled to the
+  // WebSocket handshakes for live review and artifact data are tunnelled to the
   // Worker as raw bytes once their headers are rewritten like `forward` does.
   front.on("upgrade", (request: IncomingMessage, client: Socket, head: Buffer) => {
     client.on("error", () => client.destroy());
     const host = request.headers.host ?? "";
-    if (!host.endsWith(`.${CONTENT_SITE}`)) {
+    if (host !== APP_HOST && !host.endsWith(`.${CONTENT_SITE}`)) {
       client.end("HTTP/1.1 404 Not Found\r\n\r\n");
       return;
     }
@@ -254,6 +255,7 @@ export async function startStack(): Promise<Stack> {
         upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
         if (head.length > 0) upstream.write(head);
         upstream.once("data", (chunk: Buffer) => {
+          if (host === APP_HOST) return;
           requests.push({
             host,
             path: url.pathname,

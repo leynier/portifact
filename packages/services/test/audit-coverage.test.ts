@@ -620,7 +620,21 @@ reason("scheduled jobs and their consequences of changes already recorded", [
  * `is` never swallows `issue…`, or listed here when the verb also names changes (`check`,
  * `resolve`, `open`, `sign`).
  */
+reason("private read progress and anonymous gallery counters are usage data", [
+  "markActivityRead",
+  "openGalleryEntry",
+]);
+reason("optional discovery metadata has no access effect and its byline must remain erasable", [
+  "manageGallery",
+]);
+reason("opt-in for on-demand ranking is a separate consent record, without a content index", [
+  "semanticPreference",
+]);
+
 const READ_NAMES = new Set([
+  "browseGallery",
+  "reviewMembership",
+  "semanticSearch",
   // What the admin panel's notice preview reads (decision 0030): reads.
   "adminArtifactNoticeFacts",
   "decisionNamesAuthors",

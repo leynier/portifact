@@ -103,3 +103,30 @@ export const FeedbackPage = z.object({
   nextCursor: FeedbackCursor.nullable(),
 });
 export type FeedbackPage = z.infer<typeof FeedbackPage>;
+
+/** Inbox entries are references, never cached copies of comment bodies or reviewer identities. */
+export const ActivityKind = z.enum([
+  "comment",
+  "reply",
+  "pending",
+  "accepted",
+  "rejected",
+  "review",
+]);
+export const ActivityPage = z.object({
+  asOf: z.int().nonnegative(),
+  readAt: z.int().nonnegative(),
+  items: z
+    .array(
+      z.object({
+        artifactId: ArtifactId,
+        name: z.string(),
+        kind: ActivityKind,
+        at: z.int(),
+        threadId: z.string().optional(),
+        path: z.string().optional(),
+      }),
+    )
+    .max(50),
+});
+export type ActivityPage = z.infer<typeof ActivityPage>;

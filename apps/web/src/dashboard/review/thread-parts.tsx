@@ -108,6 +108,9 @@ export function MessageContent({
         <div className="flex min-h-6 items-center gap-2">
           <p className="min-w-0 flex-1 text-sm">
             <span className="font-medium break-words">{author}</span>{" "}
+            {message.postedVia && message.postedVia !== "web" ? (
+              <Badge emphasis="quiet">{t(`origin.${message.postedVia}`)}</Badge>
+            ) : null}{" "}
             <span className="text-xs text-text-muted">
               <time dateTime={message.createdAt} title={formatDate(message.createdAt, true)}>
                 {relative(message.createdAt)}
