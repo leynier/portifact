@@ -215,16 +215,17 @@ test.describe("at 320 px with wider text than any font gives", () => {
     }
   });
 
-  test("no dashboard page in any language scrolls sideways", async ({ page, context }) => {
-    const owner = await createUser("Breite");
-    await signIn(context, owner);
-    const { artifactId } = await publish({
-      ownerId: owner.userId,
-      name: "Plan",
-      files: { "index.html": "<h1>Plan</h1>" },
-    });
-    await page.setViewportSize({ width: 320, height: 800 });
-    for (const code of LANGUAGE_CODES) {
+  // Keep each locale independent so all ten routes get checked even on slower engines.
+  for (const code of LANGUAGE_CODES) {
+    test(`no dashboard page in ${code} scrolls sideways`, async ({ page, context }) => {
+      const owner = await createUser("Breite");
+      await signIn(context, owner);
+      const { artifactId } = await publish({
+        ownerId: owner.userId,
+        name: "Plan",
+        files: { "index.html": "<h1>Plan</h1>" },
+      });
+      await page.setViewportSize({ width: 320, height: 800 });
       for (const path of [
         "/",
         "/settings",
@@ -244,8 +245,8 @@ test.describe("at 320 px with wider text than any font gives", () => {
         await page.addStyleTag({ content: WIDER_TEXT });
         expect(await sidewaysOverflow(page), `${path} in ${code} with wider text`).toEqual([]);
       }
-    }
-  });
+    });
+  }
 });
 
 test("the dashboard switches to Japanese, then German, without overflowing", async ({
