@@ -1123,6 +1123,8 @@ export function createFakeApi(origin: () => string, clock: () => number) {
       versionNumber: session.versionNumber,
       url: contentUrl(artifact.id),
       expiresAt: artifact.expiresAt === null ? null : iso(artifact.expiresAt),
+      accessMode: artifact.access.mode,
+      created: existing === undefined,
     };
     return { status: 200, body: session.committed };
   }

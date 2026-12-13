@@ -1057,6 +1057,7 @@ function publishingRoute(
         return apiError("version_conflict", 409);
       }
       upload.state = "committed";
+      const created = artifact.currentVersionId === null;
       const version: FakeVersion = {
         id: upload.versionId,
         number: upload.versionNumber,
@@ -1079,6 +1080,8 @@ function publishingRoute(
         versionNumber: version.number,
         url: artifact.url,
         expiresAt: "2026-12-08T12:00:00.000Z",
+        accessMode: artifact.accessMode,
+        created,
       });
     }
   }

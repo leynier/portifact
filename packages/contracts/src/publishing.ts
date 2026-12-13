@@ -151,6 +151,13 @@ export const CommittedPublish = z.object({
   url: z.url(),
   /** When it is archived unless renewed; null while it is pinned. */
   expiresAt: z.iso.datetime().nullable(),
+  /**
+   * Who can open it after this publish. A publish never changes it: a new artifact has its
+   * owner's defaults, an update keeps its access. Released CLIs strip it (`z.object`).
+   */
+  accessMode: AccessMode,
+  /** Whether this publish created the artifact rather than adding a version to it. */
+  created: z.boolean(),
 });
 export type CommittedPublish = z.infer<typeof CommittedPublish>;
 

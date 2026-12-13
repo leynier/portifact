@@ -63,10 +63,15 @@ export function registerIntegrationTools(register: RegisterTool, context: ToolCo
     "create_issue_from_thread",
     {
       title: "Create an issue from a comment thread",
-      description: `Create an issue in GitHub, Linear or Jira from one comment thread of an artifact the user manages, through a connection from list_integrations. The issue's body holds only the parts include turns on: a link to the thread and the artifact's name by default; the anchor's quoted text (quote) and the thread's first message (message) are other people's words and leave Portifact only when turned on. Before sending comment text or a quote, always ask the user and show them exactly what will be sent; never decide it yourself. If list_integrations says euResidency, tell the user the text leaves the EU. The issue is created within a few minutes; get_annotation_thread then shows its link, or why it failed. Send the same idempotencyKey when retrying. ${MANAGED_ELSEWHERE}`,
+      description: `Create an issue in GitHub, Linear or Jira from one comment thread of an artifact the user manages, through a connection from list_integrations. The issue's body holds only the parts include turns on: a link to the thread and the artifact's name by default; the anchor's quoted text (quote) and the thread's first message (message) are other people's words and leave Portifact only when turned on. Before sending comment text or a quote, always ask the user and show them exactly what will be sent; never decide it yourself. If list_integrations says euResidency, tell the user the text leaves the EU. The issue is created within a few minutes; get_thread then shows its link, or why it failed. Send the same idempotencyKey when retrying. ${MANAGED_ELSEWHERE}`,
       inputSchema: CreateIssueFromThreadInput,
       outputSchema: ThreadIssueView,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
     },
     async (input: CreateIssueFromThreadInput) => {
       const result = await requestThreadIssue(await artifactDb(context.env, input.artifactId), {

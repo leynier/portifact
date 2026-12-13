@@ -65,6 +65,7 @@ import {
 import { z } from "zod";
 import { ownerDataDeps } from "../api/data.ts";
 import { artifactRegion } from "../regions.ts";
+import { moreSentence } from "./phrases.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
 export const DATA_TOOL_SCOPES: [string, OAuthScope][] = [
@@ -250,7 +251,7 @@ export function registerDataTools(register: RegisterTool, context: ToolContext):
       });
       if (!result.ok) return failure(result.code, result.message);
       const body = DataQueryPage.parse(result.value);
-      const more = body.next ? ` More: call again with after "${body.next}".` : "";
+      const more = moreSentence("query_artifact_data", "after", body.next, "the same filters");
       return success(`${body.documents.length} document(s) from ${collection}.${more}`, body);
     },
   );
@@ -323,7 +324,7 @@ export function registerDataTools(register: RegisterTool, context: ToolContext):
       });
       if (!result.ok) return failure(result.code, result.message);
       const body = result.value;
-      const more = body.next ? ` More: call again with after "${body.next}".` : "";
+      const more = moreSentence("export_artifact_data", "after", body.next);
       return success(`${body.rows.length} document(s), revision ${body.revision}.${more}`, body);
     },
   );
@@ -335,7 +336,12 @@ export function registerDataTools(register: RegisterTool, context: ToolContext):
       description: `Add one document (a JSON object) to a collection of an artifact's data, as the owner side (_by is "owner"). Only write what the user asked for. Send the same idempotencyKey when retrying. ${WHO}`,
       inputSchema: CreateDataDocumentInput,
       outputSchema: DataDocumentView,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async (args: CreateDataDocumentInput) => {
       const { artifactId, collection, body: document, idempotencyKey } = args;
@@ -433,7 +439,12 @@ export function registerDataTools(register: RegisterTool, context: ToolContext):
       description: `Add up to 100 documents to a collection of an artifact's data in one change: all or none. Only write what the user asked for. Send the same idempotencyKey when retrying. ${WHO}`,
       inputSchema: CreateDataDocumentsInput,
       outputSchema: DataBulkCreated,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async (args: CreateDataDocumentsInput) => {
       const { artifactId, collection, documents, idempotencyKey } = args;
@@ -633,7 +644,7 @@ export function registerDataTools(register: RegisterTool, context: ToolContext):
       if (!result.ok) return failure(result.code, result.message);
       const body = DataAuthorDeleted.parse(result.body);
       return success(
-        `Deleted ${body.removed} document(s) by ${author}.${body.more ? " More remain: call again." : ""}`,
+        `Deleted ${body.removed} document(s) by ${author}.${body.more ? " More remain: call delete_author_data again with a new idempotencyKey." : ""}`,
         body,
       );
     },

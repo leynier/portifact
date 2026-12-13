@@ -12,6 +12,7 @@ import {
 } from "@portifact/contracts";
 import { hashRequest, listChangeItems, markChangeItemOnce } from "@portifact/services";
 import { artifactDb } from "../regions.ts";
+import { moreSentence } from "./phrases.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
 export const CHANGE_TOOL_SCOPES: [string, OAuthScope][] = [
@@ -51,6 +52,8 @@ export function registerChangeTools(register: RegisterTool, context: ToolContext
               (item) =>
                 `${item.id} ${item.state} r${item.revision} ${item.path}${item.reason ? ` (${item.reason})` : ""}`,
             );
+      const more = moreSentence("list_change_items", "cursor", body.nextCursor, "the same state");
+      if (more) lines.push(more.trim());
       lines.push(CHANGE_LIST_AGENT_NOTICE);
       return success(lines.join("\n"), body);
     },

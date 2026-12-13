@@ -6,6 +6,7 @@ import type { RegionalDb } from "@portifact/db";
 import { getAccessLog } from "@portifact/services";
 import { accessLogView } from "../api/access-log.ts";
 import { accessDbOf, artifactRegion } from "../regions.ts";
+import { moreSentence } from "./phrases.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
 export const ACCESS_LOG_TOOL_SCOPES: [string, OAuthScope][] = [
@@ -47,7 +48,8 @@ export function registerAccessLogTools(
                 ? `${entry.openedAt} share link ${entry.shareLink.label ?? entry.shareLink.id}`
                 : `${entry.openedAt} ${entry.email}`,
             );
-      if (body.nextCursor) lines.push("More entries: call again with cursor set to nextCursor.");
+      const more = moreSentence("get_access_logs", "cursor", body.nextCursor);
+      if (more) lines.push(more.trim());
       return success(lines.join("\n"), body);
     },
   );

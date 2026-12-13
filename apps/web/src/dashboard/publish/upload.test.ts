@@ -217,6 +217,8 @@ describe("runPublish", () => {
         versionNumber: 1,
         url: "https://abcdefghij.portifact.dev/",
         expiresAt: later(1),
+        accessMode: "restricted" as const,
+        created: true,
       })),
       abortPublish: vi.fn(async () => {}),
       reportPart: vi.fn(async () => {}),

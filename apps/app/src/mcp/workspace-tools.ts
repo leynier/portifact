@@ -6,6 +6,7 @@ import {
   ListGroupsInput,
   ListWorkspacesInput,
   type OAuthScope,
+  type RequestRefusal,
   TransferArtifactInput,
   WorkspaceGroupList,
   WorkspaceList,
@@ -23,13 +24,22 @@ export const WORKSPACE_TOOL_SCOPES: [string, OAuthScope][] = [
   ["transfer_artifact", "artifacts:write"],
 ];
 
+/** What the user does to lift each request policy that blocks a workspace (decisions 0020, 0021). */
+const BLOCKED_FIX: Record<RequestRefusal, string> = {
+  network: "the user connects from one of the workspace's approved networks",
+  session_age: "the user reconnects this app to Portifact, which signs them in again",
+  client:
+    "a workspace admin allows apps connected through OAuth; until then the user can use the dashboard",
+  sso: "the user signs in to Portifact through the workspace's single sign-on, then reconnects this app",
+};
+
 export function registerWorkspaceTools(register: RegisterTool, context: ToolContext): void {
   register(
     "list_workspaces",
     {
       title: "List workspaces",
       description:
-        "List the workspaces the user belongs to, with their slug, name and the user's role (admin, editor or member). Admins and editors publish and manage a workspace's artifacts; members only read and comment on what is shared with them. Pass a slug as workspace to list_artifacts, get_usage, publish_document or prepare_upload to act in that workspace. policy is the workspace's policies, set by its admins in the dashboard and binding everyone, admins included: publicAccess forbidden refuses making an artifact public, defaultAccess is the access a new artifact starts with, readerDomains (when set) are the only email domains readers may have, shareLinks allowed, password_required or disabled and shareLinkMaxDays limit share links, and ipAllowlist and tokenIpAllowlist (the ranges shown to admins only, \"hidden\" to everyone else) limit the networks people and service tokens may act from, sessionMaxHours (when set) is how long a person's sign-in may act on the workspace, and allowedClients (when set) lists the kinds of client besides the dashboard that may act on it with a person's authorization (cli is the Portifact CLI, oauth_apps every other app, MCP clients like this one included). ssoRequired true means people act on it only through a sign-in with the workspace's single sign-on. anonymousDataWriters allowed lets editors open a public artifact's data to people without an account (set_data_writers with anyone); forbidden, the default, refuses that with policy_refused. commentRetentionDays (when set) is the workspace's comment retention: from commentRetentionFrom, a comment thread is deleted for good, with every message, that many days after its last activity (an open thread: after its version was replaced, when later), except open threads on the artifact's current version; tell the user before they rely on old comments there. artifactMaxDays (when set) is the workspace's maximum life of artifacts: from artifactMaxDaysFrom, an artifact is archived that many days after its last publish or restore, so its expiresAt can be sooner than 30 days, renewing cannot move it past that, and pinning is refused (policy_refused); publishing a new version starts a new life. blocked true means a request policy refuses this request, and blockedBy says which: network (the user must connect from an approved network), session_age (the user must reconnect this app to Portifact, which signs them in again) client (this app may not act on the workspace; the user can use the dashboard or ask a workspace admin) or sso (the user must sign in to Portifact through the workspace's single sign-on, then reconnect this app). Every call on a blocked workspace answers policy_refused until then, and only the user can fix it. Explain them to the user before trying something they refuse (policy_refused). When the user has any workspace and did not say where to publish, ask them which space to use first.",
+        "List the workspaces the user belongs to (slug, name, role: admin, editor or member). Admins and editors publish and manage a workspace's artifacts; members only read and comment on what is shared with them. Pass a slug as workspace to the tools that create or list. Each item's policy is set by the workspace's admins and binds everyone, admins included; the result text explains the policies that are set, so tell the user before trying something one refuses (policy_refused). blocked true means every call there answers policy_refused until the user fixes it (blockedBy says how; the text gives the fix). When the user has any workspace and did not say where to publish, ask them which space to use first.",
       inputSchema: ListWorkspacesInput,
       outputSchema: WorkspaceList,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -40,13 +50,16 @@ export function registerWorkspaceTools(register: RegisterTool, context: ToolCont
       );
       const lines = body.items.map((item) => {
         const policy = describePolicy(item.policy);
-        return `- ${item.slug} "${item.name}": ${item.role}${policy.length > 0 ? `; policies: ${policy.join("; ")}` : ""}`;
+        const blocked = item.blocked
+          ? ` BLOCKED: every call there answers policy_refused until ${BLOCKED_FIX[item.blockedBy ?? "network"]}.`
+          : "";
+        return `- ${item.slug} "${item.name}": ${item.role}${policy.length > 0 ? `; policies: ${policy.join("; ")}` : ""}.${blocked}`;
       });
       return success(
         [
           body.items.length === 0
             ? "The user belongs to no workspace; everything goes to their personal space."
-            : `${body.items.length} workspace(s), besides the user's personal space.`,
+            : `${body.items.length} workspace(s), besides the user's personal space. If the user did not say where to publish, ask them which space to use.`,
           ...lines,
         ].join("\n"),
         body,
@@ -97,12 +110,12 @@ export function registerWorkspaceTools(register: RegisterTool, context: ToolCont
     {
       title: "Move an artifact to another space",
       description:
-        "Move an artifact between the user's personal space and a workspace, or between two workspaces (workspace: a slug from list_workspaces, or null for the personal space). Moving it into a space takes an admin or editor there; moving it out of a workspace takes an admin of that workspace. The artifact keeps its ID, URL, versions, readers and comments; its active slot, storage and comment usage move to the target, whose plan must have room for it (including the per-artifact size). Its access history moves too: the people who manage the target will see who opened it before the move. Open read, review and share link sessions end, an artifact shared with its workspace or an email domain (access workspace or domain) becomes restricted, and the groups of the old workspace it listed are dropped. A target workspace's policy refuses an artifact that breaks it (public where public access is forbidden, readers outside its reader domains, active share links where links are disabled; policy_refused): narrow it first. It changes who can manage the artifact, so ask the user before moving it and tell them all of this. A target workspace with a maximum life of artifacts counts it from the move. Before moving, read the target in list_workspaces: when its policy has artifactMaxDays, tell the user that from the move (or from artifactMaxDaysFrom, if that date is later) the artifact will be archived at the latest that many days later unless a new version is published, that it cannot be pinned there, and that a pinned one is unpinned; then ask before moving. The result's expiresAt is the date that applies after the move.",
+        "Move an artifact between the user's personal space and a workspace, or between two workspaces (workspace: a slug from list_workspaces, or null for the personal space). Moving in takes an admin or editor of the target; moving out of a workspace takes its admin. The artifact keeps its ID, URL, versions, readers and comments; its slot, storage and comment usage move to the target, whose plan must have room (including the per-artifact size). The target's managers will see who opened it before the move. Open read, review and share link sessions end, access workspace or domain becomes restricted, and the old workspace's groups are dropped. A target policy refuses an artifact that breaks it (policy_refused): narrow it first. If the target's policy has artifactMaxDays, the artifact is archived at the latest that many days after the move (or after artifactMaxDaysFrom, if later) unless a new version is published, and it is unpinned and cannot be pinned there. It changes who manages the artifact: tell the user what of this applies and ask before moving. The result's expiresAt is the date after the move.",
       inputSchema: TransferArtifactInput,
       outputSchema: ArtifactSummary,
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },

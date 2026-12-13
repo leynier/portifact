@@ -20,7 +20,7 @@ import {
   MAX_COLLECTIONS,
   StoredDocument,
 } from "./artifact-data.ts";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 import { IdempotencyKey } from "./publishing.ts";
 
 /** `POST /api/v1/artifacts/:id/data/collections`: declares a collection or adds indexed fields. */
@@ -241,68 +241,144 @@ export function parseExportCursor(text: string | undefined): ExportCursor | null
 // MCP tool inputs: the API's inputs with the artifact named. Changes take an optional
 // idempotency key (the API's `Idempotency-Key`): the same key retried answers the same result.
 
-const OnArtifact = { artifactId: ArtifactId };
-const OnCollection = { ...OnArtifact, collection: CollectionName };
-const Retry = { idempotencyKey: IdempotencyKey.optional() };
+const OnArtifact = { artifactId: ArtifactIdArg };
+const collectionArg = CollectionName.describe(
+  "The collection's name (a lowercase letter, then up to 31 lowercase letters, digits or _), as describe_artifact_data lists it.",
+);
+const OnCollection = { ...OnArtifact, collection: collectionArg };
+const Retry = {
+  idempotencyKey: IdempotencyKey.optional().describe(
+    "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this change. Retrying with the same key and arguments returns the first result instead of applying it twice.",
+  ),
+};
+const documentIdArg = DocumentId.describe(
+  "The document's _id: 16 letters, digits, _ or -, as a query or create returned it.",
+);
+const bodyArg = DataDocumentBody.describe(
+  "The document's body: a JSON object of the fields to store. Fields starting with _ are the server's and cannot be set.",
+);
+const confirmArg = z
+  .literal(true)
+  .describe("true, sent only after the user explicitly confirmed this deletion.");
+const equalsFieldArg = <T extends z.ZodType>(shape: T): T =>
+  shape.describe(
+    'With equalsValue: filter on one field, _by (who created the document, "owner" for the owner side) or an indexed field that is built.',
+  );
+const equalsValueArg = z
+  .string()
+  .max(1024)
+  .optional()
+  .describe(
+    "The value equalsField must have, as text: true, false and numbers are compared as such.",
+  );
 
 export const DescribeDataInput = z.object(OnArtifact);
 export type DescribeDataInput = z.infer<typeof DescribeDataInput>;
 export const DeclareDataCollectionInput = z.object({
   ...OnArtifact,
-  ...CollectionDeclaration.shape,
+  name: CollectionName.describe(
+    "The collection's name: a lowercase letter, then up to 31 lowercase letters, digits or _.",
+  ),
+  mode: CollectionDeclaration.shape.mode.describe(
+    "What the page's visitors may do: own (each reads and changes only their own documents), append (everyone reads, each adds and changes their own), read (everyone reads, only the owner side writes) or shared (every writer may change any document). Fixed once declared.",
+  ),
+  uniqueKey: CollectionDeclaration.shape.uniqueKey.describe(
+    "Optional: a body field whose value must be unique in the collection. Fixed once declared.",
+  ),
+  indexed: CollectionDeclaration.shape.indexed.describe(
+    "Optional: body fields to index so queries and counts can filter on them; fields can only be added, and build_data_indexes builds them.",
+  ),
   ...Retry,
 });
 export type DeclareDataCollectionInput = z.infer<typeof DeclareDataCollectionInput>;
 export const BuildDataIndexesInput = z.object({ ...OnArtifact, ...Retry });
 export type BuildDataIndexesInput = z.infer<typeof BuildDataIndexesInput>;
-export const GetDataDocumentInput = z.object({ ...OnCollection, id: DocumentId });
+export const GetDataDocumentInput = z.object({ ...OnCollection, id: documentIdArg });
 export type GetDataDocumentInput = z.infer<typeof GetDataDocumentInput>;
-export const QueryDataInput = z.object({ ...OnCollection, ...DataQueryParams.shape });
+export const QueryDataInput = z.object({
+  ...OnCollection,
+  equalsField: equalsFieldArg(DataQueryParams.shape.equalsField),
+  equalsValue: equalsValueArg,
+  createdOp: DataQueryParams.shape.createdOp.describe(
+    "With createdValue: keep documents created gt, gte, lt or lte that time.",
+  ),
+  createdValue: DataQueryParams.shape.createdValue.describe(
+    "A time in milliseconds since 1970 (UTC), compared with each document's _created.",
+  ),
+  order: DataQueryParams.shape.order.describe(
+    "created (oldest first, the default) or -created (newest first).",
+  ),
+  limit: DataQueryParams.shape.limit.describe(
+    `How many documents to return, 1 to ${ARTIFACT_DATA.caps.pageDocuments}.`,
+  ),
+  after: DataQueryParams.shape.after.describe(
+    "The next of the previous page, with the same filters. Omit it for the first page.",
+  ),
+});
 export type QueryDataInput = z.infer<typeof QueryDataInput>;
-export const CountDataInput = z.object({ ...OnArtifact, ...DataCountParams.shape });
+export const CountDataInput = z.object({
+  ...OnArtifact,
+  collection: collectionArg,
+  by: DataCountParams.shape.by.describe(
+    'Optional: count only the documents this author created (a document\'s _by, "owner" for the owner side).',
+  ),
+  equalsField: equalsFieldArg(DataCountParams.shape.equalsField),
+  equalsValue: equalsValueArg,
+});
 export type CountDataInput = z.infer<typeof CountDataInput>;
 export const CreateDataDocumentInput = z.object({
   ...OnCollection,
-  body: DataDocumentBody,
+  body: bodyArg,
   ...Retry,
 });
 export type CreateDataDocumentInput = z.infer<typeof CreateDataDocumentInput>;
 export const ReplaceDataDocumentInput = z.object({
   ...OnCollection,
-  id: DocumentId,
-  body: DataDocumentBody,
+  id: documentIdArg,
+  body: bodyArg,
   ...Retry,
 });
 export type ReplaceDataDocumentInput = z.infer<typeof ReplaceDataDocumentInput>;
 export const DeleteDataDocumentInput = z.object({
   ...OnCollection,
-  id: DocumentId,
-  confirm: z.literal(true),
+  id: documentIdArg,
+  confirm: confirmArg,
   ...Retry,
 });
 export type DeleteDataDocumentInput = z.infer<typeof DeleteDataDocumentInput>;
 export const CreateDataDocumentsInput = z.object({
   ...OnCollection,
-  ...DataBulkCreate.shape,
+  documents: DataBulkCreate.shape.documents.describe(
+    `1 to ${ARTIFACT_DATA.caps.bulkDocuments} bodies (JSON objects), added together or not at all.`,
+  ),
   ...Retry,
 });
 export type CreateDataDocumentsInput = z.infer<typeof CreateDataDocumentsInput>;
 export const ReplaceDataDocumentsInput = z.object({
   ...OnCollection,
-  documents: BulkReplace.shape.documents,
+  documents: BulkReplace.shape.documents.describe(
+    `1 to ${ARTIFACT_DATA.caps.bulkDocuments} entries of { id, body } with distinct IDs, replaced together or not at all.`,
+  ),
   ...Retry,
 });
 export type ReplaceDataDocumentsInput = z.infer<typeof ReplaceDataDocumentsInput>;
 export const DeleteDataDocumentsInput = z.object({
   ...OnCollection,
-  ids: DataBulkRemove.shape.ids,
-  confirm: z.literal(true),
+  ids: DataBulkRemove.shape.ids.describe(
+    `1 to ${ARTIFACT_DATA.caps.bulkDocuments} distinct document IDs, deleted together or not at all.`,
+  ),
+  confirm: confirmArg,
   ...Retry,
 });
 export type DeleteDataDocumentsInput = z.infer<typeof DeleteDataDocumentsInput>;
 export const ExportDataInput = z.object({
   ...OnArtifact,
-  after: z.string().min(1).max(80).optional(),
+  after: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe("The next of the previous page. Omit it for the first page, which has the header."),
 });
 export type ExportDataInput = z.infer<typeof ExportDataInput>;
 
@@ -347,14 +423,18 @@ export const DATA_OWNER_READS = {
 
 export const EraseArtifactDataInput = z.object({
   ...OnArtifact,
-  confirm: z.literal(true),
+  confirm: z
+    .literal(true)
+    .describe("true, sent only after the user explicitly confirmed erasing all of this data."),
   ...Retry,
 });
 export type EraseArtifactDataInput = z.infer<typeof EraseArtifactDataInput>;
 export const DeleteAuthorDataInput = z.object({
   ...OnArtifact,
-  author: DataAuthor,
-  confirm: z.literal(true),
+  author: DataAuthor.describe(
+    "The author: the opaque _by of their documents (v_ and 16 to 64 characters), never an email.",
+  ),
+  confirm: confirmArg,
   ...Retry,
 });
 export type DeleteAuthorDataInput = z.infer<typeof DeleteAuthorDataInput>;
@@ -362,5 +442,10 @@ export type DeleteAuthorDataInput = z.infer<typeof DeleteAuthorDataInput>;
 /** The MCP tools of who may write from the page (delivery 9). */
 export const GetDataWritersInput = z.object(OnArtifact);
 export type GetDataWritersInput = z.infer<typeof GetDataWritersInput>;
-export const SetDataWritersInput = z.object({ ...OnArtifact, writers: DataWriters });
+export const SetDataWritersInput = z.object({
+  ...OnArtifact,
+  writers: DataWriters.describe(
+    "signed_in: signed-in visitors who can open the artifact, after they allow the page. anyone: also people without an account, on a public artifact, after a human check; ask the user first.",
+  ),
+});
 export type SetDataWritersInput = z.infer<typeof SetDataWritersInput>;

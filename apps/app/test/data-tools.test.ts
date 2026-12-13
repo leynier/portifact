@@ -434,7 +434,9 @@ describe("artifact data tools", () => {
       equalsValue: "red",
       limit: 1,
     });
-    expect((page.content as { text: string }[])[0]?.text).toContain("More: call again with after");
+    expect((page.content as { text: string }[])[0]?.text).toContain(
+      "More: call query_artifact_data with after",
+    );
     const next = (page.structuredContent as { next: string }).next;
     const second = await b.tool("query_artifact_data", {
       artifactId: id,
@@ -478,7 +480,7 @@ describe("artifact data tools", () => {
     expect(page.rows.length).toBeLessThan(100);
     expect(page.next).not.toBeNull();
     expect((first.content as { text: string }[])[0]?.text).toContain(
-      `More: call again with after "${page.next}"`,
+      `More: call export_artifact_data with after "${page.next}"`,
     );
     const rest = await b.tool("export_artifact_data", { artifactId: id, after: page.next });
     const second = rest.structuredContent as { rows: unknown[]; next: string | null };

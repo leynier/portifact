@@ -4,6 +4,7 @@ import { AuditLogView, GetAuditLogInput, type OAuthScope } from "@portifact/cont
 import { getAuditLog } from "@portifact/services";
 import { auditFilters } from "../api/audit.ts";
 import { ownerScope } from "../regions.ts";
+import { moreSentence } from "./phrases.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
 export const AUDIT_TOOL_SCOPES: [string, OAuthScope][] = [["get_audit_log", "artifacts:read"]];
@@ -48,7 +49,8 @@ export function registerAuditTools(register: RegisterTool, context: ToolContext)
                   : "";
               return `${event.at} ${event.kind} by ${who}${about}`;
             });
-      if (body.nextCursor) lines.push("More events: call again with cursor set to nextCursor.");
+      const more = moreSentence("get_audit_log", "cursor", body.nextCursor, "the same filters");
+      if (more) lines.push(more.trim());
       return success(lines.join("\n"), body);
     },
   );
