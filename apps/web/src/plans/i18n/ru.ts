@@ -16,8 +16,6 @@ export const planTextRu = {
   "plans.includedFree": "Публикация, управление доступом, версии, комментарии и проверка",
   "plans.comingSoon": "Скоро",
   "plans.action.free": "Войти и начать",
-  "plans.action.request": "Запросить доступ",
-  "plans.action.requestLabel": "Запросить доступ к тарифу {plan}",
   "plans.current": "Текущий тариф",
   "plans.table.caption": "Лимиты тарифов",
   "plans.table.limit": "Лимит",

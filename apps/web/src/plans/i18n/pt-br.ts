@@ -16,8 +16,6 @@ export const planTextPtBR = {
   "plans.includedFree": "Publicação, controle de acesso, versões, comentários e revisão",
   "plans.comingSoon": "Em breve",
   "plans.action.free": "Entre para começar",
-  "plans.action.request": "Solicitar acesso",
-  "plans.action.requestLabel": "Solicitar acesso ao plano {plan}",
   "plans.current": "Plano atual",
   "plans.table.caption": "Limites de cada plano",
   "plans.table.limit": "Limite",

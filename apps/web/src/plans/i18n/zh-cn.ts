@@ -16,8 +16,6 @@ export const planTextZhCN = {
   "plans.includedFree": "发布、访问控制、版本、评论和审阅",
   "plans.comingSoon": "即将推出",
   "plans.action.free": "登录开始使用",
-  "plans.action.request": "申请开通",
-  "plans.action.requestLabel": "申请开通 {plan} 方案",
   "plans.current": "当前方案",
   "plans.table.caption": "各方案的限额",
   "plans.table.limit": "限额",

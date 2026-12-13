@@ -16,8 +16,6 @@ export const planTextJa = {
   "plans.includedFree": "公開、アクセス制御、バージョン、コメント、レビュー",
   "plans.comingSoon": "近日提供",
   "plans.action.free": "サインインして始める",
-  "plans.action.request": "アクセスをリクエスト",
-  "plans.action.requestLabel": "{plan}プランへのアクセスをリクエスト",
   "plans.current": "現在のプラン",
   "plans.table.caption": "各プランの上限",
   "plans.table.limit": "上限",

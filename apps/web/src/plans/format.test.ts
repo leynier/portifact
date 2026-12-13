@@ -242,8 +242,8 @@ describe("planRequest", () => {
   it("is a mailto link named for the plan", () => {
     expect(planRequest("team", en)).toEqual({
       href: "mailto:hello@portifact.com?subject=Portifact%20Team%20plan%20request",
-      label: "Request access",
-      accessibleName: "Request access to the Team plan",
+      label: "Request by email",
+      accessibleName: "Request by email, Team plan",
     });
   });
 });

@@ -93,8 +93,8 @@ test("the dashboard's Plan page shows the account's plan and requests the others
       .getByRole("list", { name: "Everything in Free, plus:" }),
   ).toContainText("Pinning artifacts");
   // The current plan is not requested again; the other paid plans are, by email.
-  await expect(all.getByRole("link", { name: /^Request access/ })).toHaveCount(2);
-  await expect(all.getByRole("link", { name: "Request access to the Team plan" })).toHaveAttribute(
+  await expect(all.getByRole("link", { name: /^Request by email/ })).toHaveCount(2);
+  await expect(all.getByRole("link", { name: "Request by email, Team plan" })).toHaveAttribute(
     "href",
     planRequestHref("team"),
   );

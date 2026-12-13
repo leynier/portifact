@@ -16,8 +16,6 @@ export const planTextEs = {
   "plans.includedFree": "Publicación, control de acceso, versiones, comentarios y revisión",
   "plans.comingSoon": "Próximamente",
   "plans.action.free": "Inicia sesión para empezar",
-  "plans.action.request": "Solicitar acceso",
-  "plans.action.requestLabel": "Solicitar acceso al plan {plan}",
   "plans.current": "Plan actual",
   "plans.table.caption": "Límites de cada plan",
   "plans.table.limit": "Límite",
