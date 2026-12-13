@@ -144,7 +144,7 @@ export function registerDomainTools(
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
-        openWorldHint: false,
+        openWorldHint: true,
       },
     },
     async ({ hostname }: HostnameToolInput) => {

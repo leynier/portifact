@@ -7,7 +7,6 @@ import {
   AccessUpdate,
   ArtifactList,
   ArtifactListQuery,
-  CommittedPublish,
   type ErrorCode,
   LifecycleResult,
   type OAuthScope,
@@ -44,7 +43,7 @@ import type { FetchLike } from "../auth/deps.ts";
 import type { Introspect, ProtectedResource } from "../auth/resource.ts";
 import type { Env } from "../env.ts";
 import { notifyReview } from "../live-review.ts";
-import { artifactListItem, artifactSummary } from "../mcp/present.ts";
+import { artifactListItem, artifactSummary, committedPublish } from "../mcp/present.ts";
 import {
   artifactDb,
   artifactRegion,
@@ -240,15 +239,7 @@ export function apiRoutes(deps: ApiDeps) {
       });
       if (!result.ok) return error(c, result.code, result.message);
       await notifyReview(c.env, result.value.artifactId, "publication");
-      return c.json(
-        CommittedPublish.parse({
-          artifactId: result.value.artifactId,
-          versionId: result.value.versionId,
-          versionNumber: result.value.versionNumber,
-          url: contentUrl(c.env, result.value.artifactId),
-          expiresAt: result.value.expiresAt === null ? null : iso(result.value.expiresAt),
-        }),
-      );
+      return c.json(committedPublish(c.env, result.value));
     }),
   );
 

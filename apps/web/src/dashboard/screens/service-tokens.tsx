@@ -167,7 +167,7 @@ function SecretOnce({ created, onDone }: { created: ServiceTokenCreated; onDone(
           copyLabel={t("tokens.secret.copy")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("copy.done"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
         />
       </div>
     </Callout>

@@ -85,7 +85,7 @@ test("the bridge anchors selections in a client-rendered app and finds them afte
   const { artifactId } = await publish({ ownerId: owner.userId, name: "Tiny shop", files: SITE });
   await signIn(context, owner);
   await openReview(page, artifactId, "Tiny shop");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   const frame = await artifactFrame(page, artifactId);
   // Nothing of the shop is in the served HTML; it appears once the script renders it.
   await expect(frame.getByRole("heading", { name: "Copper kettle" })).toBeVisible();
@@ -98,7 +98,7 @@ test("the bridge anchors selections in a client-rendered app and finds them afte
   await expect(page.getByText("1 comment thread")).toBeVisible();
 
   // Element mode picks a button the script created.
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.getByTestId("add-kettle").click();
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByText("Element button")).toBeVisible();

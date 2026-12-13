@@ -56,16 +56,21 @@ const REGIONS = ["", "default", "eu"] as const;
  */
 const isOwnerId = (value: string) => value === "" || AdminTargetId.safeParse(value).success;
 const OWNER_ID_ERROR = "Use an account or workspace ID: letters, digits, hyphens and underscores.";
+const ARTIFACT_ID_ERROR = "Use an artifact ID: letters, digits, hyphens and underscores.";
 
 export function ArtifactTable({
   items,
   variant = "framed",
+  caption = "Artifacts",
+  captionVisible = false,
 }: {
   items: AdminArtifactItem[];
   variant?: "framed" | "flush";
+  caption?: string;
+  captionVisible?: boolean;
 }) {
   return (
-    <Table caption="Artifacts" variant={variant} stacked>
+    <Table caption={caption} captionVisible={captionVisible} variant={variant} stacked>
       <TableHead>
         <TableRow>
           <TableHeaderCell>Name</TableHeaderCell>
@@ -131,6 +136,19 @@ export function ArtifactsScreen() {
       : Promise.resolve({ items: [], next: null }),
   );
   const filtered = state !== "" || region !== "" || given !== "";
+  const [openText, setOpenText] = useState("");
+  const [openError, setOpenError] = useState<string | undefined>(undefined);
+  const submitOpen = (event: FormEvent) => {
+    event.preventDefault();
+    const value = openText.trim();
+    if (value === "" || !AdminTargetId.safeParse(value).success) {
+      setOpenError(ARTIFACT_ID_ERROR);
+      return;
+    }
+    setOpenError(undefined);
+    // The detail page records its view in the admin log, as any other opening does.
+    navigate(`/artifacts/${encodeURIComponent(value)}`);
+  };
   const submitOwner = (event: FormEvent) => {
     event.preventDefault();
     const value = ownerText.trim();
@@ -147,6 +165,30 @@ export function ArtifactsScreen() {
         title="Artifacts"
         description="Browse artifacts across regions, with the newest region last. Filtering by owner records a search in the admin log."
       />
+      <form onSubmit={submitOpen} noValidate className="mb-4 flex max-w-xl items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchField
+            label="Open by ID"
+            value={openText}
+            maxLength={100}
+            error={openError}
+            autoComplete="off"
+            spellCheck={false}
+            clearLabel="Clear artifact ID"
+            onChange={(event) => {
+              setOpenText(event.target.value);
+              setOpenError(undefined);
+            }}
+            onClear={() => {
+              setOpenText("");
+              setOpenError(undefined);
+            }}
+          />
+        </div>
+        <Button size="sm" type="submit">
+          Open
+        </Button>
+      </form>
       <div className="mb-4 flex flex-wrap items-start justify-end gap-2">
         <form onSubmit={submitOwner} className="flex min-w-0 flex-1 basis-64 items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -209,15 +251,20 @@ export function ArtifactsScreen() {
         empty="No artifacts match."
         emptyHint={filtered ? "Change or clear the filters to see more." : undefined}
       >
-        {(items) => <ArtifactTable items={items} />}
+        {(items) => (
+          <ArtifactTable
+            items={items}
+            captionVisible
+            caption={given === "" ? "Artifacts, listed by ID" : "Artifacts, listed by state"}
+          />
+        )}
       </PagedList>
     </>
   );
 }
 
 export function ArtifactScreen({ id }: { id: string }) {
-  const [version, setVersion] = useState(0);
-  const loaded = useLoad(`artifact:${id}:${version}`, () =>
+  const loaded = useLoad(`artifact:${id}`, () =>
     getJson(`/api/artifacts/${encodeURIComponent(id)}`, AdminArtifactDetail),
   );
   const back = <Link to="/artifacts">Artifacts</Link>;
@@ -271,8 +318,12 @@ export function ArtifactScreen({ id }: { id: string }) {
               ) : null}
               <ActionsPanel>
                 <ActionBar
-                  specs={artifactSpecs(artifact.id)}
-                  onDone={() => setVersion((v) => v + 1)}
+                  specs={artifactSpecs({
+                    id: artifact.id,
+                    state: artifact.state,
+                    held: hold !== null,
+                  })}
+                  onDone={loaded.reload}
                 />
               </ActionsPanel>
               <StatGrid

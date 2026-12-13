@@ -2,7 +2,7 @@
 import { LOCALE_CODES } from "@portifact/contracts/locales";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Clipboard, setupCopyButtons } from "./copy.ts";
-import { LANDING_MESSAGES, landingMessages } from "./landing-messages.ts";
+import { LANDING_MESSAGES, landingMessages, tourTime } from "./landing-messages.ts";
 
 function render(html: string): void {
   document.body.innerHTML = html;
@@ -47,6 +47,23 @@ describe("copy buttons", () => {
 
     vi.advanceTimersByTime(2000);
     expect(button().textContent).toBe("Copy");
+  });
+
+  it("keeps a fuller accessible name in step with the visible label", async () => {
+    render(markup.replace("<button ", '<button aria-label="Copy, macOS and Linux command" '));
+    setupCopyButtons(document, { writeText: vi.fn(async () => {}) });
+    await click();
+    expect(button().getAttribute("aria-label")).toBe("Copied");
+    vi.advanceTimersByTime(2000);
+    expect(button().getAttribute("aria-label")).toBe("Copy, macOS and Linux command");
+    expect(button().textContent).toBe("Copy");
+  });
+
+  it("leaves a button without a fuller name without one", async () => {
+    render(markup);
+    setupCopyButtons(document, { writeText: vi.fn(async () => {}) });
+    await click();
+    expect(button().hasAttribute("aria-label")).toBe(false);
   });
 
   it("tells the user to copy manually when the clipboard rejects", async () => {
@@ -157,6 +174,17 @@ describe("landingMessages", () => {
       document.documentElement.lang = code;
       expect(landingMessages(document)).toBe(LANDING_MESSAGES[code]);
       if (code !== "en") expect(LANDING_MESSAGES[code].copied).not.toBe(LANDING_MESSAGES.en.copied);
+    }
+  });
+
+  it("writes the walkthrough's time in every language with both numbers", () => {
+    expect(tourTime(LANDING_MESSAGES.en, 12, 60, "en")).toBe("12 of 60 seconds");
+    expect(tourTime(LANDING_MESSAGES.es, 0, 60, "es")).toBe("0 de 60 segundos");
+    for (const code of LOCALE_CODES) {
+      const text = tourTime(LANDING_MESSAGES[code], 7, 60, code);
+      expect(text, code).toContain("7");
+      expect(text, code).toContain("60");
+      expect(text, code).not.toMatch(/[{}]/);
     }
   });
 

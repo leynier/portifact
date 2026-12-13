@@ -311,7 +311,7 @@ function RecordFields({
     copyLabel: t("domains.records.copy"),
     copiedLabel: t("copy.copied"),
     onCopied: () => announce(t("copy.done")),
-    onCopyFailed: () => announce(t("copy.failed")),
+    onCopyFailed: () => announce(t("copy.failed"), "error"),
   };
   return (
     <div className="flex flex-col gap-2 rounded-md border border-dashed border-border-strong p-3">

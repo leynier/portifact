@@ -188,7 +188,7 @@ describe("Suggest mode's protocol", () => {
     const group = await commentTools();
     const suggest = within(group).getByRole("button", { name: "Change tools" });
     expect(suggest).toHaveProperty("disabled", true);
-    expect(within(group).getByRole("button", { name: "Comment on the page" })).toHaveProperty(
+    expect(within(group).getByRole("button", { name: "Comment on page" })).toHaveProperty(
       "disabled",
       false,
     );

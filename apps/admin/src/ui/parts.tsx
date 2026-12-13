@@ -1,11 +1,12 @@
 // What every screen shares: loading one answer, paging a list, showing a failure, and the few
 // pieces every page draws the same way (IDs, state badges, the plan, the page grid).
 
-import type {
-  AdminArtifactItem,
-  AdminEventItem,
-  AdminPlan,
-  AdminReportItem,
+import {
+  ADMIN_LIMITS,
+  type AdminArtifactItem,
+  type AdminEventItem,
+  type AdminPlan,
+  type AdminReportItem,
 } from "@portifact/contracts/admin";
 import {
   Badge,
@@ -49,25 +50,59 @@ const failure = (error: unknown) => ({
   notFound: error instanceof ApiError && error.status === 404,
 });
 
-/** Loads one answer whenever `key` changes, or again when `retry` is called after a failure. */
-export function useLoad<T>(key: string, load: () => Promise<T>): Loaded<T> & { retry(): void } {
+/**
+ * Loads one answer whenever `key` changes, or again when `retry` is called after a failure.
+ * `reload` asks again while keeping the answer on screen (`refreshing`), as after an action, and
+ * resolves once the new answer is in.
+ */
+export function useLoad<T>(
+  key: string,
+  load: () => Promise<T>,
+): Loaded<T> & { retry(): void; reload(): Promise<void>; refreshing: boolean } {
   const [loaded, setLoaded] = useState<Loaded<T>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const latest = useRef(load);
   latest.current = load;
+  const quiet = useRef(false);
+  const waiting = useRef<(() => void)[]>([]);
   useEffect(() => {
     let live = true;
-    setLoaded({ state: "loading" });
+    const keep = quiet.current;
+    quiet.current = false;
+    if (keep) setRefreshing(true);
+    else setLoaded({ state: "loading" });
+    const settle = () => {
+      setRefreshing(false);
+      for (const resolve of waiting.current.splice(0)) resolve();
+    };
     latest
       .current()
-      .then((value) => live && setLoaded({ state: "done", value }))
-      .catch((error: unknown) => live && setLoaded(failure(error)));
+      .then((value) => {
+        if (!live) return;
+        setLoaded({ state: "done", value });
+        settle();
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setLoaded(failure(error));
+        settle();
+      });
     return () => {
       live = false;
     };
   }, [key, attempt]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { ...loaded, retry };
+  const reload = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        waiting.current.push(resolve);
+        quiet.current = true;
+        setAttempt((n) => n + 1);
+      }),
+    [],
+  );
+  return { ...loaded, retry, reload, refreshing };
 }
 
 export interface Page<T> {
@@ -79,34 +114,54 @@ export interface Page<T> {
  * A list read page by page: the first page whenever `key` changes, more on request. Each `key`
  * starts a new generation; an answer or failure of an earlier one is dropped, so a "Load more"
  * still pending when the filter changed never adds its rows or its cursor to the new list.
+ * `reload` reads the first page again with the same key, as after an action that added a row,
+ * keeping the rows on screen until the new page arrives.
  */
 export function usePaged<T>(key: string, load: (cursor: string | null) => Promise<Page<T>>) {
   const [items, setItems] = useState<T[]>([]);
   const [next, setNext] = useState<string | null>(null);
-  const [status, setStatus] = useState<"loading" | "more" | "idle" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "more" | "refreshing" | "idle" | "error">(
+    "loading",
+  );
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Pages read since the first, for saying how far an empty search has looked. */
+  const [pages, setPages] = useState(0);
   const latest = useRef(load);
   latest.current = load;
   const generation = useRef(0);
+  const quiet = useRef(false);
+  const waiting = useRef<(() => void)[]>([]);
   useEffect(() => {
     generation.current += 1;
     let live = true;
-    setItems([]);
-    setNext(null);
-    setStatus("loading");
+    const keep = quiet.current;
+    quiet.current = false;
+    if (keep) {
+      setStatus("refreshing");
+    } else {
+      setItems([]);
+      setNext(null);
+      setStatus("loading");
+    }
+    const settle = () => {
+      for (const resolve of waiting.current.splice(0)) resolve();
+    };
     latest
       .current(null)
       .then((page) => {
         if (!live) return;
         setItems(page.items);
         setNext(page.next);
+        setPages(1);
         setStatus("idle");
+        settle();
       })
       .catch((cause: unknown) => {
         if (!live) return;
         setError(failure(cause).message);
         setStatus("error");
+        settle();
       });
     return () => {
       live = false;
@@ -122,6 +177,7 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
         if (generation.current !== started) return;
         setItems((before) => [...before, ...page.items]);
         setNext(page.next);
+        setPages((n) => n + 1);
         setStatus("idle");
       })
       .catch((cause: unknown) => {
@@ -135,7 +191,16 @@ export function usePaged<T>(key: string, load: (cursor: string | null) => Promis
     if (next === null) setAttempt((n) => n + 1);
     else more();
   }, [next, more]);
-  return { items, next, status, error, more, retry };
+  const reload = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        waiting.current.push(resolve);
+        quiet.current = true;
+        setAttempt((n) => n + 1);
+      }),
+    [],
+  );
+  return { items, next, pages, status, error, more, retry, reload };
 }
 
 export function Failure({ message, onRetry }: { message: string; onRetry?: () => void }) {
@@ -178,6 +243,12 @@ export function PagedList<T>({
 }) {
   if (paged.status === "loading") return <LoadingState label={`Loading ${label}`} skeleton={3} />;
   const nothing = paged.items.length === 0 && paged.status !== "error";
+  // The first window of a search had no match, but rows are left: say so, not "nothing".
+  const windowed = nothing && paged.next !== null;
+  const title = windowed
+    ? `No matches in the first ${count(paged.pages * ADMIN_LIMITS.scanWindow)} rows`
+    : empty;
+  const hint = windowed ? undefined : emptyHint;
   return (
     <div className="flex flex-col gap-4">
       {paged.status === "error" && paged.error ? (
@@ -185,13 +256,13 @@ export function PagedList<T>({
       ) : null}
       {nothing ? (
         variant === "page" ? (
-          <EmptyState title={empty} icon={<Inbox className="size-5" />}>
-            {emptyHint}
+          <EmptyState title={title} icon={<Inbox className="size-5" />}>
+            {hint}
           </EmptyState>
         ) : (
           <p className="text-sm text-text-muted">
-            {empty}
-            {emptyHint ? <> {emptyHint}</> : null}
+            {title}
+            {hint ? <> {hint}</> : null}
           </p>
         )
       ) : paged.items.length > 0 ? (
@@ -210,9 +281,23 @@ export function PagedList<T>({
               : `${count(paged.items.length)} shown, more to load`}
           </p>
         </div>
+      ) : paged.next !== null && paged.status !== "error" ? (
+        // A search reads a bounded window of rows per page: an empty window is not the end.
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button intent="secondary" busy={paged.status === "more"} onClick={paged.more}>
+            Keep searching
+          </Button>
+          <p className="text-xs text-text-muted">More rows are left to search.</p>
+        </div>
       ) : null}
+      {paged.status === "refreshing" ? <Updating /> : null}
     </div>
   );
+}
+
+/** The quiet note while a page reads its answer again and keeps showing the one it has. */
+export function Updating() {
+  return <p className="text-xs text-text-muted">Updating</p>;
 }
 
 /**
@@ -230,7 +315,14 @@ export function Loader<T>({
   header?: { title: string; back: ReactNode };
   children(value: T): ReactNode;
 }) {
-  if (loaded.state === "done") return <>{children(loaded.value)}</>;
+  if (loaded.state === "done") {
+    return (
+      <>
+        {loaded.refreshing ? <Updating /> : null}
+        {children(loaded.value)}
+      </>
+    );
+  }
   const top = header ? <PageHeader title={header.title} back={header.back} /> : null;
   if (loaded.state === "loading") {
     return (

@@ -1,4 +1,9 @@
-import { AdminHome } from "@portifact/contracts/admin";
+import {
+  AdminDomainPage,
+  AdminFindingPage,
+  AdminHome,
+  AdminReportPage,
+} from "@portifact/contracts/admin";
 import {
   buttonClasses,
   PageHeader,
@@ -12,11 +17,68 @@ import {
   TableRow,
   TableRowHeader,
 } from "@portifact/ui";
-import { getJson } from "../api.ts";
+import { getJson, listPath } from "../api.ts";
 import { bytes, count, date } from "../format.ts";
-import { Columns, Loader, Stack, useLoad } from "../parts.tsx";
+import { Columns, Failure, Loader, Stack, useLoad } from "../parts.tsx";
 import { Link } from "../router.tsx";
 import { BudgetPanel } from "./operations.tsx";
+
+/** A first page's count: "50+" when the list goes on, since only the first page was read. */
+export function capped(found: number, more: boolean): string {
+  return more ? `${count(found)}+` : count(found);
+}
+
+/**
+ * What needs the operator, read from the first page of lists the panel already has (reports,
+ * storage findings, domains): no new kind of read, and nothing recorded in the admin log.
+ */
+function NeedsAttention() {
+  const loaded = useLoad("attention", async () => {
+    const [reports, findings, domains] = await Promise.all([
+      getJson(listPath("/api/reports", { status: "open" }), AdminReportPage),
+      getJson("/api/findings", AdminFindingPage),
+      getJson("/api/domains", AdminDomainPage),
+    ]);
+    const troubled = domains.items.filter((domain) => domain.problem !== null).length;
+    return {
+      reports: capped(reports.items.length, reports.next !== null),
+      findings: capped(findings.items.length, findings.next !== null),
+      // A later page may hold more domains with a problem.
+      domains: capped(troubled, domains.next !== null),
+    };
+  });
+  if (loaded.state === "error") return <Failure message={loaded.message} onRetry={loaded.retry} />;
+  const value = (
+    pick: (counts: { reports: string; findings: string; domains: string }) => string,
+  ) => (loaded.state === "done" ? pick(loaded.value) : "Loading");
+  return (
+    <section aria-labelledby="needs-attention" className="flex flex-col gap-3">
+      <h2 id="needs-attention" className="text-base font-semibold tracking-tight sm:text-lg">
+        Needs attention
+      </h2>
+      <StatGrid
+        columns={3}
+        items={[
+          {
+            label: "Open reports",
+            value: value((counts) => counts.reports),
+            detail: <Link to="/moderation">See reports</Link>,
+          },
+          {
+            label: "Storage findings",
+            value: value((counts) => counts.findings),
+            detail: <Link to="/operations">See findings</Link>,
+          },
+          {
+            label: "Domains with a problem",
+            value: value((counts) => counts.domains),
+            detail: <Link to="/operations">See domains</Link>,
+          },
+        ]}
+      />
+    </section>
+  );
+}
 
 export function HomeScreen() {
   const loaded = useLoad("home", () => getJson("/api/home", AdminHome));
@@ -27,15 +89,18 @@ export function HomeScreen() {
         description="Track usage across regions and check how this month’s projected cost affects the service."
         actions={
           <>
-            <Link to="/moderation" className={buttonClasses()}>
-              Review reports
-            </Link>
-            <Link to="/operations" className={buttonClasses({ intent: "primary" })}>
+            <Link to="/operations" className={buttonClasses()}>
               View operations
+            </Link>
+            <Link to="/moderation" className={buttonClasses({ intent: "primary" })}>
+              Review reports
             </Link>
           </>
         }
       />
+      <div className="mb-6">
+        <NeedsAttention />
+      </div>
       <Loader loaded={loaded} label="the overview">
         {(home) => {
           const since = `Since ${date(home.traffic.cycleStart)}`;

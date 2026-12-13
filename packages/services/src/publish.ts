@@ -1,7 +1,7 @@
 // Publishing use cases: prepare an upload (validate, deduplicate, admit and reserve) and commit
 // it (verify the uploaded bytes, then switch the current version atomically). Adapters (API,
 // MCP, CLI flows) call these; they never reimplement the rules.
-import { type ArtifactType, LIMITS, PublishKey } from "@portifact/contracts";
+import { type AccessMode, type ArtifactType, LIMITS, PublishKey } from "@portifact/contracts";
 import { bothSides, type Db, type RegionalDb, schema } from "@portifact/db";
 import {
   type Actor,
@@ -307,6 +307,14 @@ export async function preparePublish(
     }
     if (artifact.state !== "active" && artifact.state !== "draft") {
       return fail("artifact_archived", "Restore the artifact before publishing to it.");
+    }
+    // Without a base the conflict below would be misleading: say what is missing instead. An
+    // artifact with no current version yet (a draft) is still published to without one.
+    if (input.baseVersionId === null && artifact.currentVersionId !== null) {
+      return fail(
+        "invalid_input",
+        "baseVersionId is required to update an artifact: pass its currentVersionId from get_artifact, or publish with key instead.",
+      );
     }
     if (artifact.currentVersionId !== input.baseVersionId) {
       return fail(
@@ -663,6 +671,10 @@ export interface CommittedPublish {
   versionNumber: number;
   /** Null while the artifact is pinned. */
   expiresAt: number | null;
+  /** Who can open it now: a publish never changes it, so a new artifact shows its defaults. */
+  accessMode: AccessMode;
+  /** Whether this publish created the artifact (its first version), not updated one. */
+  created: boolean;
 }
 
 /** SHA-256 of an R2 object: the checksum R2 verified at upload, or a streamed recomputation. */
@@ -702,7 +714,7 @@ export async function commitPublish(
       .where(eq(schema.versions.id, session.versionId))
       .limit(1);
     const [artifact] = await db
-      .select({ expiresAt: schema.artifacts.expiresAt })
+      .select({ expiresAt: schema.artifacts.expiresAt, accessMode: schema.artifacts.accessMode })
       .from(schema.artifacts)
       .where(eq(schema.artifacts.id, session.artifactId))
       .limit(1);
@@ -712,6 +724,8 @@ export async function commitPublish(
       versionId: session.versionId,
       versionNumber: version?.number ?? 0,
       expiresAt: artifact?.expiresAt ?? null,
+      accessMode: artifact?.accessMode ?? "restricted",
+      created: session.baseVersionId === null,
     });
   }
   if (session.state !== "uploading" && session.state !== "ready") {
@@ -895,7 +909,7 @@ export async function commitPublish(
           server?.held ?? sql`1`,
         ),
       )
-      .returning({ pinned: schema.artifacts.pinned }),
+      .returning({ pinned: schema.artifacts.pinned, accessMode: schema.artifacts.accessMode }),
     w
       .update(schema.versions)
       .set({
@@ -1048,7 +1062,10 @@ export async function commitPublish(
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
     return fail("quota_exceeded", "With its rendered page, this publish exceeds your storage.");
   }
-  const switchResult = outcome[server ? 1 : 0] as { pinned: boolean }[];
+  const switchResult = outcome[server ? 1 : 0] as {
+    pinned: boolean;
+    accessMode: AccessMode;
+  }[];
 
   if (switchResult.length === 0) {
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
@@ -1062,6 +1079,8 @@ export async function commitPublish(
     versionId: session.versionId,
     versionNumber: version?.number ?? 0,
     expiresAt: switchResult[0]?.pinned ? null : expiresAt,
+    accessMode: switchResult[0]?.accessMode ?? "restricted",
+    created: session.baseVersionId === null,
   });
 }
 

@@ -11,6 +11,8 @@ export const ptBR: SiteCatalog = {
     suggestionAction: "Ler em português",
     suggestionDismiss: "Fechar",
     legalNote: "Este documento é publicado apenas em inglês, e o texto em inglês é o que vale.",
+    imageAlt:
+      "O visualizador do Portifact com um relatório, uma frase destacada e o comentário de um revisor ao lado",
   },
   pages: { ...landing, ...documents },
 };

@@ -47,12 +47,12 @@ test("a reviewer marks a region of an image and comments on it", async ({
   const { artifactId } = await publish({ ownerId: owner.userId, name: "Mockup", files: SITE });
   await signIn(context, owner);
   await openReview(page, artifactId, "Mockup");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   const frame = await artifactFrame(page, artifactId);
   await expect(frame.getByRole("img", { name: "Checkout screen" })).toBeVisible();
 
   // With the keyboard: move the starting rectangle right and make it taller.
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.getByRole("img", { name: "Checkout screen" }).click();
   await page.getByRole("button", { name: "Mark a region" }).click();
   const surface = page.getByRole("group", { name: "Region of mock.svg" });
@@ -69,7 +69,7 @@ test("a reviewer marks a region of an image and comments on it", async ({
   await expect(page.getByText("1 comment thread")).toBeVisible();
 
   // With the pointer: drag around the dark button of the mockup (150,120 to 250,160 of 400 by 200).
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.getByRole("img", { name: "Checkout screen" }).click();
   await page.getByRole("button", { name: "Mark a region" }).click();
   const box = await surface.boundingBox();
@@ -111,7 +111,7 @@ test("escape leaves the region layer without posting anything", async ({
   await signIn(context, owner);
   await openReview(page, artifactId, "Mockup");
   const frame = await artifactFrame(page, artifactId);
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.getByRole("img", { name: "Checkout screen" }).click();
   await page.getByRole("button", { name: "Mark a region" }).click();
   await expect(page.getByRole("group", { name: "Region of mock.svg" })).toBeFocused();

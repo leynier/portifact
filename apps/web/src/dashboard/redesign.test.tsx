@@ -50,6 +50,84 @@ describe("first publish guide", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(mcp));
     await waitFor(() => expect(toast()).toContain("Copied to the clipboard"));
   });
+
+  it("signs in between installing and publishing, and adds the MCP server to an agent", async () => {
+    server.artifacts = [];
+    renderDashboard("/", server);
+    const empty = (await screen.findByRole("heading", { name: "No artifacts yet" }))
+      .parentElement as HTMLElement;
+    const commands = within(empty)
+      .getAllByRole("code")
+      .map((node) => node.textContent);
+    const at = (text: string) => commands.findIndex((command) => command?.startsWith(text));
+    expect(at("curl")).toBeLessThan(at("portifact login"));
+    expect(at("portifact login")).toBeLessThan(at("portifact publish"));
+    expect(
+      within(empty).getByText(
+        `claude mcp add --transport http portifact ${window.location.origin}/mcp`,
+      ),
+    ).toBeTruthy();
+    expect(
+      within(empty)
+        .getByRole("link", { name: "Setup for Codex, Cursor and other clients" })
+        .getAttribute("href"),
+    ).toBe("https://portifact.com/connect");
+  });
+
+  it("keeps the empty list's header to what helps: no search and no list description", async () => {
+    server.artifacts = [];
+    renderDashboard("/", server);
+    await screen.findByRole("heading", { name: "No artifacts yet" });
+    expect(screen.getByText("Everything you publish appears here.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "AI search" })).toBeNull();
+    expect(screen.queryByText(/Open an artifact to manage access/)).toBeNull();
+  });
+});
+
+describe("list rows", () => {
+  const DAY = 86_400_000;
+  const inDays = (days: number) => new Date(Date.now() + days * DAY + 3_600_000).toISOString();
+
+  it("opens in a new tab, copies the link and reviews from icons named by their tooltips", async () => {
+    const { container } = renderDashboard("/", server);
+    const row = (await screen.findByRole("link", { name: "Launch plan" })).closest(
+      "tr",
+    ) as HTMLElement;
+    const open = within(row).getByRole("link", { name: "Open the published Launch plan" });
+    expect(open.getAttribute("target")).toBe("_blank");
+    expect(open.getAttribute("rel")).toBe("noopener noreferrer");
+    fireEvent.click(within(row).getByRole("button", { name: "Copy the link to Launch plan" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`https://${ID}.portifact.dev/`));
+    await waitFor(() => expect(toast()).toContain("Link copied"));
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("says when the browser refuses to copy a row's link", async () => {
+    writeText.mockImplementationOnce(() => Promise.reject(new Error("denied")));
+    renderDashboard("/", server);
+    const row = (await screen.findByRole("link", { name: "Launch plan" })).closest(
+      "tr",
+    ) as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Copy the link to Launch plan" }));
+    await waitFor(() => expect(toast()).toContain("The browser blocked the clipboard"));
+  });
+
+  it("shows how soon an artifact expires, and marks the last days", async () => {
+    server.artifacts = [
+      artifact(ID, { name: "Launch plan", expiresAt: inDays(2) }),
+      artifact("m3n4p5q6rs", { name: "Later plan", expiresAt: inDays(5) }),
+      artifact("p4r5s2t3uv", { name: "Distant plan", expiresAt: inDays(20) }),
+    ];
+    renderDashboard("/", server);
+    const cell = async (name: string) =>
+      ((await screen.findByRole("link", { name })).closest("tr") as HTMLElement).textContent;
+    expect(await cell("Launch plan")).toContain("in 2 days");
+    expect(await cell("Launch plan")).toContain("Expires soon");
+    expect(await cell("Later plan")).toContain("in 5 days");
+    expect(await cell("Later plan")).not.toContain("Expires soon");
+    expect(await cell("Distant plan")).not.toContain("in 20 days");
+    expect(await cell("Distant plan")).not.toContain("Expires soon");
+  });
 });
 
 describe("artifact page link", () => {

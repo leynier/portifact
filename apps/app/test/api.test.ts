@@ -326,22 +326,34 @@ describe("publishing through the API", () => {
     expect(next.versionNumber).toBe(2);
     expect(next.uploads).toHaveLength(1);
 
-    const stale = await c.call(
-      "/api/v1/publishes",
-      post(
-        {
-          artifactId: prepared.artifactId,
-          baseVersionId: null,
-          type: "site",
-          name: "Plan",
-          entrypoint: "index.html",
-          files: await manifest(SITE),
-        },
-        "stale-base-01",
-      ),
-    );
+    const update = async (baseVersionId: string | null, key: string) =>
+      c.call(
+        "/api/v1/publishes",
+        post(
+          {
+            artifactId: prepared.artifactId,
+            baseVersionId,
+            type: "site",
+            name: "Plan",
+            entrypoint: "index.html",
+            files: await manifest(SITE),
+          },
+          key,
+        ),
+      );
+    const stale = await update("ver_stale", "stale-base-01");
     expect(stale.status).toBe(409);
     expect((await stale.json<{ error: { code: string } }>()).error.code).toBe("version_conflict");
+    // Without a base it is invalid input, naming what to pass, not a conflict.
+    const noBase = await update(null, "stale-base-02");
+    expect(noBase.status).toBe(400);
+    expect(await noBase.json()).toEqual({
+      error: {
+        code: "invalid_input",
+        message:
+          "baseVersionId is required to update an artifact: pass its currentVersionId from get_artifact, or publish with key instead.",
+      },
+    });
   });
 });
 

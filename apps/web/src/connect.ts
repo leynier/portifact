@@ -1,7 +1,9 @@
 import { setupCopyButtons } from "./copy.ts";
-import { landingMessages } from "./landing-messages.ts";
+import { landingMessages, tourTime } from "./landing-messages.ts";
 
-setupCopyButtons(document, navigator.clipboard, landingMessages(document));
+const messages = landingMessages(document);
+const lang = document.documentElement.lang;
+setupCopyButtons(document, navigator.clipboard, messages);
 const tour = document.querySelector("#tour");
 if (tour) {
   const frames = tour.querySelectorAll("figure");
@@ -18,7 +20,7 @@ if (tour) {
         play.hidden = timer !== undefined || progress.value === 60;
         pause.hidden = timer === undefined;
         restart.hidden = progress.value === 0;
-        time.textContent = `${progress.value} / 60 s`;
+        time.textContent = tourTime(messages, progress.value, Number(progress.max), lang);
       }
     }
     function stop() {

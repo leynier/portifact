@@ -120,8 +120,9 @@ describe("access settings", () => {
     expect(patches()).toEqual([{ method: "PATCH", path: `/api/v1/artifacts/${ID}/access` }]);
     expect(server.bodies.at(-1)).toEqual({ mode: "authenticated" });
     expect(radio("Anyone signed in to Portifact").checked).toBe(true);
-    const facts = screen.getByRole("region", { name: "Details" });
-    await waitFor(() => expect(facts.textContent).toContain("Anyone signed in to Portifact"));
+    // The header's access badge follows, and the hint under the link stops saying it is private.
+    await waitFor(() => expect(screen.getByText("Signed-in users")).toBeTruthy());
+    expect(screen.queryByText(/Who can open it: /)).toBeNull();
   });
 
   it("says comment emails are part of the Pro plan when the owner's plan lacks them", async () => {

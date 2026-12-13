@@ -104,6 +104,8 @@ export function committedPublish(env: Env, value: CommittedVersion): CommittedPu
     versionNumber: value.versionNumber,
     url: contentUrl(env, value.artifactId),
     expiresAt: isoOrNull(value.expiresAt),
+    accessMode: value.accessMode,
+    created: value.created,
   });
 }
 

@@ -415,3 +415,32 @@ it("serves agent setup in the selected language and machine-readable instruction
     expect(await response.text()).toContain("Portifact");
   }
 });
+
+describe("crawler files", () => {
+  it("serves robots.txt and the sitemap on portifact.com", async () => {
+    const robots = await get("https://portifact.com/robots.txt");
+    expect(robots.status).toBe(200);
+    expect(robots.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await robots.text()).toContain("Sitemap: https://portifact.com/sitemap.xml");
+
+    const sitemap = await get("https://portifact.com/sitemap.xml");
+    expect(sitemap.status).toBe(200);
+    expect(sitemap.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    const xml = await sitemap.text();
+    expect(xml).toContain("<loc>https://portifact.com/</loc>");
+    expect(xml).toContain("<loc>https://portifact.com/es/connect</loc>");
+    expect(xml).not.toContain("/explore");
+  });
+
+  it("keeps them off the app host", async () => {
+    for (const path of ["/robots.txt", "/sitemap.xml", "/og-image.png"]) {
+      expect((await get(`https://app.portifact.com${path}`)).status, path).toBe(404);
+    }
+  });
+
+  it("serves the social preview image on portifact.com", async () => {
+    const image = await get("https://portifact.com/og-image.png");
+    expect(image.status).toBe(200);
+    expect(image.headers.get("content-type")).toBe("image/png");
+  });
+});

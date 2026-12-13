@@ -91,20 +91,12 @@ import {
   SquareDashedMousePointer,
   UserRound,
 } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import symbol from "../../../../../assets/brand/symbol.svg";
 import symbolDark from "../../../../../assets/brand/symbol-dark.svg";
 import { loginUrl } from "../../auth/query.ts";
 import { ApiFailure } from "../api.ts";
-import { AnnounceContext, useAnnounce, useDashboard, useT } from "../context.tsx";
+import { AnnounceContext, useAnnounce, useAnnouncer, useDashboard, useT } from "../context.tsx";
 import {
   AttachmentControls,
   AttachmentsContext,
@@ -126,7 +118,13 @@ import {
 } from "../review/suggest-session.ts";
 import { ChangeList, SuggestEditor } from "../review/suggestions.tsx";
 import { TextSearchPanel } from "../review/text-search-panel.tsx";
-import { ActionError, bodyError, humanRefusal, ThreadCard } from "../review/thread-card.tsx";
+import {
+  ActionError,
+  bodyError,
+  humanRefusal,
+  ThreadCard,
+  threadArticleId,
+} from "../review/thread-card.tsx";
 import { TargetSummary } from "../review/thread-parts.tsx";
 import { type BridgeState, useBridge } from "../review/use-bridge.ts";
 import { applyThread, type ThreadsState, threadsQuery, useThreads } from "../review/use-threads.ts";
@@ -152,6 +150,12 @@ const WIDE_SCREEN = "(min-width: 64rem)";
 
 /** Below this width the inline composer is a bottom sheet instead of a panel by the selection. */
 const NARROW_SCREEN = "(max-width: 40rem)";
+
+/** Touch screens: Enter adds a line there, since the on-screen keyboard has no Shift. */
+const COARSE_POINTER = "(pointer: coarse)";
+
+/** Where this browser remembers that the reader dismissed the phone note on selecting text. */
+export const SELECT_HINT_STORAGE_KEY = "portifact.viewer.selectHint";
 
 /** Space between a selection and the controls the viewer draws next to it, in CSS pixels. */
 const ANCHOR_GAP = 6;
@@ -221,8 +225,7 @@ export function ViewerScreen() {
   const search = useSearch({ from: "/view/$artifactId" });
   const location = useLocation();
   const { api, leave } = useDashboard();
-  const [announcement, setAnnouncement] = useState("");
-  const announce = useCallback((message: string) => setAnnouncement(message), []);
+  const [announcement, announce] = useAnnouncer();
   // Read once: the frame keeps its own place in the artifact from then on.
   const [target] = useState<Target>(() => ({
     path: viewerPath(search.path) ?? "/",
@@ -297,7 +300,12 @@ export function ViewerScreen() {
       <AttachmentsContext.Provider value={info.data?.attachments === true}>
         {content}
       </AttachmentsContext.Provider>
-      <Toast message={announcement} dismissLabel={t("shell.dismiss")} />
+      <Toast
+        message={announcement.message}
+        id={announcement.id}
+        tone={announcement.tone}
+        dismissLabel={t("shell.dismiss")}
+      />
     </AnnounceContext.Provider>
   );
 }
@@ -330,6 +338,23 @@ function rememberSidebar(open: boolean) {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "open" : "closed");
   } catch {
     // Private windows and blocked storage keep the default.
+  }
+}
+
+/** Whether the reader already dismissed the phone note; without storage it shows again. */
+function selectHintDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(SELECT_HINT_STORAGE_KEY) === "dismissed";
+  } catch {
+    return false;
+  }
+}
+
+function dismissSelectHint() {
+  try {
+    window.localStorage.setItem(SELECT_HINT_STORAGE_KEY, "dismissed");
+  } catch {
+    // Private windows and blocked storage show the note again next time.
   }
 }
 
@@ -397,7 +422,7 @@ function ViewerLayout({
       announce(t("viewer.copied"));
     } catch {
       // The toast shows the link, so it can still be copied by hand.
-      announce(t("viewer.copyFailed", { url: link }));
+      announce(t("viewer.copyFailed", { url: link }), "error");
     }
   };
   // Full page loads: the dashboard gets its own policy, not the viewer's narrow frame-src.
@@ -1030,6 +1055,15 @@ function ReviewSession({
   const [offer, setOfferState] = useState<Offer | null>(null);
   const [draft, setDraftState] = useState<Draft>(null);
   const narrow = useMediaQuery(NARROW_SCREEN);
+  const coarse = useMediaQuery(COARSE_POINTER);
+  const [selectHintShown, setSelectHintShown] = useState(() => !selectHintDismissed());
+  // What the reader wrote in a composer they closed without posting, by what it points at, so
+  // opening a composer on the same target again brings the text back.
+  const kept = useRef(new Map<string, string>());
+  const keepText = (key: string, text: string) => {
+    if (text.trim() === "") kept.current.delete(key);
+    else kept.current.set(key, text);
+  };
   const revealArtifact = () => {
     if (typeof window.matchMedia === "function" && !window.matchMedia(WIDE_SCREEN).matches) {
       setSidebarOpen(false);
@@ -1180,7 +1214,7 @@ function ReviewSession({
         );
       },
       onRefused(reason: RefusalReason) {
-        announce(refusalMessage(t, reason));
+        announce(refusalMessage(t, reason), "error");
       },
       onPickEnded() {
         stopPicking();
@@ -1647,7 +1681,11 @@ function ReviewSession({
               target={draft.target}
               region={draft.region}
               humanNeeded={humanNeeded}
+              coarse={coarse}
+              kept={kept.current.get(draftKey(draft.target, draft.region))}
+              onKeep={(text) => keepText(draftKey(draft.target, draft.region), text)}
               onDone={(thread) => {
+                if (thread) kept.current.delete(draftKey(draft.target, draft.region));
                 closeDraft();
                 if (thread) setSelection({ ids: [thread.id], fromFrame: false });
               }}
@@ -1663,6 +1701,23 @@ function ReviewSession({
       <DataGrantPanel artifactId={info.artifactId} origin={info.origin} grant={dataGrant} />
       <div className="flex flex-col gap-3 p-3 empty:hidden">
         <BridgeNotice state={state} info={info} target={target} onRestart={onRestart} />
+        {narrow && selectHintShown && canComment && state === "connected" ? (
+          <Callout
+            title={t("viewer.selectHint")}
+            icon={<Info className="size-5" />}
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  dismissSelectHint();
+                  setSelectHintShown(false);
+                }}
+              >
+                {t("viewer.selectHint.dismiss")}
+              </Button>
+            }
+          />
+        ) : null}
         {outdated ? (
           <Callout
             title={t("review.newVersion.title")}
@@ -1721,26 +1776,24 @@ function ReviewSession({
                 <Button
                   size="sm"
                   icon={<MessageSquarePlus className="size-4" />}
-                  aria-label={t("review.general")}
                   onClick={() => {
                     if (suggest.mode !== "off") toggleTools();
                     startGeneral();
                   }}
                 >
-                  {t("review.tools.page")}
+                  {t("review.general")}
                 </Button>
                 {start.type === "site" && state === "connected" ? (
                   <Button
                     size="sm"
                     icon={<Crosshair className="size-4" />}
-                    aria-label={t("review.pick")}
                     aria-pressed={picking}
                     onClick={() => {
                       if (suggest.mode !== "off") toggleTools();
                       togglePick();
                     }}
                   >
-                    {t("review.tools.element")}
+                    {t("review.pick")}
                   </Button>
                 ) : null}
               </div>
@@ -1804,7 +1857,10 @@ function ReviewSession({
             owner={data?.role === "owner"}
             target={draft.target}
             humanNeeded={humanNeeded}
+            kept={kept.current.get(draftKey(draft.target))}
+            onKeep={(text) => keepText(draftKey(draft.target), text)}
             onDone={(thread) => {
+              if (thread) kept.current.delete(draftKey(draft.target));
               closeDraft();
               if (thread) setSelection({ ids: [thread.id], fromFrame: false });
             }}
@@ -1828,6 +1884,7 @@ function ReviewSession({
           threads={threads}
           shown={shown}
           filtered={filter.status !== "all" || filter.author !== "all"}
+          selectToStart={canComment && state === "connected"}
           numbers={numbers}
           selection={selection}
           resolutions={bridge.resolutions}
@@ -2075,6 +2132,7 @@ function useCreateThread(
   humanNeeded: boolean,
   onDone: (thread: AnnotationThreadView) => void,
   region?: ImageRegionRequest,
+  kept = "",
 ) {
   const t = useT();
   const announce = useAnnounce();
@@ -2108,7 +2166,7 @@ function useCreateThread(
     },
   });
   const form = useAppForm({
-    defaultValues: { body: "" },
+    defaultValues: { body: kept },
     validationLogic: revalidateLogic(),
     validators: { onDynamic: ({ value }) => bodyError(t, value.body) },
     onSubmit: async ({ value }) => {
@@ -2127,6 +2185,22 @@ function useCreateThread(
   return { form, post, human, error, uploads };
 }
 
+/**
+ * What a kept draft is filed under: the target (a quote, an element or the page) and the region,
+ * so a composer opened again on the same place gets its text back.
+ */
+function draftKey(target: AnnotationTarget, region?: ImageRegionRequest): string {
+  return JSON.stringify([target, region ?? null]);
+}
+
+/** What the composers share about a draft the reader closes without posting. */
+interface KeptDraft {
+  /** Text written earlier on the same target and closed without posting. */
+  kept?: string | undefined;
+  /** Called with the text when the reader closes the composer without posting. */
+  onKeep(text: string): void;
+}
+
 /** Who can read a new thread: every reader sees the owner's threads; a reader's, the owner. */
 const visibilityHint = (owner: boolean) =>
   owner ? "review.composer.hint.owner" : "review.composer.hint";
@@ -2137,6 +2211,8 @@ function Composer({
   owner,
   target: initialTarget,
   humanNeeded,
+  kept,
+  onKeep,
   onDone,
 }: {
   start: ReviewStart;
@@ -2144,11 +2220,22 @@ function Composer({
   target: AnnotationTarget;
   humanNeeded: boolean;
   onDone(thread: AnnotationThreadView | null): void;
-}) {
+} & KeptDraft) {
   const t = useT();
   // Frozen when the composer opens: nothing the frame sends later can retarget the comment.
   const [target] = useState(initialTarget);
-  const { form, post, human, error, uploads } = useCreateThread(start, target, humanNeeded, onDone);
+  const { form, post, human, error, uploads } = useCreateThread(
+    start,
+    target,
+    humanNeeded,
+    onDone,
+    undefined,
+    kept,
+  );
+  const cancel = () => {
+    onKeep(form.state.values.body);
+    onDone(null);
+  };
   const attaching = useAttachmentsEnabled();
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border-strong bg-canvas p-4 shadow-sm">
@@ -2172,7 +2259,7 @@ function Composer({
               <form.SubmitButton icon={<Send className="size-4" />} busy={post.isPending}>
                 {t("review.composer.submit")}
               </form.SubmitButton>
-              <Button onClick={() => onDone(null)}>{t("review.composer.cancel")}</Button>
+              <Button onClick={cancel}>{t("review.composer.cancel")}</Button>
             </div>
           </div>
         </form.Form>
@@ -2183,15 +2270,17 @@ function Composer({
 
 /**
  * Enter submits the text area's form and Shift+Enter adds a line, except while an input method
- * is composing text; Escape calls `onEscape`.
+ * is composing text and on touch screens (`enterSubmits` false), whose keyboards have no Shift;
+ * Escape calls `onEscape`.
  */
-function submitOnEnter(onEscape: () => void) {
+function submitOnEnter(onEscape: () => void, enterSubmits = true) {
   return (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       onEscape();
       return;
     }
+    if (!enterSubmits) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
@@ -2199,8 +2288,9 @@ function submitOnEnter(onEscape: () => void) {
 }
 
 /**
- * The composer drawn next to the reader's selection: a text area, Cancel and Save. Enter saves,
- * Shift+Enter adds a line and Escape cancels, from anywhere in it.
+ * The composer drawn next to the reader's selection: a text area, Cancel and Save. Enter saves
+ * (except on touch screens), Shift+Enter adds a line and Escape cancels, from anywhere in it.
+ * Text closed without posting is kept for the same target.
  */
 function InlineComposer({
   start,
@@ -2208,6 +2298,9 @@ function InlineComposer({
   target: initialTarget,
   region: initialRegion,
   humanNeeded,
+  coarse,
+  kept,
+  onKeep,
   onDone,
 }: {
   start: ReviewStart;
@@ -2217,8 +2310,10 @@ function InlineComposer({
   /** The rectangle of the image the comment is about (decision 0028). */
   region?: ImageRegionRequest | undefined;
   humanNeeded: boolean;
+  /** A touch screen: Enter adds a line instead of saving. */
+  coarse: boolean;
   onDone(thread: AnnotationThreadView | null): void;
-}) {
+} & KeptDraft) {
   const t = useT();
   const [target] = useState(initialTarget);
   const [region] = useState(initialRegion);
@@ -2228,11 +2323,16 @@ function InlineComposer({
     humanNeeded,
     onDone,
     region,
+    kept,
   );
   const attaching = useAttachmentsEnabled();
   const panel = useRef<HTMLDivElement>(null);
-  const cancel = useRef(() => onDone(null));
-  cancel.current = () => onDone(null);
+  const close = () => {
+    onKeep(form.state.values.body);
+    onDone(null);
+  };
+  const cancel = useRef(close);
+  cancel.current = close;
   useEffect(() => {
     // Escape on its buttons too, not only in the text area.
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -2266,17 +2366,21 @@ function InlineComposer({
               {(field) => (
                 <field.TextAreaField
                   label={t("review.composer.body")}
-                  description={`${t(visibilityHint(owner))} ${t("review.inline.hint")}`}
+                  description={
+                    coarse
+                      ? t(visibilityHint(owner))
+                      : `${t(visibilityHint(owner))} ${t("review.inline.hint")}`
+                  }
                   rows={3}
                   compact
-                  onKeyDown={submitOnEnter(() => onDone(null))}
+                  onKeyDown={submitOnEnter(close, !coarse)}
                 />
               )}
             </form.AppField>
             {attaching ? <AttachmentControls uploads={uploads} compact /> : null}
             {human.field}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button size="sm" onClick={() => onDone(null)}>
+              <Button size="sm" onClick={close}>
                 {t("review.composer.cancel")}
               </Button>
               <form.SubmitButton size="sm" busy={post.isPending}>
@@ -2459,6 +2563,8 @@ interface ThreadListProps {
   /** The threads the filters let through, in creation order. */
   shown: AnnotationThreadView[];
   filtered: boolean;
+  /** The reader can start a comment by selecting text: the empty list says so. */
+  selectToStart: boolean;
   numbers: Map<string, number>;
   selection: ThreadSelection;
   resolutions: ReadonlyMap<string, { confidence: string }>;
@@ -2479,12 +2585,29 @@ function ThreadList({
   threads,
   shown,
   filtered,
+  selectToStart,
   numbers,
   selection,
   onClearSelection,
   ...rest
 }: ThreadListProps) {
   const t = useT();
+  const count = useRef<HTMLParagraphElement>(null);
+  const visible = threads.isPlaceholderData ? [] : shown;
+  // After a thread is deleted its menu is gone: focus goes to the next thread, or to the count.
+  const afterDelete = useRef<{ deleted: string; next: string | null } | null>(null);
+  useEffect(() => {
+    const pending = afterDelete.current;
+    if (!pending || visible.some((thread) => thread.id === pending.deleted)) return;
+    afterDelete.current = null;
+    const next = pending.next ? document.getElementById(threadArticleId(pending.next)) : null;
+    (next ?? count.current)?.focus();
+  });
+  const deleted = (id: string) => {
+    const index = visible.findIndex((thread) => thread.id === id);
+    const next = visible[index + 1] ?? visible[index - 1];
+    afterDelete.current = { deleted: id, next: next?.id ?? null };
+  };
   if (threads.isPending) return <LoadingState label={t("review.comments.loading")} />;
   if (threads.isError && !threads.data) {
     return (
@@ -2504,7 +2627,6 @@ function ThreadList({
   }
   const data = threads.data;
   if (!data) return null;
-  const visible = threads.isPlaceholderData ? [] : shown;
   // Several threads chosen by one click in the artifact are shown together, first.
   const byId = new Map(visible.map((thread) => [thread.id, thread]));
   const group =
@@ -2558,6 +2680,7 @@ function ThreadList({
       register={rest.register}
       issueChoices={issueChoices}
       artifactName={artifactName}
+      onDeleted={deleted}
     />
   );
   return (
@@ -2568,12 +2691,13 @@ function ThreadList({
         </p>
       ) : null}
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
-        <p role="status" className="text-sm font-medium tabular-nums">
+        <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
           {countMessage(t, {
             loading: threads.isPlaceholderData,
             total: data.threads.length,
             shown: shown.length,
             filtered,
+            selectToStart,
           })}
         </p>
         {visible.length > 1 ? (
@@ -2623,10 +2747,17 @@ function ThreadList({
 
 function countMessage(
   t: T,
-  state: { loading: boolean; total: number; shown: number; filtered: boolean },
+  state: {
+    loading: boolean;
+    total: number;
+    shown: number;
+    filtered: boolean;
+    selectToStart: boolean;
+  },
 ): string {
   if (state.loading) return t("review.comments.loading");
-  if (state.total === 0) return t("review.comments.empty");
+  if (state.total === 0)
+    return t(state.selectToStart ? "review.comments.emptyStart" : "review.comments.empty");
   if (!state.filtered) return t("review.comments.count", { count: state.total });
   if (state.shown === 0) return t("review.comments.noMatch");
   return t("review.comments.filteredCount", { shown: state.shown, count: state.total });

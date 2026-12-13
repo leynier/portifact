@@ -13,6 +13,7 @@ import {
   codeModeTools,
   codeModeTypes,
   DESCRIBE_TOOL,
+  scriptFailure,
 } from "../src/mcp/code-mode.ts";
 import { codeModeScopes } from "../src/mcp/routes.ts";
 import { registerPortifactTools, type ToolContext } from "../src/mcp/tools.ts";
@@ -213,6 +214,33 @@ describe("run_code", () => {
       }`,
     );
     expect(text(result)).toMatch(/^"not_found: /);
+    // Uncaught, the run answers with that code instead of invalid_input.
+    const uncaught = await run(
+      client,
+      `async () => portifact.get_artifact({ artifactId: "abcdefghij" })`,
+    );
+    expect(uncaught.isError).toBe(true);
+    expect((uncaught.structuredContent as { error: { code: string } }).error.code).toBe(
+      "not_found",
+    );
+  });
+
+  it("keeps a known code at the start of a script's error, and only a known one", () => {
+    const code = (error: string) =>
+      (scriptFailure(error).structuredContent as { error: { code: string; message: string } })
+        .error;
+    expect(code("Error: not_found: Not found.")).toEqual({
+      code: "not_found",
+      message: "The code failed: Not found.",
+    });
+    expect(code("insufficient_scope: get_usage needs the artifacts:read scope.").code).toBe(
+      "insufficient_scope",
+    );
+    expect(code("Uncaught Error: limit_exceeded: a run may make at most 50 calls.").code).toBe(
+      "limit_exceeded",
+    );
+    expect(code("Error: made_up_code: boom").code).toBe("invalid_input");
+    expect(code("TypeError: x is not a function").code).toBe("invalid_input");
   });
 
   it("validates each call's input with the tool's own schema", async () => {

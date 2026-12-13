@@ -37,7 +37,7 @@ const teamUsage = () =>
 
 const requestLinks = () =>
   screen
-    .queryAllByRole("link", { name: /^Request access/ })
+    .queryAllByRole("link", { name: /^Request by email/ })
     .map((link) => [link.getAttribute("aria-label"), link.getAttribute("href")]);
 
 async function planPage() {
@@ -68,9 +68,9 @@ describe("the Plan page", () => {
       ]);
       expect(within(cards[0] as HTMLElement).getByText("Current plan")).toBeTruthy();
       expect(requestLinks()).toEqual([
-        ["Request access to the Pro plan", planRequestHref("pro")],
-        ["Request access to the Team plan", planRequestHref("team")],
-        ["Request access to the Enterprise plan", planRequestHref("enterprise")],
+        ["Request by email, Pro plan", planRequestHref("pro")],
+        ["Request by email, Team plan", planRequestHref("team")],
+        ["Request by email, Enterprise plan", planRequestHref("enterprise")],
       ]);
       const pro = cards[1] as HTMLElement;
       expect(within(pro).getByText("$2")).toBeTruthy();
@@ -113,8 +113,8 @@ describe("the Plan page", () => {
     const team = within(all).getByRole("article", { name: "Team" });
     expect(within(team).getByText("Current plan")).toBeTruthy();
     expect(requestLinks().map(([name]) => name)).toEqual([
-      "Request access to the Pro plan",
-      "Request access to the Enterprise plan",
+      "Request by email, Pro plan",
+      "Request by email, Enterprise plan",
     ]);
     expect(screen.queryByText(/Only the admins of/)).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
@@ -154,7 +154,7 @@ describe("the Plan page", () => {
         within(callout).getByText(/Still readable until then: .*Seeing artifact analytics/i),
       ).toBeTruthy();
       const request = within(callout).getByRole("link", {
-        name: "Request access to the Team plan",
+        name: "Request by email, Team plan",
       });
       expect(request.getAttribute("href")).toBe(planRequestHref("team"));
       expect(await axeViolations(container)).toEqual([]);
@@ -222,7 +222,7 @@ describe("the Plan page", () => {
     expect(within(table).getByRole("rowheader", { name: "Almacenamiento" })).toBeTruthy();
     expect(within(table).getAllByText(/^30\sGB por puesto$/)).toHaveLength(2);
     expect(
-      screen.getByRole("link", { name: "Solicitar acceso al plan Pro" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Solicitar por correo, plan Pro" }).getAttribute("href"),
     ).toBe(planRequestHref("pro"));
     expect(within(all).getByRole("article", { name: "Pro" }).textContent).toMatch(/2\s?US\$/);
   });

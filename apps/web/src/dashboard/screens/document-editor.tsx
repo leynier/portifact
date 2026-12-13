@@ -12,15 +12,18 @@ import {
   Button,
   backLinkClasses,
   Callout,
+  CodeSample,
+  ConfirmDialog,
+  Disclosure,
   LoadingState,
   PageHeader,
   PreviewFrame,
 } from "@portifact/ui";
 import { revalidateLogic, useAppForm } from "@portifact/ui/forms";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, CircleAlert, Eye, RefreshCw, Save } from "lucide-react";
-import { useState } from "react";
+import { Link, useBlocker, useParams } from "@tanstack/react-router";
+import { ArrowLeft, CircleAlert, Copy, Eye, LogOut, RefreshCw, Save, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ApiFailure } from "../api.ts";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
 import { DownloadFailure } from "../publish/download.ts";
@@ -110,6 +113,8 @@ export function DocumentEditorScreen() {
 function EditorLoader({ artifact }: { artifact: ArtifactSummary }) {
   const t = useT();
   const { api, storage } = useDashboard();
+  // The person's text when they loaded the latest version over it, shown beside the new editor.
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const loaded = useQuery({
     queryKey: documentQuery(artifact.id, artifact.currentVersionId),
     queryFn: async (): Promise<LoadedDocument> => {
@@ -155,16 +160,37 @@ function EditorLoader({ artifact }: { artifact: ArtifactSummary }) {
     );
   }
   // A new key per version restarts the editor from what was published.
-  return <Editor key={loaded.data.manifest.id} artifact={artifact} loaded={loaded.data} />;
+  return (
+    <Editor
+      key={loaded.data.manifest.id}
+      artifact={artifact}
+      loaded={loaded.data}
+      unsaved={unsaved}
+      onUnsaved={setUnsaved}
+    />
+  );
 }
 
-function Editor({ artifact, loaded }: { artifact: ArtifactSummary; loaded: LoadedDocument }) {
+function Editor({
+  artifact,
+  loaded,
+  unsaved,
+  onUnsaved,
+}: {
+  artifact: ArtifactSummary;
+  loaded: LoadedDocument;
+  /** Text kept from before loading the latest version; null when there is none. */
+  unsaved: string | null;
+  onUnsaved(text: string | null): void;
+}) {
   const t = useT();
   const announce = useAnnounce();
   const queryClient = useQueryClient();
   const { api, storage } = useDashboard();
   const type = artifact.type === "markdown" ? "markdown" : "text";
   const [preview, setPreview] = useState<{ html: string; source: string } | null>(null);
+  /** The text last saved, so leaving right after saving asks nothing. */
+  const savedSource = useRef(loaded.source);
 
   const save = useMutation({
     mutationFn: async (source: string) => {
@@ -196,7 +222,8 @@ function Editor({ artifact, loaded }: { artifact: ArtifactSummary; loaded: Loade
       });
     },
     onMutate: () => announce(t("editor.saving")),
-    onSuccess: async (committed) => {
+    onSuccess: async (committed, source) => {
+      savedSource.current = source;
       announce(t("editor.saved", { number: committed.versionNumber }));
       await queryClient.invalidateQueries({ queryKey: ARTIFACTS_QUERY });
       await queryClient.invalidateQueries({ queryKey: versionsQuery(artifact.id) });
@@ -229,12 +256,70 @@ function Editor({ artifact, loaded }: { artifact: ArtifactSummary; loaded: Loade
 
   const conflict = save.error instanceof ApiFailure && save.error.code === "version_conflict";
 
+  // Leaving with edits not saved asks first: in the app through the router, and on a reload or a
+  // closed tab through the browser's own prompt. Kept text from a conflict counts too.
+  const dirty = () => form.state.values.source !== savedSource.current || unsaved !== null;
+  const blocker = useBlocker({
+    shouldBlockFn: dirty,
+    // The listener below asks on unload whatever history the router runs on.
+    enableBeforeUnload: false,
+    withResolver: true,
+  });
+  const isDirty = useRef(dirty);
+  isDirty.current = dirty;
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (!isDirty.current()) return;
+      event.preventDefault();
+      // Older browsers show their prompt only when a return value is set.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
+  const loadLatest = () => {
+    onUnsaved(form.state.values.source);
+    void queryClient.invalidateQueries({ queryKey: artifactQuery(artifact.id) });
+  };
+  const copyUnsaved = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      announce(t("editor.unsaved.copied"));
+    } catch {
+      announce(t("copy.failed"), "error");
+    }
+  };
+
   return (
     <div className="grid items-start gap-6 xl:grid-cols-2">
       <div className="min-w-0 rounded-lg border border-border bg-canvas p-5 shadow-sm">
         <form.AppForm>
           <form.Form label={t("editor.title", { name: artifact.name })}>
             <div className="flex flex-col gap-4">
+              {unsaved !== null ? (
+                <Disclosure summary={t("editor.unsaved.summary")} defaultOpen>
+                  <div className="flex flex-col gap-3">
+                    <p className="text-sm text-text-muted">{t("editor.unsaved.hint")}</p>
+                    <CodeSample label={t("editor.unsaved.summary")} code={unsaved} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        icon={<Copy className="size-4" />}
+                        onClick={() => void copyUnsaved(unsaved)}
+                      >
+                        {t("editor.unsaved.copy")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        icon={<Trash2 className="size-4" />}
+                        onClick={() => onUnsaved(null)}
+                      >
+                        {t("editor.unsaved.discard")}
+                      </Button>
+                    </div>
+                  </div>
+                </Disclosure>
+              ) : null}
               <form.AppField name="source">
                 {(field) => (
                   <field.TextAreaField
@@ -252,12 +337,7 @@ function Editor({ artifact, loaded }: { artifact: ArtifactSummary; loaded: Loade
                   icon={<CircleAlert className="size-5" />}
                   action={
                     conflict ? (
-                      <Button
-                        icon={<RefreshCw className="size-4" />}
-                        onClick={() =>
-                          queryClient.invalidateQueries({ queryKey: artifactQuery(artifact.id) })
-                        }
-                      >
+                      <Button icon={<RefreshCw className="size-4" />} onClick={loadLatest}>
                         {t("editor.reload")}
                       </Button>
                     ) : undefined
@@ -286,6 +366,19 @@ function Editor({ artifact, loaded }: { artifact: ArtifactSummary; loaded: Loade
           </form.Form>
         </form.AppForm>
       </div>
+
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        title={t("editor.leave.title")}
+        confirmLabel={t("editor.leave.confirm")}
+        cancelLabel={t("editor.leave.cancel")}
+        confirmIcon={<LogOut className="size-4" />}
+        tone="danger"
+        onConfirm={() => blocker.proceed?.()}
+        onCancel={() => blocker.reset?.()}
+      >
+        {t("editor.leave.body")}
+      </ConfirmDialog>
 
       <section
         aria-labelledby="preview-heading"

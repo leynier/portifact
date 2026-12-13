@@ -19,7 +19,7 @@ import {
   type StandardSchemaWithJSON,
   type ToolCallback,
 } from "@modelcontextprotocol/server";
-import { OAuthScope } from "@portifact/contracts";
+import { ErrorCode, OAuthScope } from "@portifact/contracts";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 import {
@@ -271,7 +271,7 @@ async function runCode(
   }
   const outcome = await options.executor.execute(code, [{ name: "portifact", fns }]);
   if (outcome.error !== undefined) {
-    return failure("invalid_input", clip(`The code failed: ${outcome.error}`));
+    return scriptFailure(outcome.error);
   }
   const logs = outcome.logs?.length ? `\n\nLogs:\n${outcome.logs.join("\n")}` : "";
   // The executor hands back what crossed the sandbox boundary, so it is JSON or undefined.
@@ -312,6 +312,33 @@ export async function callTool(
     throw new Error(`${error.code}: ${error.message}`);
   }
   return result.structuredContent;
+}
+
+/** Codes a script's error keeps: a failed call's error code, a missing scope or a run limit. */
+const SCRIPT_ERROR_CODES: ReadonlySet<string> = new Set([
+  ...ErrorCode.options,
+  "insufficient_scope",
+  "limit_exceeded",
+]);
+
+/**
+ * A script that threw: when its message starts with a known code (a call's `code: message`), the
+ * answer keeps that code, so an agent can react to it as on the standard endpoint; any other
+ * error is the code's own fault, `invalid_input`.
+ */
+export function scriptFailure(error: string): CallToolResult {
+  const text = error.replace(/^(?:Uncaught )?(?:[A-Za-z]*Error: )?/, "");
+  const code = /^([a-z_]+):/.exec(text)?.[1];
+  if (code === undefined || !SCRIPT_ERROR_CODES.has(code)) {
+    return failure("invalid_input", clip(`The code failed: ${error}`));
+  }
+  const message = clip(`The code failed: ${text.slice(code.length + 1).trim()}`);
+  const body = { error: { code, message } };
+  return {
+    content: [{ type: "text", text: `Error ${code}: ${message}\n\n${JSON.stringify(body)}` }],
+    structuredContent: body,
+    isError: true,
+  };
 }
 
 function clip(text: string): string {

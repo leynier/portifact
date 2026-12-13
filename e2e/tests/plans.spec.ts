@@ -23,7 +23,7 @@ test("the landing shows the plans from its navigation, accessible in both themes
   await expect(section.getByRole("article")).toHaveCount(4);
   const pro = section.getByRole("article", { name: "Pro" });
   await expect(pro).toContainText("$2");
-  await expect(pro.getByRole("link", { name: "Request access to the Pro plan" })).toHaveAttribute(
+  await expect(pro.getByRole("link", { name: "Request by email, Pro plan" })).toHaveAttribute(
     "href",
     planRequestHref("pro"),
   );
@@ -57,7 +57,7 @@ test("the landing's plans are prerendered in every language", async ({ page }) =
   await page.goto(`${SITE_ORIGIN}/es/`);
   const section = page.locator("section#plans");
   await expect(
-    section.getByRole("link", { name: "Solicitar acceso al plan Team" }),
+    section.getByRole("link", { name: "Solicitar por correo, plan Team" }),
   ).toHaveAttribute("href", planRequestHref("team"));
   await expect(section.getByRole("table", { name: "Límites de cada plan" })).toBeVisible();
   await expect(
@@ -93,8 +93,8 @@ test("the dashboard's Plan page shows the account's plan and requests the others
       .getByRole("list", { name: "Everything in Free, plus:" }),
   ).toContainText("Pinning artifacts");
   // The current plan is not requested again; the other paid plans are, by email.
-  await expect(all.getByRole("link", { name: /^Request access/ })).toHaveCount(2);
-  await expect(all.getByRole("link", { name: "Request access to the Team plan" })).toHaveAttribute(
+  await expect(all.getByRole("link", { name: /^Request by email/ })).toHaveCount(2);
+  await expect(all.getByRole("link", { name: "Request by email, Team plan" })).toHaveAttribute(
     "href",
     planRequestHref("team"),
   );

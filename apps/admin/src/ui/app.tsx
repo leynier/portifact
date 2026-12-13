@@ -19,7 +19,7 @@ import {
   ShieldAlert,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import symbol from "../../../../assets/brand/symbol.svg";
 import symbolDark from "../../../../assets/brand/symbol-dark.svg";
 import wordmark from "../../../../assets/brand/wordmark.svg";
@@ -96,9 +96,34 @@ export function screenFor(path: string) {
   }
 }
 
+const TITLES: Record<string, [list: string, detail: string]> = {
+  "": ["Overview", "Overview"],
+  users: ["Users", "Account"],
+  workspaces: ["Workspaces", "Workspace"],
+  artifacts: ["Artifacts", "Artifact"],
+  moderation: ["Moderation", "Report"],
+  operations: ["Operations", "Operations"],
+  log: ["Admin log", "Admin log"],
+  session: ["Your session", "Your session"],
+};
+
+/**
+ * The browser tab's title for a path. Detail pages say what they are, never which: the title
+ * goes into the browser's history, where an email or a name has no place.
+ */
+export function titleFor(path: string): string {
+  const [, section = "", id] = path.split("/");
+  const names = screenFor(path) === null ? undefined : TITLES[section];
+  const name = names ? (id ? names[1] : names[0]) : "Page not found";
+  return `${name}: Portifact admin`;
+}
+
 function Screens() {
   const path = usePath();
   const screen = screenFor(path);
+  useEffect(() => {
+    document.title = titleFor(path);
+  }, [path]);
   return (
     // Keyed by path, so a new page starts with fresh state.
     <div key={path}>

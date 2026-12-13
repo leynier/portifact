@@ -12,10 +12,12 @@ import {
   PreparedPublish,
   PrepareUploadInput,
   PublishRequest,
+  UploadClosed,
   UploadRef,
 } from "@portifact/contracts";
 import type { RegionalDb, RegionHandles } from "@portifact/db";
 import {
+  abortPublish,
   commitPublish,
   hashRequest,
   reportUploadedPart,
@@ -24,6 +26,7 @@ import {
 } from "@portifact/services";
 import { preparedPublish, prepareUpload } from "../api/uploads.ts";
 import { artifactRegion, bucketOf, ownerScope, regionsOf, uploadRegion } from "../regions.ts";
+import { publishSentence } from "./phrases.ts";
 import { committedPublish } from "./present.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
@@ -31,6 +34,8 @@ export const UPLOAD_TOOL_SCOPES: [string, OAuthScope][] = [
   ["prepare_upload", "artifacts:write"],
   ["get_upload_status", "artifacts:write"],
   ["commit_upload", "artifacts:write"],
+  // The same scope as DELETE /api/v1/publishes/:uploadId.
+  ["cancel_upload", "artifacts:write"],
 ];
 
 /** What to do with the targets, for agents that read only the text. */
@@ -68,7 +73,7 @@ export function registerUploadTools(
     {
       title: "Prepare an upload",
       description:
-        "Start publishing a folder, a site with several files or files too large to send inline. This server cannot read the user's files: list each file with its path, SHA-256, size and media type, and you get a presigned HTTP PUT for every file the account does not store yet. Upload the bytes with any HTTP client (curl works) or the portifact CLI, then call commit_upload. Nothing is published until the commit. Without artifactId it creates a new artifact with the user's defaults for new artifacts (private to the user unless they changed them); with artifactId and baseVersionId it prepares a new version and keeps the artifact's access. The upload stays open 24 hours and an account has at most two open at once. Quotas apply as for any publish. Returns the uploadId and the upload targets.",
+        "Start publishing a folder, a site with several files or files too large to send inline. This server cannot read the user's files: list each file with its path, SHA-256, size and media type, and you get a presigned HTTP PUT for every file the account does not store yet. Upload the bytes with any HTTP client (curl works) or the portifact CLI, then call commit_upload. Nothing is published until the commit. Without artifactId it creates a new artifact with the user's defaults for new artifacts (private to the user unless they changed them); with artifactId and baseVersionId it prepares a new version and keeps the artifact's access. The upload stays open 24 hours and an account has at most two open at once; call cancel_upload for an upload you will not finish. If you cannot send HTTP requests yourself, do not call it: publish each document with publish_document, or have the user run the portifact CLI. Quotas apply as for any publish. Returns the uploadId and the upload targets.",
       inputSchema: PrepareUploadInput,
       outputSchema: PreparedPublish,
       annotations: {
@@ -139,7 +144,7 @@ export function registerUploadTools(
     {
       title: "Get an upload's status",
       description:
-        "Check an open upload from prepare_upload and get fresh presigned URLs (the earlier ones expire after 15 minutes). It lists every file the commit has not verified yet, including files already PUT (sending the same bytes again is harmless), and for multipart files the parts already reported, which need not be sent again. Fails with upload_incomplete once the upload was committed, cancelled or expired.",
+        "Check an open upload from prepare_upload and get fresh presigned URLs (the earlier ones expire after 15 minutes). It lists every file the commit has not verified yet, including files already PUT (sending the same bytes again is harmless), and for multipart files the parts already reported, which need not be sent again. Fails with upload_incomplete once the upload was committed, cancelled or expired (not_found when a cancelled upload was for a new artifact, which goes with it).",
       inputSchema: UploadRef,
       outputSchema: PreparedPublish,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -191,9 +196,36 @@ export function registerUploadTools(
       });
       if (!result.ok) return failure(result.code, result.message);
       const body = committedPublish(context.env, result.value);
+      return success(publishSentence(body), body);
+    },
+  );
+
+  register(
+    "cancel_upload",
+    {
+      title: "Cancel an upload",
+      description:
+        "Close an open upload from prepare_upload that you will not commit: nothing from it is published (a new artifact it was creating goes with it) and the account's reserved space and open upload slot are released at once instead of after 24 hours. Cancelling an upload already closed (committed, cancelled or expired) changes nothing; a committed upload stays published.",
+      inputSchema: UploadRef,
+      outputSchema: UploadClosed,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (args: UploadRef) => {
+      const handles = await uploadRegion(context.env, args.uploadId);
+      const result = await abortPublish(handles.db, {
+        userId: context.userId,
+        sessionId: args.uploadId,
+        now: context.now(),
+      });
+      if (!result.ok) return failure(result.code, result.message);
       return success(
-        `Published version ${body.versionNumber} of artifact ${body.artifactId} at ${body.url}. It expires ${body.expiresAt}. New artifacts start with the owner's defaults (private unless they changed them) and updates keep the existing access.`,
-        body,
+        `Upload ${args.uploadId} is no longer open; nothing more will be published from it.`,
+        UploadClosed.parse({ uploadId: args.uploadId, open: false }),
       );
     },
   );

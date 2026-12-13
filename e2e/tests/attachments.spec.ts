@@ -101,7 +101,7 @@ async function seedThreadWithFile(
 async function openComposer(page: Page, artifactId: string) {
   await page.goto(`${APP_ORIGIN}/view/${artifactId}`);
   const sidebar = page.getByRole("complementary", { name: "Comments" });
-  await sidebar.getByRole("button", { name: "Comment on the page" }).click();
+  await sidebar.getByRole("button", { name: "Comment on page" }).click();
   return sidebar;
 }
 

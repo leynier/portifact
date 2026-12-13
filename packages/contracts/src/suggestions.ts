@@ -13,7 +13,7 @@ import {
   AnnotationPage,
   AnnotationThreadView,
 } from "./annotations.ts";
-import { ArtifactId } from "./core.ts";
+import { ArtifactIdArg } from "./core.ts";
 import { TurnstileToken } from "./human.ts";
 import { IdempotencyKey } from "./publishing.ts";
 
@@ -923,9 +923,7 @@ export type ChangeItemListQuery = z.infer<typeof ChangeItemListQuery>;
 
 // MCP tools of the change list (decision 0027, "What an agent is told")
 
-const toolArtifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it, or as it appears in the artifact's URL.",
-);
+const toolArtifactId = ArtifactIdArg;
 
 export const ListChangeItemsInput = z.object({
   artifactId: toolArtifactId,
@@ -953,7 +951,7 @@ export const MarkChangeItemInput = MarkChangeItem.extend({
     "The item's revision as list_change_items returned it; a newer one means someone changed it meanwhile.",
   ),
   idempotencyKey: IdempotencyKey.describe(
-    "A unique string (8 to 128 letters, digits, '.', '_', ':' or '-') for this change. Retrying with the same key and arguments returns the first result.",
+    "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this change. Retrying with the same key and arguments returns the first result.",
   ),
 });
 export type MarkChangeItemInput = z.infer<typeof MarkChangeItemInput>;

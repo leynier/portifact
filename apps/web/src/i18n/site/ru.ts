@@ -12,6 +12,7 @@ export const ru: SiteCatalog = {
     suggestionDismiss: "Закрыть",
     legalNote:
       "Этот документ опубликован только на английском языке, и действует именно английский текст.",
+    imageAlt: "Просмотрщик Portifact с отчётом, выделенной фразой и комментарием рецензента рядом",
   },
   pages: { ...landing, ...documents },
 };
