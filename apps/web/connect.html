@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title data-i18n="connect.title">Connect your agent</title>
+    <title data-i18n="connect.meta.title">Connect your agent: Portifact</title>
     <meta name="description" data-i18n-content="connect.intro" content="Choose your client, copy the setup and sign in to Portifact. Only approve the permissions you need." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
@@ -35,14 +35,14 @@
       <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-semibold">Claude Code</h2>
-          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-0" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-0" data-copy-status="copy-status" data-i18n="landing.install.copy" aria-label="Copy, Claude Code command" data-i18n-aria-label="connect.copyClaudeCode">Copy</button>
         </div>
         <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-0">claude mcp add --transport http portifact https://app.portifact.com/mcp</code></pre>
       </section>
       <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-semibold">Codex CLI</h2>
-          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-1" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-1" data-copy-status="copy-status" data-i18n="landing.install.copy" aria-label="Copy, Codex CLI commands" data-i18n-aria-label="connect.copyCodex">Copy</button>
         </div>
         <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-1">codex mcp add portifact --url https://app.portifact.com/mcp
 codex mcp login portifact</code></pre>
@@ -50,14 +50,14 @@ codex mcp login portifact</code></pre>
       <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-semibold">Cursor · .cursor/mcp.json</h2>
-          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-2" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-2" data-copy-status="copy-status" data-i18n="landing.install.copy" aria-label="Copy, Cursor configuration" data-i18n-aria-label="connect.copyCursor">Copy</button>
         </div>
         <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-2">{"mcpServers":{"portifact":{"url":"https://app.portifact.com/mcp"}}}</code></pre>
       </section>
       <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-semibold">ChatGPT · Claude.ai</h2>
-          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-3" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-3" data-copy-status="copy-status" data-i18n="landing.install.copy" aria-label="Copy, server URL for ChatGPT and Claude.ai" data-i18n-aria-label="connect.copyConnector">Copy</button>
         </div>
       <p class="mt-3 text-text-muted" data-i18n="connect.connector">Add a custom connector with this server URL.</p>
         <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-3">https://app.portifact.com/mcp</code></pre>
@@ -67,22 +67,22 @@ codex mcp login portifact</code></pre>
       <h2 class="mt-10 text-xl font-semibold" data-i18n="connect.demo">One-minute walkthrough</h2>
       <div id="tour">
       <figure>
-      <figcaption class="mt-3 text-text-muted" data-i18n="connect.publish">Publish a private proposal. Ask your agent for the link and invite a reviewer.</figcaption>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/hero-viewer-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/hero-viewer-light.webp" /></picture>
+        <figcaption class="mt-3 text-text-muted" data-i18n="connect.publish">Publish a private artifact from your agent. It appears in your dashboard with its access, expiry and recent activity.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/dashboard-list-dark.webp" /><img class="my-4 h-auto w-full rounded-lg border border-border" src="./src/assets/landing/dashboard-list-light.webp" width="1280" height="650" loading="lazy" decoding="async" data-i18n-alt="connect.publishAlt" alt="The Portifact dashboard&#39;s artifact list with four artifacts, each showing its access, state, expiry date and recent activity." /></picture>
       </figure>
       <figure>
-      <figcaption class="mt-3 text-text-muted" data-i18n="connect.review">Select a sentence and suggest a clearer replacement. The original stays visible.</figcaption>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/review-viewer-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/review-viewer-light.webp" /></picture>
+        <figcaption class="mt-3 text-text-muted" data-i18n="connect.review">Reviewers select text on the page to comment. Comments that overlap open together in the sidebar.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/review-viewer-dark.webp" /><img class="my-4 h-auto w-full rounded-lg border border-border" src="./src/assets/landing/review-viewer-light.webp" width="1200" height="800" loading="lazy" decoding="async" data-i18n-alt="connect.reviewAlt" alt="The Portifact viewer on the Checkout prototype, with two overlapping comment highlights and both threads open in the comments sidebar." /></picture>
       </figure>
       <figure>
-      <figcaption class="mt-3 text-text-muted" data-i18n="connect.update">Ask your agent to summarize the feedback. Confirm the edit, publish the next version and check the same link.</figcaption>
-        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/dashboard-list-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/dashboard-list-light.webp" /></picture>
+        <figcaption class="mt-3 text-text-muted" data-i18n="connect.update">Ask your agent to read the threads, answer them and publish the next version at the same link.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/hero-viewer-dark.webp" /><img class="my-4 h-auto w-full rounded-lg border border-border" src="./src/assets/landing/hero-viewer-light.webp" width="1100" height="680" loading="lazy" decoding="async" data-i18n-alt="connect.updateAlt" alt="The Portifact viewer on the Billing migration report, with a highlighted sentence, a reviewer&#39;s question about it and the owner&#39;s reply in the comments sidebar." /></picture>
       </figure>
       <div class="flex items-center gap-4" hidden>
       <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.play">Play</button>
       <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.pause">Pause</button>
       <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.restart">Restart</button>
-        <progress aria-labelledby="tour-time" max="60" value="0" class="min-w-0 flex-1"></progress><span id="tour-time">0 / 60 s</span>
+        <progress aria-labelledby="tour-time" max="60" value="0" class="min-w-0 flex-1"></progress><span id="tour-time" class="text-sm tabular-nums text-text-muted"></span>
       </div>
       </div>
     </main>

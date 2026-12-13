@@ -11,6 +11,7 @@ export const zhCN: SiteCatalog = {
     suggestionAction: "阅读简体中文版",
     suggestionDismiss: "关闭",
     legalNote: "本文档仅以英文发布，以英文文本为准。",
+    imageAlt: "Portifact 查看器中的一份报告，其中一句被高亮，旁边是审阅者的评论",
   },
   pages: { ...landing, ...documents },
 };

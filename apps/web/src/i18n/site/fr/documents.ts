@@ -9,11 +9,11 @@ export const documents: PageMessages = {
   "connect.connector": "Ajoutez un connecteur personnalisé avec cette URL de serveur.",
   "connect.demo": "Visite en une minute",
   "connect.publish":
-    "Publiez une proposition privée. Demandez le lien à votre agent et invitez une personne à la relire.",
+    "Publiez un artifact privé depuis votre agent. Il apparaît dans votre tableau de bord avec son accès, son expiration et son activité récente.",
   "connect.review":
-    "Sélectionnez une phrase et proposez une formulation plus claire. Le texte initial reste visible.",
+    "Les relecteurs sélectionnent du texte sur la page pour commenter. Les commentaires qui se chevauchent s’ouvrent ensemble dans le panneau latéral.",
   "connect.update":
-    "Demandez à votre agent de résumer les commentaires. Confirmez la modification, publiez la nouvelle version et vérifiez le même lien.",
+    "Demandez à votre agent de lire les fils, d’y répondre et de publier la version suivante au même lien.",
   "connect.play": "Lire",
   "connect.pause": "Pause",
   "connect.restart": "Recommencer",
@@ -106,4 +106,16 @@ export const documents: PageMessages = {
   "mcp.footer.privacy": "Confidentialité",
   "mcp.footer.acceptableUse": "Utilisation acceptable",
   "mcp.footer.dpa": "Sous-traitance des données",
+  "connect.meta.title": "Connecter votre agent : Portifact",
+  "connect.copyClaudeCode": "Copier, commande de Claude Code",
+  "connect.copyCodex": "Copier, commandes de Codex CLI",
+  "connect.copyCursor": "Copier, configuration de Cursor",
+  "connect.copyConnector": "Copier, URL du serveur pour ChatGPT et Claude.ai",
+  "connect.publishAlt":
+    "La liste des artifacts du tableau de bord Portifact avec quatre artifacts, chacun avec son accès, son état, sa date d’expiration et son activité récente.",
+  "connect.reviewAlt":
+    "La visionneuse Portifact sur le prototype de paiement, avec deux surlignages de commentaires qui se chevauchent et les deux fils ouverts dans le panneau des commentaires.",
+  "connect.updateAlt":
+    "La visionneuse Portifact sur le rapport de migration de la facturation, avec une phrase surlignée, la question d’un relecteur à son sujet et la réponse du propriétaire dans le panneau des commentaires.",
+  "gallery.meta.title": "Galerie publique : Portifact",
 };

@@ -9,10 +9,11 @@ export const documents: PageMessages = {
   "connect.connector": "このサーバー URL でカスタムコネクタを追加します。",
   "connect.demo": "1 分間のガイド",
   "connect.publish":
-    "非公開で提案を公開します。エージェントにリンクを聞き、レビュアーを招待します。",
-  "connect.review": "文を選択してわかりやすい表現を提案します。元の文はそのまま表示されます。",
+    "エージェントから非公開のartifactを公開します。ダッシュボードに、アクセス設定、有効期限、最近のアクティビティとともに表示されます。",
+  "connect.review":
+    "レビュアーはページ上のテキストを選択してコメントします。重なったコメントはサイドバーにまとめて表示されます。",
   "connect.update":
-    "エージェントにコメントの要約を依頼します。修正を確認し、新しいバージョンを公開して同じリンクで確認します。",
+    "エージェントにスレッドを読んで返信し、同じリンクで次のバージョンを公開するよう依頼します。",
   "connect.play": "再生",
   "connect.pause": "一時停止",
   "connect.restart": "最初から",
@@ -103,4 +104,16 @@ export const documents: PageMessages = {
   "mcp.footer.privacy": "プライバシー",
   "mcp.footer.acceptableUse": "利用ポリシー",
   "mcp.footer.dpa": "データ処理",
+  "connect.meta.title": "エージェントを接続：Portifact",
+  "connect.copyClaudeCode": "コピー、Claude Codeのコマンド",
+  "connect.copyCodex": "コピー、Codex CLIのコマンド",
+  "connect.copyCursor": "コピー、Cursorの設定",
+  "connect.copyConnector": "コピー、ChatGPTとClaude.ai用のサーバーURL",
+  "connect.publishAlt":
+    "Portifactダッシュボードのartifact一覧。4つのartifactがあり、それぞれのアクセス設定、状態、有効期限、最近のアクティビティが表示されています。",
+  "connect.reviewAlt":
+    "チェックアウトのプロトタイプを表示したPortifactビューアー。2つのコメントのハイライトが重なり、コメントのサイドバーに両方のスレッドが開いています。",
+  "connect.updateAlt":
+    "請求システム移行レポートを表示したPortifactビューアー。ハイライトされた文と、それに関するレビュアーの質問、オーナーの返信がコメントのサイドバーに表示されています。",
+  "gallery.meta.title": "公開ギャラリー：Portifact",
 };

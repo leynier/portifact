@@ -44,6 +44,17 @@ export const LOCALIZED_DOCUMENT_PAGES = LOCALE_CODES.filter(
   (locale) => locale !== DEFAULT_LOCALE,
 ).flatMap((locale) => DOCUMENT_PAGES.map((page) => `/${locale.toLowerCase()}${page}`));
 
+/**
+ * Files for agents and crawlers, built by apps/web: the agent skill, llms.txt, and the sitemap and
+ * robots.txt drawn from the site's pages (src/i18n/site.ts). Only portifact.com serves them.
+ */
+export const MACHINE_FILES: Readonly<Record<string, string>> = {
+  "/skill.md": "text/markdown; charset=utf-8",
+  "/llms.txt": "text/plain; charset=utf-8",
+  "/robots.txt": "text/plain; charset=utf-8",
+  "/sitemap.xml": "application/xml; charset=utf-8",
+};
+
 /** The licenses and notices of the open source software Portifact ships. */
 export const THIRD_PARTY_NOTICES_PATH = "/third-party-notices";
 
@@ -100,15 +111,12 @@ export function createSite() {
     );
   }
 
-  for (const path of ["/skill.md", "/llms.txt"]) {
+  for (const [path, type] of Object.entries(MACHINE_FILES)) {
     site.get(path, async (c) => {
       const asset = await c.env.ASSETS.fetch(new Request(new URL(path, c.req.url)));
       if (!asset.ok) return c.text("Not found", 404);
       const response = legalPage(asset);
-      response.headers.set(
-        "Content-Type",
-        path === "/skill.md" ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8",
-      );
+      response.headers.set("Content-Type", type);
       return response;
     });
   }

@@ -4,7 +4,15 @@
 import { DEFAULT_LOCALE, LOCALE_CODES, type LocaleCode } from "@portifact/contracts/locales";
 import { Window } from "happy-dom";
 import type { Plugin } from "vite";
-import { localePrefix, localizedFile, renderSitePage, SITE_PAGES, type SitePage } from "./site.ts";
+import {
+  localePrefix,
+  localizedFile,
+  ROBOTS_TXT,
+  renderSitePage,
+  SITE_PAGES,
+  type SitePage,
+  sitemapXml,
+} from "./site.ts";
 
 /** Renders an English page's HTML in a language; fails on any marker the catalog lacks. */
 export function renderSiteHtml(html: string, page: SitePage, locale: LocaleCode): string {
@@ -53,7 +61,8 @@ export function sitePageForPath(
 
 /**
  * The Vite plugin: after the build, each site page is rendered in English in place and in every
- * other language under its prefix. In the dev server, `/es/...` serves the same rendering.
+ * other language under its prefix, and the sitemap and robots.txt are written beside them. In the
+ * dev server, `/es/...` serves the same rendering.
  */
 export function sitePages(): Plugin {
   return {
@@ -107,4 +116,6 @@ function renderBundle(context: EmitContext, bundle: Bundle): void {
     }
     asset.source = renderSiteHtml(english, page, DEFAULT_LOCALE);
   }
+  context.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
+  context.emitFile({ type: "asset", fileName: "robots.txt", source: ROBOTS_TXT });
 }

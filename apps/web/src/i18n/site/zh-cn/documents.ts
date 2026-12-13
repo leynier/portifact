@@ -7,9 +7,10 @@ export const documents: PageMessages = {
   "connect.intro": "选择客户端，复制配置并登录 Portifact。仅授予必要的权限。",
   "connect.connector": "使用此服务器网址添加自定义连接器。",
   "connect.demo": "一分钟导览",
-  "connect.publish": "发布私密提案。向智能体索取链接并邀请审核者。",
-  "connect.review": "选择一句话并建议更清晰的表述。原文仍然可见。",
-  "connect.update": "让智能体总结评论。确认修改，发布新版本并通过同一链接查看。",
+  "connect.publish":
+    "让智能体发布一个私密 artifact。它会出现在你的控制台中，并显示访问权限、到期时间和最近动态。",
+  "connect.review": "审阅者在页面上选中文本即可评论。相互重叠的评论会在侧边栏中一起打开。",
+  "connect.update": "让智能体阅读讨论串、逐一回复，并在同一链接发布下一个版本。",
   "connect.play": "播放",
   "connect.pause": "暂停",
   "connect.restart": "重新开始",
@@ -99,4 +100,16 @@ export const documents: PageMessages = {
   "mcp.footer.privacy": "隐私",
   "mcp.footer.acceptableUse": "可接受使用",
   "mcp.footer.dpa": "数据处理",
+  "connect.meta.title": "连接你的智能体：Portifact",
+  "connect.copyClaudeCode": "复制，Claude Code 命令",
+  "connect.copyCodex": "复制，Codex CLI 命令",
+  "connect.copyCursor": "复制，Cursor 配置",
+  "connect.copyConnector": "复制，适用于 ChatGPT 和 Claude.ai 的服务器 URL",
+  "connect.publishAlt":
+    "Portifact 控制台的 artifact 列表，其中有四个 artifact，每个都显示访问权限、状态、到期日期和最近动态。",
+  "connect.reviewAlt":
+    "Portifact 查看器中的结账原型，两处评论高亮相互重叠，评论侧边栏中同时打开了这两个讨论串。",
+  "connect.updateAlt":
+    "Portifact 查看器中的计费迁移报告，其中一句被高亮，评论侧边栏中显示审阅者对它的提问和所有者的回复。",
+  "gallery.meta.title": "公共作品库：Portifact",
 };

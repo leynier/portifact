@@ -20,6 +20,9 @@ export function setupCopyButtons(
   const buttons = root.querySelectorAll<HTMLButtonElement>("button[data-copy-target]");
   for (const button of buttons) {
     const label = button.textContent ?? messages.copy;
+    // A fuller accessible name ("Copy, macOS and Linux command") starts with the visible label;
+    // while the button says "Copied", its name says so too.
+    const name = button.getAttribute("aria-label");
     const status = button.ownerDocument.getElementById(button.dataset.copyStatus ?? "");
     button.addEventListener("click", async () => {
       const target = button.ownerDocument.getElementById(button.dataset.copyTarget ?? "");
@@ -31,6 +34,7 @@ export function setupCopyButtons(
       try {
         await clipboard.writeText(text);
         button.textContent = messages.copied;
+        if (name !== null) button.setAttribute("aria-label", messages.copied);
         announce(status, messages.copiedStatus);
       } catch {
         announce(status, messages.copyFailed);
@@ -38,6 +42,7 @@ export function setupCopyButtons(
       }
       setTimeout(() => {
         button.textContent = label;
+        if (name !== null) button.setAttribute("aria-label", name);
       }, RESET_AFTER_MS);
     });
   }
