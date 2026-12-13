@@ -72,9 +72,11 @@ export const PLAN_TABLE_CLASSES = {
   caption: "sr-only",
   head: "border-b border-border bg-surface",
   columnHeader:
-    "h-10 px-4 text-xs font-medium whitespace-nowrap text-text-muted first:pl-5 last:pr-5",
+    "h-10 px-4 text-xs font-medium whitespace-nowrap text-text-muted first:sticky first:start-0 first:z-10 first:bg-surface first:pl-5 last:pr-5",
   body: "divide-y divide-border",
-  rowHeader: "px-4 py-3.5 text-left align-middle font-medium first:pl-5",
+  /** Sticky at the start edge, so each row keeps its label while the plans scroll on phones. */
+  rowHeader:
+    "sticky start-0 z-10 min-w-36 bg-canvas px-4 py-3.5 text-left align-middle font-medium first:pl-5",
   cell: "px-4 py-3.5 align-middle whitespace-nowrap last:pr-5",
 } as const;
 

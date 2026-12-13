@@ -12,8 +12,11 @@ import {
   choiceHref,
   localePrefix,
   localizedFile,
+  ROBOTS_TXT,
   SITE_PAGES,
   type SitePage,
+  SOCIAL_IMAGE,
+  sitemapXml,
   sitePath,
 } from "./site.ts";
 import { renderSiteHtml, sitePageForPath } from "./site-build.ts";
@@ -340,5 +343,101 @@ describe("markers", () => {
     const document = parse('<p data-i18n="toString">Keep</p>');
     expect(localizeDocument(document, {})).toEqual(["toString"]);
     expect(document.querySelector("p")?.textContent).toBe("Keep");
+  });
+});
+
+describe("social previews", () => {
+  it.each(
+    SITE_PAGES.flatMap((sitePage) => LOCALE_CODES.map((code) => [sitePage.file, code] as const)),
+  )("give %s in %s its own title, address, language and the shared image", (file, code) => {
+    const sitePage = page(file);
+    const document = parse(renderSiteHtml(source(sitePage), sitePage, code));
+    const meta = (key: string) =>
+      document
+        .querySelector(`meta[property="${key}"], meta[name="${key}"]`)
+        ?.getAttribute("content");
+    expect(meta("og:site_name")).toBe("Portifact");
+    expect(meta("og:type")).toBe("website");
+    expect(meta("og:url")).toBe(`https://portifact.com${sitePath(sitePage.path, code)}`);
+    expect(meta("og:locale")).toBe(code.replace("-", "_"));
+    expect(meta("og:image")).toBe(SOCIAL_IMAGE.url);
+    expect(meta("og:image:width")).toBe("1200");
+    expect(meta("og:image:height")).toBe("630");
+    expect(meta("og:image:alt")).toBe(SITE_CATALOGS[code].chrome.imageAlt);
+    expect(meta("twitter:card")).toBe("summary_large_image");
+    expect(meta("og:title")).toBeTruthy();
+    // Each tag once, so crawlers never pick a stale copy.
+    for (const key of ["og:url", "og:image", "og:title", "og:locale"]) {
+      expect(document.querySelectorAll(`meta[property="${key}"]`), key).toHaveLength(1);
+    }
+    if (sitePage.kind === "translated") {
+      expect(meta("og:title")).not.toBe("");
+      expect(document.title.endsWith("Portifact") || sitePage.path === "/").toBe(true);
+    }
+  });
+
+  it("use a monochrome 1200 by 630 image that the site serves", () => {
+    const png = readFileSync(join(WEB, "public/og-image.png"));
+    expect(png.subarray(1, 4).toString("latin1")).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(SOCIAL_IMAGE.width);
+    expect(png.readUInt32BE(20)).toBe(SOCIAL_IMAGE.height);
+    // Color type 0 is grayscale: no hue can appear in it.
+    expect(png[25]).toBe(0);
+  });
+
+  it("describe the image in every language", () => {
+    for (const code of LOCALE_CODES) {
+      expect(SITE_CATALOGS[code].chrome.imageAlt.length, code).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe("the sitemap and robots.txt", () => {
+  const xml = sitemapXml();
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+
+  it("list every indexable translated page in every language and the legal pages once", () => {
+    for (const sitePage of SITE_PAGES) {
+      if (sitePage.path === "/explore") continue;
+      const codes = sitePage.kind === "legal" ? ["en" as const] : LOCALE_CODES;
+      for (const code of codes) {
+        expect(locs, `${sitePage.file} ${code}`).toContain(
+          `https://portifact.com${sitePath(sitePage.path, code)}`,
+        );
+      }
+    }
+    const translated = SITE_PAGES.filter(
+      (sitePage) => sitePage.kind === "translated" && sitePage.path !== "/explore",
+    );
+    const legal = SITE_PAGES.filter((sitePage) => sitePage.kind === "legal");
+    expect(locs).toHaveLength(translated.length * LOCALE_CODES.length + legal.length);
+    expect(new Set(locs).size).toBe(locs.length);
+  });
+
+  it("leave out the gallery, which asks search engines not to index it", () => {
+    expect(locs.some((loc) => loc?.includes("/explore"))).toBe(false);
+    expect(source(page("explore.html"))).toContain(
+      '<meta name="robots" content="noindex,nofollow"',
+    );
+  });
+
+  it("give each translated page the same alternates as its head", () => {
+    const entry = /<url><loc>https:\/\/portifact\.com\/es\/connect<\/loc>(.*?)<\/url>/.exec(xml);
+    const hreflangs = [...(entry?.[1] ?? "").matchAll(/hreflang="([^"]+)"/g)].map((m) => m[1]);
+    expect(hreflangs).toEqual([...LOCALE_CODES, "x-default"]);
+    expect(entry?.[1]).toContain('hreflang="x-default" href="https://portifact.com/connect"');
+  });
+
+  it("is well-formed XML with the sitemap namespaces", () => {
+    const document = new DOMParser().parseFromString(xml, "application/xml");
+    expect(document.querySelector("parsererror")).toBeNull();
+    expect(xml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
+    expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+  });
+
+  it("point robots.txt at the sitemap and allow crawling", () => {
+    expect(ROBOTS_TXT).toBe(
+      "User-agent: *\nAllow: /\n\nSitemap: https://portifact.com/sitemap.xml\n",
+    );
   });
 });

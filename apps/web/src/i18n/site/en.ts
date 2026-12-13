@@ -10,6 +10,8 @@ export const en: SiteCatalog = {
     suggestionDismiss: "Dismiss",
     legalNote:
       "This document is published in English only, and the English text is the one that applies.",
+    imageAlt:
+      "The Portifact viewer showing a report with a highlighted sentence and a reviewer's comment beside it",
   },
   pages: {},
 };

@@ -12,6 +12,8 @@ export const fr: SiteCatalog = {
     suggestionDismiss: "Fermer",
     legalNote:
       "Ce document est publié uniquement en anglais, et c’est le texte anglais qui fait foi.",
+    imageAlt:
+      "La visionneuse Portifact affichant un rapport, une phrase surlignée et le commentaire d’un relecteur à côté",
   },
   pages: { ...landing, ...documents },
 };

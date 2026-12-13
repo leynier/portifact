@@ -156,22 +156,21 @@ export const landing: PageMessages = {
   "landing.lifecycle.title": "En ligne tant que c’est utile, récupérable ensuite",
   "landing.lifecycle.lead":
     "Les agents produisent beaucoup. Portifact garde le travail actif en ligne et met le reste de côté sans le perdre.",
-  "landing.lifecycle.timelineLabel":
-    "Frise chronologique. Un artifact est en ligne pendant 30 jours, et chaque mise à jour relance ces 30 jours. Il est ensuite archivé pendant six mois, durant lesquels vous pouvez le restaurer. Après cela, il est supprimé.",
   "landing.lifecycle.timeline.lastUpdate": "Dernière mise à jour",
   "landing.lifecycle.timeline.restore": "Restaurable à tout moment pendant l’archivage",
-  "landing.lifecycle.timeline.end": "7 mois plus tard",
+  "landing.lifecycle.timeline.end": "Avec l’offre Free",
   "landing.lifecycle.timeline.online": "En ligne",
   "landing.lifecycle.timeline.onlineDuration": "30 jours",
   "landing.lifecycle.timeline.archived": "Archivé",
-  "landing.lifecycle.timeline.archivedDuration": "· 6 mois",
+  "landing.lifecycle.timeline.archivedDuration":
+    '· <span data-plan-limit="archiveMonths">6 mois</span>',
   "landing.lifecycle.timeline.deleted": "Supprimé",
   "landing.lifecycle.online.title": "30 jours en ligne, renouvelés à chaque mise à jour",
   "landing.lifecycle.online.body":
     "Chaque nouvelle version relance le compteur, pour qu’un travail en cours ne disparaisse jamais en pleine relecture.",
-  "landing.lifecycle.archived.title": "Archivé pendant six mois",
+  "landing.lifecycle.archived.title": "Archivé, puis supprimé",
   "landing.lifecycle.archived.body":
-    "Les artifacts expirés passent hors ligne et ne comptent plus comme actifs, leurs fils étant conservés.",
+    'Les artifacts expirés passent hors ligne et ne comptent plus comme actifs, leurs fils étant conservés : <span data-plan-limit="archiveMonths">6 mois</span> avec l’offre Free et <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 mois</span> avec Pro et Team.',
   "landing.lifecycle.restore.title": "Restauration en une étape",
   "landing.lifecycle.restore.body":
     "Remettez-le en ligne depuis la CLI, votre agent ou le tableau de bord, à la même URL.",
@@ -259,14 +258,6 @@ export const landing: PageMessages = {
     '<a href="/mcp-compatibility" class="text-text hover:no-underline">Serveur MCP</a>',
   "landing.status.dashboard": "Tableau de bord web",
   "landing.status.accessLogs": "Journaux d’accès de vos artifacts",
-  "landing.free.eyebrow": "Offre gratuite",
-  "landing.free.title": "De la place pour du vrai travail",
-  "landing.free.lead":
-    "Les limites de chaque compte aujourd’hui. Elles pourront être ajustées à mesure que Portifact grandit.",
-  "landing.free.activeArtifacts": "artifacts actifs",
-  "landing.free.perArtifact": "par artifact",
-  "landing.free.perAccount": "par compte",
-  "landing.free.publishesPerDay": "publications par jour",
   "landing.openSource.eyebrow": "Open source",
   "landing.openSource.title": "Développé en toute transparence",
   "landing.openSource.lead":
@@ -296,7 +287,7 @@ export const landing: PageMessages = {
     "Vous seul, jusqu’à ce que vous changiez cela. Vous pouvez ouvrir un artifact à une liste d’adresses e-mail, à toutes les personnes connectées ou au public, puis le restreindre de nouveau à tout moment. Publier une nouvelle version n’élargit jamais l’audience.",
   "landing.faq.expiry.question": "Que se passe-t-il après 30 jours ?",
   "landing.faq.expiry.answer":
-    "Si vous ne l’avez pas mis à jour, l’artifact est archivé : il passe hors ligne mais est conservé six mois, et vous pouvez le restaurer dès que vous en avez besoin. Après six mois d’archivage, il est supprimé. Chaque mise à jour renouvelle les 30 jours.",
+    'Si vous ne l’avez pas mis à jour, l’artifact est archivé : il passe hors ligne mais est conservé <span data-plan-limit="archiveMonths">6 mois</span> avec l’offre Free, ou <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 mois</span> avec Pro et Team, et vous pouvez le restaurer dès que vous en avez besoin. À la fin de cette période, il est supprimé. Chaque mise à jour renouvelle les 30 jours.',
   "landing.faq.comments.question":
     "Mon agent peut-il agir sur les commentaires des relecteurs en toute sécurité ?",
   "landing.faq.comments.answer":
@@ -370,4 +361,34 @@ export const landing: PageMessages = {
   "landing.faq.data.question": "Une page publiée peut-elle enregistrer des données ?",
   "landing.faq.data.answer":
     'Oui. Chaque artifact peut garder des collections de petits documents JSON que ses propres pages lisent et écrivent avec le script de Portifact, une fois que le visiteur l’autorise. Les pages ne peuvent exécuter ni SQL ni code serveur. Vous et votre agent lisez, exportez et effacez les données depuis la CLI ou le serveur MCP, et le tableau de bord les affiche aussi. Voir <a href="#data" class="text-text">Données d’artifact</a>.',
+  "landing.install.copyUnix": "Copier, commande pour macOS et Linux",
+  "landing.install.copyWindows": "Copier, commande pour Windows PowerShell",
+  "landing.install.copySkill": "Copier, commande du skill pour agents",
+  "landing.install.copyMcp": "Copier, adresse du serveur MCP",
+  "landing.hero.quickMcp": "Serveur MCP",
+  "landing.examples": "Voir des exemples publics",
+  "landing.lifecycle.timelineText":
+    'Frise chronologique de l’offre Free. Un artifact est en ligne pendant 30 jours, et chaque mise à jour relance ces 30 jours. Il est ensuite archivé pendant <span data-plan-limit="archiveMonths">6 mois</span>, durant lesquels vous pouvez le restaurer. Après cela, il est supprimé.',
+  "landing.faq.reviewers.question": "Les relecteurs ont-ils besoin d’un compte ?",
+  "landing.faq.reviewers.answer":
+    "Pour commenter, oui : les relecteurs se connectent avec Google, GitHub ou un code envoyé par e-mail, et le compte est gratuit. Les personnes que vous ajoutez par e-mail ouvrent l’artifact en se connectant avec cette adresse. Tout le monde peut ouvrir un artifact public sans compte et, avec les offres qui proposent les liens de partage, toute personne disposant d’un lien peut le lire sans compte, mais aucune des deux ne peut commenter.",
+  "landing.faq.upgrade.question": "Comment payer ou changer d’offre ?",
+  "landing.faq.upgrade.answer":
+    'Il n’y a pas encore de paiement en ligne. Pour obtenir une offre payante, écrivez à <a href="mailto:hello@portifact.com" class="text-text">hello@portifact.com</a>. Avant que vous payiez, nous envoyons une confirmation écrite avec l’offre, le prix, les dates, le moyen de paiement et les conditions de remboursement, et nous activons l’offre dès réception du paiement. Les offres ne se renouvellent pas automatiquement. Comparez-les dans <a href="#plans" class="text-text">Offres</a>.',
+  "landing.faq.workspaces.question":
+    "Mon équipe peut-elle travailler dans un espace de travail partagé ?",
+  "landing.faq.workspaces.answer":
+    "Oui, avec les offres Team et Enterprise. Un espace de travail possède des artifacts en commun, et chaque membre a un rôle : les administrateurs gèrent les membres et les paramètres, les éditeurs publient et gèrent tous les artifacts, et les membres lisent et commentent ce qui est partagé avec eux. Nous créons les espaces de travail sur demande ; vous ne pouvez pas encore en créer un vous-même.",
+  "landing.faq.domains.question": "Puis-je utiliser mon propre domaine ou ma marque ?",
+  "landing.faq.domains.answer":
+    "Oui, avec les offres payantes. Avec Pro et Team, un artifact peut aussi être servi depuis un nom de domaine que vous contrôlez, comme docs.example.com, en plus de son adresse Portifact. La personnalisation affiche votre nom, votre logo, votre couleur d’accent et votre lien dans la barre Portifact, qui indique toujours que la page est hébergée sur Portifact et affiche sa véritable adresse.",
+  "landing.faq.export.question": "Comment exporter mes données ou supprimer mon compte ?",
+  "landing.faq.export.answer":
+    'Téléchargez vos données gratuitement depuis la page « Télécharger vos données » du tableau de bord ou avec <code class="font-mono">portifact export</code>. Les données d’un artifact s’exportent à part, avec <code class="font-mono">portifact data export</code> ou le serveur MCP. Pour partir, supprimez votre compte depuis la page Paramètres du tableau de bord ; il faut une connexion récente, et c’est irréversible.',
+  "landing.faq.storage.question": "Où mes données sont-elles stockées ?",
+  "landing.faq.storage.answer":
+    'Chez Cloudflare. Aujourd’hui, nos bases de données et les fichiers des artifacts sont stockés dans l’emplacement de Cloudflare dans l’ouest de l’Amérique du Nord, et le service standard n’impose contractuellement aucun lieu de stockage. Avec l’offre Enterprise, nous pouvons créer sur demande un espace de travail dont le contenu stocké reste dans l’Union européenne. La <a href="/privacy" class="text-text">Politique de confidentialité</a> donne les détails.',
+  "landing.faq.selfHost.question": "Puis-je héberger Portifact moi-même ?",
+  "landing.faq.selfHost.answer":
+    'Oui. Le code source est publié sous la GNU AGPL v3.0, et les copies auto-hébergées ont toutes les fonctionnalités, sans clé de licence. Il fonctionne sur Cloudflare Workers, D1 et R2 ; le code et sa documentation sont sur <a href="https://github.com/leynier/portifact" class="text-text">GitHub</a>. Les conditions d’utilisation ne couvrent que le service hébergé.',
 };

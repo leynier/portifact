@@ -9,11 +9,11 @@ export const documents: PageMessages = {
   "connect.connector": "Adicione um conector personalizado com esta URL do servidor.",
   "connect.demo": "Tour de um minuto",
   "connect.publish":
-    "Publique uma proposta privada. Peça o link ao agente e convide alguém para revisar.",
+    "Publique um artifact privado a partir do seu agente. Ele aparece no seu painel com o acesso, a expiração e a atividade recente.",
   "connect.review":
-    "Selecione uma frase e sugira uma alternativa mais clara. O original continua visível.",
+    "Os revisores selecionam um texto na página para comentar. Comentários que se sobrepõem abrem juntos na barra lateral.",
   "connect.update":
-    "Peça ao agente um resumo dos comentários. Confirme a alteração, publique a nova versão e confira o mesmo link.",
+    "Peça ao seu agente para ler as conversas, respondê-las e publicar a próxima versão no mesmo link.",
   "connect.play": "Reproduzir",
   "connect.pause": "Pausar",
   "connect.restart": "Reiniciar",
@@ -105,4 +105,16 @@ export const documents: PageMessages = {
   "mcp.footer.privacy": "Privacidade",
   "mcp.footer.acceptableUse": "Uso aceitável",
   "mcp.footer.dpa": "Tratamento de dados",
+  "connect.meta.title": "Conecte seu agente: Portifact",
+  "connect.copyClaudeCode": "Copiar, comando do Claude Code",
+  "connect.copyCodex": "Copiar, comandos do Codex CLI",
+  "connect.copyCursor": "Copiar, configuração do Cursor",
+  "connect.copyConnector": "Copiar, URL do servidor para ChatGPT e Claude.ai",
+  "connect.publishAlt":
+    "A lista de artifacts do painel do Portifact com quatro artifacts, cada um com o acesso, o estado, a data de expiração e a atividade recente.",
+  "connect.reviewAlt":
+    "O visualizador do Portifact no protótipo de checkout, com dois destaques de comentários sobrepostos e as duas conversas abertas na barra lateral de comentários.",
+  "connect.updateAlt":
+    "O visualizador do Portifact no relatório de migração de faturamento, com uma frase destacada, a pergunta de um revisor sobre ela e a resposta do proprietário na barra lateral de comentários.",
+  "gallery.meta.title": "Galeria pública: Portifact",
 };

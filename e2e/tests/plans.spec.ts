@@ -23,7 +23,7 @@ test("the landing shows the plans from its navigation, accessible in both themes
   await expect(section.getByRole("article")).toHaveCount(4);
   const pro = section.getByRole("article", { name: "Pro" });
   await expect(pro).toContainText("$2");
-  await expect(pro.getByRole("link", { name: "Request access to the Pro plan" })).toHaveAttribute(
+  await expect(pro.getByRole("link", { name: "Request by email, Pro plan" })).toHaveAttribute(
     "href",
     planRequestHref("pro"),
   );
@@ -57,7 +57,7 @@ test("the landing's plans are prerendered in every language", async ({ page }) =
   await page.goto(`${SITE_ORIGIN}/es/`);
   const section = page.locator("section#plans");
   await expect(
-    section.getByRole("link", { name: "Solicitar acceso al plan Team" }),
+    section.getByRole("link", { name: "Solicitar por correo, plan Team" }),
   ).toHaveAttribute("href", planRequestHref("team"));
   await expect(section.getByRole("table", { name: "Límites de cada plan" })).toBeVisible();
   await expect(

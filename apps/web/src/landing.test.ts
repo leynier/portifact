@@ -224,6 +224,102 @@ describe("landing page", () => {
     expect(cta).toContain('href="https://app.portifact.com/"');
   });
 
+  it("puts a quick start under the hero's actions: the install command, the MCP address and the connect page", () => {
+    const hero = /<section[^>]*aria-labelledby="hero-title"[\s\S]*?<figure\b/.exec(html)?.[0] ?? "";
+    const quick = /<div\b[^>]*data-quick-start[\s\S]*?<\/a>\s*<\/div>/.exec(hero)?.[0] ?? "";
+    expect(quick).toContain(">curl -fsSL https://portifact.com/install | bash</code>");
+    expect(quick).toContain(">https://app.portifact.com/mcp</code>");
+    expect(quick).toContain('data-copy-target="hero-install"');
+    expect(quick).toContain('data-copy-target="hero-mcp-url"');
+    expect(quick).toMatch(/<a href="\/connect"[^>]*><span[^>]*>Connect your agent<\/span>/);
+    // Sign-in stays the primary action, before the quick start.
+    expect(hero.indexOf("landing.hero.signIn")).toBeLessThan(hero.indexOf("data-quick-start"));
+  });
+
+  it("gives the MCP tab a copy button for the address and a link to the connect page", () => {
+    const panel =
+      /<div role="tabpanel" id="panel-mcp"[\s\S]*?<!-- Dashboard panel -->/.exec(html)?.[0] ?? "";
+    expect(panel).toContain('<code id="tab-mcp-url"');
+    expect(panel).toContain('data-copy-target="tab-mcp-url"');
+    expect(panel).toContain('href="/connect"');
+  });
+
+  it("names every copy button distinctly, starting with its visible label", () => {
+    const buttons = [
+      ...html.matchAll(/<button\b([^>]*data-copy-target="[^"]+"[^>]*)>([^<]*)<\/button>/gs),
+    ];
+    expect(buttons.length).toBeGreaterThanOrEqual(7);
+    const names = new Map<string, string>();
+    for (const [, attributes = "", label = ""] of buttons) {
+      const target = /data-copy-target="([^"]+)"/.exec(attributes)?.[1] ?? "";
+      const name = /aria-label="([^"]+)"/.exec(attributes)?.[1] ?? label.trim();
+      expect(name.startsWith(label.trim()), target).toBe(true);
+      names.set(target, name);
+    }
+    // Copy buttons of different texts never share a name; the same text may.
+    const byText = new Map<string, string>();
+    for (const [target, name] of names) {
+      const text = new RegExp(`id="${target}"[^>]*>([^<]*)<`).exec(html)?.[1] ?? "";
+      const known = byText.get(name);
+      if (known !== undefined) expect(known, name).toBe(text);
+      byText.set(name, text);
+    }
+  });
+
+  it("hides the step numbers of ordered lists from assistive technology, which counts them", () => {
+    for (const list of html.matchAll(/<ol\b[\s\S]*?<\/ol>/g)) {
+      for (const number of list[0].matchAll(/<span\b([^>]*)>\d<\/span>/g)) {
+        expect(number[1]).toContain('aria-hidden="true"');
+      }
+    }
+  });
+
+  it("gives every FAQ entry an id and answers the questions people ask before they start", () => {
+    const faq = /<section id="faq"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const entries = [...faq.matchAll(/<details\b([^>]*)>/g)].map((m) => m[1] ?? "");
+    const ids = entries.map((attributes) => /\bid="([^"]+)"/.exec(attributes)?.[1]);
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of [
+      "faq-upgrade",
+      "faq-reviewers",
+      "faq-storage",
+      "faq-self-host",
+      "faq-export",
+      "faq-workspaces",
+      "faq-domains",
+    ]) {
+      expect(ids, id).toContain(id);
+    }
+    expect(faq).toContain('href="mailto:hello@portifact.com"');
+    expect(faq).toMatch(/no checkout/i);
+    expect(faq).toMatch(/European Union/);
+    expect(faq).toMatch(/GNU AGPL v3\.0/);
+  });
+
+  it("links the public gallery under the hero and after the use cases", () => {
+    const afterHero = /<\/figure>\s*<p\b[^>]*>\s*<a href="\/explore"/.test(html);
+    expect(afterHero).toBe(true);
+    const useCases = /<section id="use-cases"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(useCases).toMatch(/<a href="\/explore"[\s\S]*?See public examples/);
+  });
+
+  it("says the archive length is the Free plan's and longer on paid plans", () => {
+    const lifecycle = /<section id="lifecycle"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(lifecycle).not.toMatch(/six months/);
+    expect(lifecycle).toMatch(/Free plan/);
+    expect(lifecycle).toContain('data-plan-limit-plan="pro"');
+    const expiry = /<details id="faq-expiry"[\s\S]*?<\/details>/.exec(html)?.[0] ?? "";
+    expect(expiry).toContain('data-plan-limit="archiveMonths"');
+    expect(expiry).toContain('data-plan-limit-plan="pro"');
+  });
+
+  it("lays the agent logos out as a centered wrapping row on phones", () => {
+    const list = /<ul\b[^>]*aria-labelledby="agents-title"/.exec(html)?.[0] ?? "";
+    expect(list).toMatch(/\bflex flex-wrap justify-center\b/);
+    expect(list).toMatch(/\bsm:grid\b/);
+  });
+
   it("labels every copy button with an existing target", () => {
     for (const match of html.matchAll(/data-copy-target="([^"]+)"/g)) {
       expect(html).toContain(`id="${match[1]}"`);
