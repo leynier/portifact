@@ -28,7 +28,7 @@ function ConnectApp() {
   const copy = {
     copiedLabel: t("copy.copied"),
     onCopied: () => announce(t("copy.done")),
-    onCopyFailed: () => announce(t("copy.failed")),
+    onCopyFailed: () => announce(t("copy.failed"), "error"),
   };
   return (
     <Panel id="connect" title={t("apps.connect.title")} description={t("apps.connect.hint")}>

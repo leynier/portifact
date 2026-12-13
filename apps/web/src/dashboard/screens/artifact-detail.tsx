@@ -173,7 +173,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
 
   const action = useMutation({
     mutationFn: (kind: LifecycleAction) => api.lifecycle(artifact.id, kind),
-    onMutate: () => announce(t("detail.working")),
+    onMutate: () => announce(t("detail.working"), "info"),
     onSuccess: async (result, kind) => {
       await queryClient.invalidateQueries({ queryKey: ARTIFACTS_QUERY });
       if (kind === "delete") {
@@ -322,7 +322,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
           copyLabel={t("detail.copyLink")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("detail.linkCopied"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
           actions={
             servable ? (
               <>

@@ -142,7 +142,7 @@ function CreatedLink({ created, onDone }: { created: ShareLinkCreated; onDone():
         copyLabel={t("shareLinks.created.copy")}
         copiedLabel={t("copy.copied")}
         onCopied={() => announce(t("copy.done"))}
-        onCopyFailed={() => announce(t("copy.failed"))}
+        onCopyFailed={() => announce(t("copy.failed"), "error")}
       />
     </Callout>
   );

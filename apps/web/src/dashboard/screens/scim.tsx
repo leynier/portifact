@@ -80,7 +80,7 @@ function ScimBody({ space, overview }: { space: WorkspaceSpace; overview: ScimOv
   const copy = {
     copiedLabel: t("copy.copied"),
     onCopied: () => announce(t("copy.done")),
-    onCopyFailed: () => announce(t("copy.failed")),
+    onCopyFailed: () => announce(t("copy.failed"), "error"),
   };
   const emails = useMutation({
     mutationFn: (on: boolean) => api.saveScim(space.slug, { invitationEmails: on }),

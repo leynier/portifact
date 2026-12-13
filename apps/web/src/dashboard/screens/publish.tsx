@@ -729,7 +729,7 @@ function Done({
           copyLabel={t("detail.copyLink")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("detail.linkCopied"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
         />
         {isNew && artifact.data ? <ReadinessHint artifact={artifact.data} /> : null}
       </div>

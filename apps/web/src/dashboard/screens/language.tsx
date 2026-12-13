@@ -41,7 +41,7 @@ export function LanguageChoice({ variant }: { variant: "field" | "compact" | "si
   const save = useMutation({
     mutationFn: (code: LocaleCode) => api.updateAccountSettings({ locale: code }),
     onSuccess: (next) => queryClient.setQueryData(SETTINGS_QUERY, next),
-    onError: () => announce(t("language.saveFailed")),
+    onError: () => announce(t("language.saveFailed"), "error"),
   });
 
   const choose = async (code: LocaleCode) => {
@@ -49,7 +49,7 @@ export function LanguageChoice({ variant }: { variant: "field" | "compact" | "si
     try {
       await setLocale(code);
     } catch {
-      announce(t("language.loadFailed"));
+      announce(t("language.loadFailed"), "error");
       return;
     }
     // `t` reads the active catalog, which is the new language now.

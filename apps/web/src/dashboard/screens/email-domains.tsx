@@ -205,7 +205,7 @@ function DomainItem({
     copyLabel: t("domains.records.copy"),
     copiedLabel: t("copy.copied"),
     onCopied: () => announce(t("copy.done")),
-    onCopyFailed: () => announce(t("copy.failed")),
+    onCopyFailed: () => announce(t("copy.failed"), "error"),
   };
   const failure = verify.error ?? remove.error;
   return (

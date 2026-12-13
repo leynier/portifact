@@ -476,12 +476,12 @@ function RowActions({ artifact }: { artifact: ArtifactListItem }) {
   const copy = () => {
     const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
     if (!clipboard) {
-      announce(t("copy.failed"));
+      announce(t("copy.failed"), "error");
       return;
     }
     clipboard.writeText(artifact.url).then(
       () => announce(t("detail.linkCopied")),
-      () => announce(t("copy.failed")),
+      () => announce(t("copy.failed"), "error"),
     );
   };
   return (
@@ -523,7 +523,7 @@ function FirstPublish({ workspace }: { workspace: string | undefined }) {
   const t = useT();
   const announce = useAnnounce();
   const copied = () => announce(t("copy.done"));
-  const failed = () => announce(t("copy.failed"));
+  const failed = () => announce(t("copy.failed"), "error");
   const copy = { copiedLabel: t("copy.copied"), onCopied: copied, onCopyFailed: failed };
   const mcpUrl = `${window.location.origin}/mcp`;
   return (
