@@ -3,15 +3,17 @@
 // result before anything is uploaded, then upload with progress, cancel and resume. A new version
 // of an existing artifact is published on its current version, so a concurrent publish elsewhere
 // surfaces as a conflict instead of being overwritten.
-import type {
-  ArtifactSummary,
-  ArtifactType,
-  CommittedPublish,
-  OwnerView,
-  PreparedPublish,
-  PublishRequest,
+import {
+  type AccessMode,
+  type ArtifactSummary,
+  type ArtifactType,
+  type CommittedPublish,
+  DEFAULT_POLICY,
+  type OwnerView,
+  type PreparedPublish,
+  type PublishRequest,
 } from "@portifact/contracts";
-import { DEFAULT_ENTRY } from "@portifact/domain";
+import { DEFAULT_ENTRY, policyDefaultAccess } from "@portifact/domain";
 import {
   Button,
   backLinkClasses,
@@ -46,7 +48,9 @@ import {
   FileText,
   FolderOpen,
   MessageSquareText,
+  RefreshCw,
   RotateCcw,
+  Share2,
   Upload,
   X,
 } from "lucide-react";
@@ -63,20 +67,21 @@ import {
   UploadCancelled,
   type UploadProgress,
 } from "../publish/upload.ts";
-import { type Space, spaceCan, useReadySpace } from "../space.tsx";
+import { type Space, spaceCan, useOwnerPolicy, useReadySpace } from "../space.tsx";
 import { useDocumentTitle } from "../use-document-title.ts";
-import { artifactQuery } from "./artifact-detail.tsx";
+import { artifactQuery, ReadinessHint } from "./artifact-detail.tsx";
 import { ARTIFACTS_QUERY, errorMessage } from "./artifact-list.tsx";
+import { SETTINGS_QUERY } from "./settings.tsx";
 import { RoleNotice, SpaceBadge } from "./space-parts.tsx";
-import { usageQuery } from "./usage.tsx";
+import { usageQuery, useUsage } from "./usage.tsx";
 
 /** Where a pasted document is published, by type. */
-export const PASTED_FILE: Record<Exclude<ArtifactType, "site">, string> = {
+export const PASTED_FILE: Record<DocumentType, string> = {
   markdown: "document.md",
   text: "document.txt",
 };
 
-const DOCUMENT_ACCEPT: Record<Exclude<ArtifactType, "site">, string> = {
+const DOCUMENT_ACCEPT: Record<DocumentType, string> = {
   markdown: ".md,.markdown,text/markdown",
   text: ".txt,text/plain",
 };
@@ -84,27 +89,37 @@ const DOCUMENT_ACCEPT: Record<Exclude<ArtifactType, "site">, string> = {
 /** At most this often a progress bar re-renders while bytes stream. */
 const PROGRESS_INTERVAL_MS = 100;
 
+/** What the review shows and the upload sends, kept from the review through a failure. */
+interface Reviewed {
+  manifest: BrowserManifest;
+  name: string;
+  key: string;
+  /** The text was written or pasted here, so going back edits it. */
+  pasted: boolean;
+  /** The one file chosen for a site, by its own name, before it became the entry page. */
+  original?: string | undefined;
+  /** The file that switched the type from site to a document, to say so in the review. */
+  switched?: { file: string; type: DocumentType } | undefined;
+}
+
+type DocumentType = Exclude<ArtifactType, "site">;
+
 type Stage =
   | { step: "choose"; error?: unknown }
   | { step: "building"; progress?: ManifestProgress }
-  | { step: "review"; manifest: BrowserManifest; name: string; key: string }
-  | {
-      step: "uploading";
-      manifest: BrowserManifest;
-      name: string;
-      key: string;
-      phase: PublishPhase;
-      progress?: UploadProgress;
-    }
-  | {
-      step: "failed";
-      manifest: BrowserManifest;
-      name: string;
-      key: string;
-      error: unknown;
-      prepared?: PreparedPublish | undefined;
-    }
+  | ({ step: "review" } & Reviewed)
+  | ({ step: "uploading"; phase: PublishPhase; progress?: UploadProgress } & Reviewed)
+  | ({ step: "failed"; error: unknown; prepared?: PreparedPublish | undefined } & Reviewed)
   | { step: "done"; committed: CommittedPublish; name: string };
+
+/** The document type a single file names by its extension, if it is a document. */
+export function documentTypeOf(fileName: string): DocumentType | undefined {
+  if (/\.(md|markdown)$/i.test(fileName)) return "markdown";
+  if (/\.txt$/i.test(fileName)) return "text";
+  return undefined;
+}
+
+const isHtml = (fileName: string) => /\.html?$/i.test(fileName);
 
 /** Calls `update` at most every interval, and always for the last value. */
 function useThrottled<T>(update: (value: T) => void): (value: T, force?: boolean) => void {
@@ -182,11 +197,14 @@ export function PublishVersionScreen() {
         <PageHeader title={t("detail.error.title")} />
         <Callout
           tone="error"
-          title={t("detail.error.title")}
+          title={errorMessage(t, artifact.error)}
           icon={<CircleAlert className="size-5" />}
-        >
-          {errorMessage(t, artifact.error)}
-        </Callout>
+          action={
+            <Button icon={<RefreshCw className="size-4" />} onClick={() => artifact.refetch()}>
+              {t("action.retry")}
+            </Button>
+          }
+        />
       </>
     );
   }
@@ -249,7 +267,6 @@ function FlowSteps({ stage }: { stage: Stage["step"] }) {
 function PublishFlow({ base }: { base?: ArtifactSummary }) {
   const t = useT();
   const formatBytes = useFormatBytes();
-  const formatDate = useFormatDate();
   const announce = useAnnounce();
   const queryClient = useQueryClient();
   const { api, manifests, storage } = useDashboard();
@@ -280,6 +297,7 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
       void start(
         { kind: "text", text: value.text, fileName: PASTED_FILE[value.type] },
         t("publish.untitled"),
+        { pasted: true },
       );
     },
   });
@@ -288,8 +306,13 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
     useCallback((progress: ManifestProgress) => setStage({ step: "building", progress }), []),
   );
 
-  const start = async (source: ManifestSource, fallbackName: string) => {
-    const { type, entry, name } = form.state.values;
+  const start = async (
+    source: ManifestSource,
+    fallbackName: string,
+    from: Pick<Reviewed, "pasted" | "original" | "switched"> = { pasted: false },
+  ) => {
+    const { entry, name } = form.state.values;
+    const type = from.switched?.type ?? form.state.values.type;
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
@@ -311,6 +334,7 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
         manifest,
         name: base?.name ?? (name.trim() || fallbackName || t("publish.untitled")),
         key: crypto.randomUUID(),
+        ...from,
       });
     } catch (error) {
       if (error instanceof BuildCancelled) {
@@ -322,6 +346,22 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
     }
   };
 
+  /**
+   * One document chosen while the type is site would be published as the entry page; it is
+   * published as the document it is instead, and the change is said out loud.
+   */
+  const singleFile = (files: readonly { name: string }[], folder: boolean) => {
+    const [only] = files;
+    if (folder || files.length !== 1 || !only || form.state.values.type !== "site") {
+      return {};
+    }
+    const type = base ? undefined : documentTypeOf(only.name);
+    if (!type) return { original: only.name };
+    form.setFieldValue("type", type);
+    announce(t("publish.typeSwitched", { file: only.name, type: t(`type.${type}`) }));
+    return { switched: { file: only.name, type } };
+  };
+
   const pickFiles = (files: File[], folder: boolean) =>
     start(
       {
@@ -330,6 +370,7 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
         files: files.map((file) => ({ path: file.webkitRelativePath || file.name, blob: file })),
       },
       defaultName(files, folder),
+      { pasted: false, ...singleFile(files, folder) },
     );
   /** Dropped files keep the paths inside what was dropped; one ZIP is read as an archive. */
   const pickDropped = ({ files, folder }: DroppedItems) => {
@@ -340,10 +381,11 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
       return;
     }
     const chosen = type === "site" ? files : files.slice(0, 1);
+    const asFolder = type === "site" && folder;
     void start(
       {
         kind: "files",
-        folder: type === "site" && folder,
+        folder: asFolder,
         files: chosen.map((entry) => ({ path: entry.path, blob: entry.file })),
       },
       folder
@@ -352,6 +394,13 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
             chosen.map((e) => e.file),
             false,
           ),
+      {
+        pasted: false,
+        ...singleFile(
+          chosen.map((entry) => ({ name: entry.path.split("/").pop() ?? entry.path })),
+          asFolder,
+        ),
+      },
     );
   };
 
@@ -368,14 +417,11 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
     ),
   );
 
-  const publish = async (
-    review: { manifest: BrowserManifest; name: string; key: string },
-    resume?: PreparedPublish,
-  ) => {
+  const publish = async (review: Reviewed, resume?: PreparedPublish) => {
     const abort = new AbortController();
     controller.current = abort;
-    const { manifest, name, key } = review;
-    const kept = { manifest, name, key };
+    const { manifest, name, key, pasted, original, switched } = review;
+    const kept: Reviewed = { manifest, name, key, pasted, original, switched };
     const request: PublishRequest = {
       ...(base ? { artifactId: base.id } : {}),
       type: manifest.type,
@@ -421,7 +467,7 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
     } catch (error) {
       if (error instanceof UploadCancelled || abort.signal.aborted) {
         announce(t("publish.uploadCancelled"));
-        setStage({ step: "review", manifest, name, key: crypto.randomUUID() });
+        setStage({ step: "review", ...kept, key: crypto.randomUUID() });
         return;
       }
       setStage({ step: "failed", ...kept, error, prepared: preparedOf(error) });
@@ -429,10 +475,27 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
   };
 
   const cancel = () => controller.current?.abort();
-  const startOver = () => {
+  /** Back to the first step with everything chosen there kept: the text, the name, the type. */
+  const backToChoose = () => setStage({ step: "choose" });
+  const another = () => {
     form.reset();
     setStage({ step: "choose" });
   };
+
+  // Each new step takes focus at its heading (the result at its message), so keyboard and
+  // screen reader users land on what changed; the first render keeps the page's own focus.
+  const stageHeading = useRef<HTMLElement | null>(null);
+  const focusTarget = useCallback((node: HTMLElement | null) => {
+    stageHeading.current = node;
+  }, []);
+  const firstStage = useRef(true);
+  useEffect(() => {
+    if (firstStage.current) {
+      firstStage.current = false;
+      return;
+    }
+    stageHeading.current?.focus();
+  }, [stage.step]);
 
   const content = renderStage();
   return (
@@ -450,7 +513,12 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
           aria-labelledby="building-heading"
           className="flex flex-col gap-4 rounded-lg border border-border bg-canvas p-5 shadow-sm"
         >
-          <h2 id="building-heading" className="text-lg font-semibold tracking-tight">
+          <h2
+            id="building-heading"
+            ref={focusTarget}
+            tabIndex={-1}
+            className="text-lg font-semibold tracking-tight focus:outline-none"
+          >
             {t("publish.building")}
           </h2>
           <ProgressBar
@@ -481,66 +549,25 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
           stage={stage}
           base={base}
           owner={owner}
+          headingRef={focusTarget}
           onPublish={() => void publish(stage)}
           onResume={() =>
             stage.step === "failed" ? void publish(stage, stage.prepared) : undefined
           }
           onCancel={cancel}
-          onBack={startOver}
+          onBack={backToChoose}
         />
       );
     }
 
     if (stage.step === "done") {
-      const { committed } = stage;
       return (
-        <div className="flex flex-col gap-6 rounded-lg border border-border bg-canvas p-5 shadow-sm sm:p-6">
-          <Callout
-            tone="success"
-            title={t("publish.done.title", { number: committed.versionNumber })}
-            icon={<CircleCheck className="size-5" />}
-          >
-            <p>
-              {committed.expiresAt === null
-                ? t("publish.done.pinned", { url: committed.url })
-                : t("publish.done.body", {
-                    url: committed.url,
-                    date: formatDate(committed.expiresAt),
-                  })}
-            </p>
-          </Callout>
-          <CopyField
-            label={t("detail.link")}
-            value={committed.url}
-            href={committed.url}
-            copyLabel={t("detail.copyLink")}
-            copiedLabel={t("copy.copied")}
-            onCopied={() => announce(t("detail.linkCopied"))}
-            onCopyFailed={() => announce(t("copy.failed"))}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Link
-              to="/artifacts/$artifactId"
-              params={{ artifactId: committed.artifactId }}
-              className={buttonClasses({ intent: "primary" })}
-            >
-              {t("publish.done.open")}
-            </Link>
-            {/* A full page load, so the viewer gets its own policy (frames of this artifact only). */}
-            <a
-              href={`/view/${encodeURIComponent(committed.artifactId)}`}
-              className={buttonClasses()}
-            >
-              <MessageSquareText aria-hidden="true" className="size-4" />
-              {t("publish.done.review")}
-            </a>
-            {base ? null : (
-              <Button intent="ghost" onClick={startOver}>
-                {t("publish.done.another")}
-              </Button>
-            )}
-          </div>
-        </div>
+        <Done
+          committed={stage.committed}
+          isNew={base === undefined}
+          focusRef={focusTarget}
+          onAnother={another}
+        />
       );
     }
 
@@ -548,6 +575,13 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
       <form.AppForm>
         <form.Form label={t("publish.step.choose")}>
           <div className="flex flex-col gap-6 rounded-lg border border-border bg-canvas p-5 shadow-sm sm:p-6">
+            <h2
+              ref={focusTarget}
+              tabIndex={-1}
+              className="text-lg font-semibold tracking-tight focus:outline-none"
+            >
+              {t("publish.step.choose")}
+            </h2>
             {stage.error ? (
               <Callout
                 tone="error"
@@ -647,6 +681,92 @@ function PublishFlow({ base }: { base?: ArtifactSummary }) {
   }
 }
 
+/** The result: the link, and for a new artifact who can open it yet and where to share it. */
+function Done({
+  committed,
+  isNew,
+  focusRef,
+  onAnother,
+}: {
+  committed: CommittedPublish;
+  isNew: boolean;
+  focusRef(node: HTMLElement | null): void;
+  onAnother(): void;
+}) {
+  const t = useT();
+  const formatDate = useFormatDate();
+  const announce = useAnnounce();
+  const { api } = useDashboard();
+  // Only to say who can open a new artifact yet; the result stands without it.
+  const artifact = useQuery({
+    queryKey: artifactQuery(committed.artifactId),
+    queryFn: () => api.getArtifact(committed.artifactId),
+    enabled: isNew,
+  });
+  return (
+    <div className="flex flex-col gap-6 rounded-lg border border-border bg-canvas p-5 shadow-sm sm:p-6">
+      <div ref={focusRef} tabIndex={-1} className="focus:outline-none">
+        <Callout
+          tone="success"
+          title={t("publish.done.title", { number: committed.versionNumber })}
+          icon={<CircleCheck className="size-5" />}
+        >
+          <p>
+            {committed.expiresAt === null
+              ? t("publish.done.pinned", { url: committed.url })
+              : t("publish.done.body", {
+                  url: committed.url,
+                  date: formatDate(committed.expiresAt),
+                })}
+          </p>
+        </Callout>
+      </div>
+      <div className="flex flex-col gap-2">
+        <CopyField
+          label={t("detail.link")}
+          value={committed.url}
+          href={committed.url}
+          copyLabel={t("detail.copyLink")}
+          copiedLabel={t("copy.copied")}
+          onCopied={() => announce(t("detail.linkCopied"))}
+          onCopyFailed={() => announce(t("copy.failed"))}
+        />
+        {isNew && artifact.data ? <ReadinessHint artifact={artifact.data} /> : null}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Link
+          to="/artifacts/$artifactId"
+          params={{ artifactId: committed.artifactId }}
+          className={buttonClasses({ intent: "primary" })}
+        >
+          {t("publish.done.open")}
+        </Link>
+        {isNew ? (
+          <Link
+            to="/artifacts/$artifactId"
+            params={{ artifactId: committed.artifactId }}
+            hash="sharing"
+            className={buttonClasses()}
+          >
+            <Share2 aria-hidden="true" className="size-4" />
+            {t("publish.done.share")}
+          </Link>
+        ) : null}
+        {/* A full page load, so the viewer gets its own policy (frames of this artifact only). */}
+        <a href={`/view/${encodeURIComponent(committed.artifactId)}`} className={buttonClasses()}>
+          <MessageSquareText aria-hidden="true" className="size-4" />
+          {t("publish.done.review")}
+        </a>
+        {isNew ? (
+          <Button intent="ghost" onClick={onAnother}>
+            {t("publish.done.another")}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 interface SiteSourcesProps {
   entryField: ReactNode;
   onFiles(files: File[]): void;
@@ -697,6 +817,7 @@ function Review({
   stage,
   base,
   owner,
+  headingRef,
   onPublish,
   onResume,
   onCancel,
@@ -705,6 +826,7 @@ function Review({
   stage: ReviewStage;
   base: ArtifactSummary | undefined;
   owner: OwnerView | Space;
+  headingRef(node: HTMLElement | null): void;
   onPublish(): void;
   onResume(): void;
   onCancel(): void;
@@ -713,14 +835,44 @@ function Review({
   const t = useT();
   const formatBytes = useFormatBytes();
   const { manifest, name } = stage;
+  const start = useNewArtifactStart(owner, base === undefined);
+  const back = stage.pasted ? t("publish.review.editText") : t("publish.review.back");
+  // A single file that is not a page is still published as the entry page of a site.
+  const notHtml =
+    manifest.type === "site" && stage.original !== undefined && !isHtml(stage.original)
+      ? stage.original
+      : undefined;
   return (
     <section
       aria-labelledby="review-heading"
       className="flex flex-col gap-6 rounded-lg border border-border bg-canvas p-5 shadow-sm sm:p-6"
     >
-      <h2 id="review-heading" className="text-lg font-semibold tracking-tight">
+      <h2
+        id="review-heading"
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-lg font-semibold tracking-tight focus:outline-none"
+      >
         {t("publish.step.review")}
       </h2>
+      {stage.switched ? (
+        <Callout
+          live={false}
+          title={t("publish.typeSwitched", {
+            file: stage.switched.file,
+            type: t(`type.${stage.switched.type}`),
+          })}
+          icon={<FileText className="size-5" />}
+        />
+      ) : null}
+      {notHtml ? (
+        <Callout
+          title={t("publish.review.notHtml.title", { entry: manifest.entrypoint })}
+          icon={<CircleAlert className="size-5" />}
+        >
+          {t("publish.review.notHtml.body", { file: notHtml })}
+        </Callout>
+      ) : null}
       <DetailList
         items={[
           { term: t("publish.name.label"), detail: name },
@@ -739,12 +891,20 @@ function Review({
           { term: t("space.label"), detail: <SpaceBadge owner={owner} /> },
           {
             term: t("publish.review.access"),
-            detail: base
-              ? t("publish.review.accessVersion", { mode: t(`access.${base.accessMode}`) })
-              : owner.kind === "workspace"
-                ? t("publish.review.accessNewWorkspace", { workspace: owner.name })
-                : t("publish.review.accessNew"),
+            detail: base ? (
+              t("publish.review.accessVersion", { mode: t(`access.${base.accessMode}`) })
+            ) : (
+              <NewAccess owner={owner} start={start} />
+            ),
           },
+          ...(start
+            ? [
+                {
+                  term: t("publish.review.comments"),
+                  detail: t(`publish.review.comments.${start.annotations}`),
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -798,7 +958,7 @@ function Review({
           <Button intent="primary" icon={<Upload className="size-4" />} onClick={onPublish}>
             {t("publish.review.publish")}
           </Button>
-          <Button onClick={onBack}>{t("publish.review.back")}</Button>
+          <Button onClick={onBack}>{back}</Button>
         </div>
       ) : null}
 
@@ -841,5 +1001,77 @@ function Review({
         </section>
       ) : null}
     </section>
+  );
+}
+
+/** How a new artifact starts: the access mode and whether comments are open. */
+interface NewArtifactStart {
+  accessMode: AccessMode;
+  annotations: "off" | "open";
+}
+
+/**
+ * How a new artifact will start, as the API decides it (`newArtifactDefaults`): a personal one
+ * from the account's defaults, a workspace's from its `defaultAccess` policy with comments off.
+ * Undefined while that is still loading or could not be read.
+ */
+function useNewArtifactStart(
+  owner: OwnerView | Space,
+  isNew: boolean,
+): NewArtifactStart | undefined {
+  const { api } = useDashboard();
+  const personal = owner.kind === "personal";
+  const settings = useQuery({
+    queryKey: SETTINGS_QUERY,
+    queryFn: () => api.accountSettings(),
+    enabled: isNew && personal,
+  });
+  const policy = useOwnerPolicy(owner);
+  const usage = useUsage(owner.kind === "workspace" ? owner.slug : undefined, isNew && !personal);
+  if (!isNew) return undefined;
+  if (personal) {
+    return settings.data
+      ? {
+          accessMode: settings.data.defaultAccessMode,
+          annotations: settings.data.defaultAnnotations,
+        }
+      : undefined;
+  }
+  if (!policy) return undefined;
+  return {
+    // Only the default access matters here; the network lists a member may not see do not.
+    accessMode: policyDefaultAccess(
+      { ...DEFAULT_POLICY, defaultAccess: policy.defaultAccess },
+      {
+        domainVerified: true,
+        workspacesFeature: usage.data?.plan.features.includes("workspaces") ?? true,
+      },
+    ),
+    annotations: "off",
+  };
+}
+
+/** Who can open a new artifact once published, and where that default is changed. */
+function NewAccess({
+  owner,
+  start,
+}: {
+  owner: OwnerView | Space;
+  start: NewArtifactStart | undefined;
+}) {
+  const t = useT();
+  if (owner.kind === "workspace") {
+    return start === undefined || start.accessMode === "restricted"
+      ? t("publish.review.accessNewWorkspace", { workspace: owner.name })
+      : t("publish.review.accessPolicy", { mode: t(`access.${start.accessMode}`) });
+  }
+  if (start === undefined) return t("publish.review.accessNew");
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-2">
+      <span>{t("publish.review.accessDefault", { mode: t(`access.${start.accessMode}`) })}</span>
+      <Link to="/settings" hash="defaults">
+        {t("publish.review.changeDefaults")}
+      </Link>
+    </span>
   );
 }

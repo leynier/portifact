@@ -451,10 +451,31 @@ describe("artifact search and filters", () => {
     expect((screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement).value).toBe(
       "nothing",
     );
-    fireEvent.click(button("Clear filters"));
+    // The empty state offers clearing right where it says nothing matched.
+    const empty = screen.getByRole("heading", { name: "No artifacts match" })
+      .parentElement as HTMLElement;
+    fireEvent.click(within(empty).getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(rowNames()).toHaveLength(3));
     expect(router.state.location.search).toEqual({});
-    expect((screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement).value).toBe("");
+    const search = screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement;
+    expect(search.value).toBe("");
+    // The next search starts where the cleared one was.
+    await waitFor(() => expect(document.activeElement).toBe(search));
+  });
+
+  it("searches by name shortly after typing stops, replacing the history entry", async () => {
+    const { router } = renderDashboard("/", server);
+    await waitFor(() => expect(rowNames()).toHaveLength(3));
+    const entries = router.history.length;
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    fireEvent.change(search, { target: { value: "Lau" } });
+    fireEvent.change(search, { target: { value: "Launch" } });
+    // Nothing applies while typing goes on.
+    expect(router.state.location.search).toEqual({});
+    await waitFor(() => expect(router.state.location.search).toEqual({ search: "Launch" }));
+    await waitFor(() => expect([...rowNames()].sort()).toEqual(["Launch notes", "Launch plan"]));
+    expect(router.history.length).toBe(entries);
+    expect(lastListPath()).toBe("/api/v1/artifacts?search=Launch");
   });
 
   it("reads the filters from the URL, drops values the API would refuse and follows back", async () => {
@@ -513,11 +534,9 @@ describe("artifact detail", () => {
     const terms = within(facts)
       .getAllByRole("term")
       .map((t) => t.textContent);
+    // The space, state and access are the header's badges, not repeated here.
     expect(terms).toEqual([
-      "Space",
       "Type",
-      "State",
-      "Access",
       "Created",
       "Updated",
       "Expires",
@@ -527,8 +546,22 @@ describe("artifact detail", () => {
     // The link leads the page, ready to copy, above the details.
     expect(screen.getByRole("link", { name: "https://m3n4p5q6rs.portifact.dev/" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
-    expect(facts.textContent).toContain("Only you and the people you add");
+    // Under the link: who can open it while only the owner's side can, and that comments are off.
+    const ready = screen.getByRole("list", { name: "Before you share the link" });
+    expect(ready.textContent).toContain("Who can open it: Only you and the people you add");
+    expect(within(ready).getByRole("link", { name: "Change" }).getAttribute("href")).toBe(
+      "#sharing",
+    );
     expect(document.title).toBe("Old report · Portifact");
+  });
+
+  it("says nothing about getting ready once the link is open to others with comments on", async () => {
+    server.artifacts.push(
+      artifact("p4r5s2t3uv", { name: "Open notes", accessMode: "public", annotations: "open" }),
+    );
+    renderDashboard("/artifacts/p4r5s2t3uv", server);
+    await screen.findByRole("heading", { level: 1, name: "Open notes" });
+    expect(screen.queryByRole("list", { name: "Before you share the link" })).toBeNull();
   });
 
   it("groups the page by task, keeps renewing with the dates and removal in the danger zone", async () => {
@@ -573,10 +606,23 @@ describe("artifact detail", () => {
     ).toEqual(["Delete"]);
   });
 
-  it("archives and restores, announcing the new dates", async () => {
+  it("archives only after confirming, then restores, announcing the new dates", async () => {
     renderDashboard("/artifacts/k7d2qm4xab", server);
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    const dialog = screen.getByRole("dialog", { name: "Archive Launch plan?" });
+    expect(dialog.textContent).toContain("Visitors lose access now.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it online" }));
+    expect(server.requests.some((r) => r.path.endsWith("/archive"))).toBe(false);
+
+    fireEvent.click(button("Archive"));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Archive artifact" }),
+    );
     expect(await screen.findByRole("button", { name: "Restore" })).toBeTruthy();
+    // The pressed button is gone: focus goes to the panel that now offers restoring.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("region", { name: "Details" })),
+    );
     expect(
       screen.getByText(/Artifact archived\. It is deleted for good on May 8, 2027/),
     ).toBeTruthy();
@@ -692,7 +738,7 @@ describe("artifact detail", () => {
     server.artifacts.push(artifact("pppppppppp", { state: "purging", expiresAt: null }));
     renderDashboard("/artifacts/pppppppppp", server);
     expect(await screen.findByText("No actions are available in this state.")).toBeTruthy();
-    expect(screen.getAllByText("Being deleted")).toHaveLength(2);
+    expect(screen.getAllByText("Being deleted")).toHaveLength(1);
   });
 
   it("moves focus to the main content after navigating from the list", async () => {
@@ -737,6 +783,8 @@ describe("pinned artifacts", () => {
     expect(
       await screen.findByText("Artifact pinned. It stays online with no expiry."),
     ).toBeTruthy();
+    // The Pin button gave way to Unpin: focus is on the panel, not lost to the page.
+    await waitFor(() => expect(document.activeElement).toBe(details));
     expect(server.requests).toContainEqual({
       method: "POST",
       path: "/api/v1/artifacts/k7d2qm4xab/pin",

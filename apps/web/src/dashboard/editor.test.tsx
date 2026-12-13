@@ -174,16 +174,28 @@ describe("links to the new screens", () => {
     expect(within(nav).getByRole("link", { name: "Publish" })).toBe(publish[0]);
     await router.navigate({ to: "/artifacts/$artifactId", params: { artifactId: ID } });
     const region = await screen.findByRole("region", { name: "Content" });
-    // A new version is the page's main content action, in its header.
-    expect(screen.getByRole("link", { name: "Publish a new version" }).getAttribute("href")).toBe(
-      `/artifacts/${ID}/publish`,
-    );
-    expect(within(region).getByRole("link", { name: "Edit document" }).getAttribute("href")).toBe(
-      `/artifacts/${ID}/edit`,
-    );
+    // A document is changed by editing it: that leads in the header, and publishing a file
+    // goes with the rest of the content actions.
+    const edit = screen.getByRole("link", { name: "Edit document" });
+    expect(edit.getAttribute("href")).toBe(`/artifacts/${ID}/edit`);
+    expect(region.contains(edit)).toBe(false);
+    expect(
+      within(region).getByRole("link", { name: "Publish a new version" }).getAttribute("href"),
+    ).toBe(`/artifacts/${ID}/publish`);
     expect(within(region).getByRole("link", { name: "Version history" }).getAttribute("href")).toBe(
       `/artifacts/${ID}/history`,
     );
+  });
+
+  it("keeps publishing a new version in the header of an active site", async () => {
+    server.artifacts[0] = artifact(ID, { type: "site" });
+    renderDashboard(`/artifacts/${ID}`, server);
+    const region = await screen.findByRole("region", { name: "Content" });
+    const publish = screen.getByRole("link", { name: "Publish a new version" });
+    expect(region.contains(publish)).toBe(false);
+    expect(screen.queryByRole("link", { name: "Edit document" })).toBeNull();
+    // Related artifacts sits with the content, not in the header.
+    expect(within(region).getByRole("button", { name: "Related artifacts" })).toBeTruthy();
   });
 
   it("offers only the history for archived sites", async () => {

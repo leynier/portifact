@@ -11,12 +11,15 @@ import {
   type SearchResult,
 } from "@portifact/contracts";
 import {
+  Badge,
   Button,
   buttonClasses,
   Callout,
   CopyField,
   EmptyState,
   HighlightedText,
+  IconButton,
+  IconLink,
   LoadingState,
   PageHeader,
   rowControlClasses,
@@ -38,9 +41,11 @@ import {
   Bot,
   Check,
   CircleAlert,
+  Clock,
   ExternalLink,
   FileSearch,
   Inbox,
+  Link2,
   MessageSquareText,
   RefreshCw,
   SearchX,
@@ -49,9 +54,16 @@ import {
   Upload,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiFailure } from "../api.ts";
-import { useAnnounce, useDashboard, useFormatBytes, useFormatDate, useT } from "../context.tsx";
+import {
+  useAnnounce,
+  useDashboard,
+  useFormatBytes,
+  useFormatDate,
+  useRelativeTime,
+  useT,
+} from "../context.tsx";
 import { AccessBadge, PinnedBadge, StateBadge, TypeIcon } from "../presentation.tsx";
 import { refreshOptions } from "../refresh.ts";
 import { spaceCan, useReadySpace } from "../space.tsx";
@@ -121,7 +133,6 @@ function filtersOf(values: FilterValues): ArtifactListFilters {
 
 export function ArtifactListScreen() {
   const t = useT();
-  const formatDate = useFormatDate();
   const { api } = useDashboard();
   // The router keeps search keys a route does not validate, so parse again what it hands over.
   const { in: mode, ...filters } = parseListSearch(useSearch({ from: "/" }));
@@ -157,22 +168,34 @@ export function ArtifactListScreen() {
     placeholderData: keepPreviousData,
     ...refreshOptions,
   });
-  const apply = (next: ListSearch) => {
-    void navigate({ to: "/", search: next });
+  const apply = (next: ListSearch, replace = false) => {
+    void navigate({ to: "/", search: next, replace });
   };
+  // Clearing the filters hands focus to the search, which stays on screen, so the next search
+  // starts there; the counter tells the form to take it.
+  const [focusSearch, setFocusSearch] = useState(0);
+  const clearFilters = () => {
+    apply(mode === "content" ? { in: "content" } : {});
+    setFocusSearch((count) => count + 1);
+  };
+  // A space with nothing in it yet shows how to publish, without search or a list description.
+  const empty =
+    listing && !filtered && list.data !== undefined && list.data.pages[0]?.items.length === 0;
 
   const header = (
     <PageHeader
       title={t("list.title")}
       meta={<SpaceBadge owner={space} />}
       description={
-        space.kind === "workspace"
-          ? t("list.descriptionWorkspace", { workspace: space.name })
-          : t("list.description")
+        empty
+          ? t("list.descriptionEmpty")
+          : space.kind === "workspace"
+            ? t("list.descriptionWorkspace", { workspace: space.name })
+            : t("list.description")
       }
       actions={
         <>
-          {spaceCan(space, "search") ? (
+          {spaceCan(space, "search") && !empty ? (
             <SemanticButton
               key={space.slug ?? ""}
               workspace={space.slug}
@@ -256,15 +279,21 @@ export function ArtifactListScreen() {
             filters={filters}
             filtered={filtered}
             content={contentSearch ? mode === "content" : undefined}
+            focusSearch={focusSearch}
             onApply={apply}
+            onClear={clearFilters}
           />
         </div>
       ) : null}
       {contentQuery !== undefined ? (
-        <ContentResults query={content} />
+        <ContentResults query={content} onClear={clearFilters} />
       ) : artifacts.length === 0 && !searching ? (
         filtered ? (
-          <EmptyState title={t("list.noMatch.title")} icon={<SearchX className="size-8" />}>
+          <EmptyState
+            title={t("list.noMatch.title")}
+            icon={<SearchX className="size-8" />}
+            action={<Button onClick={clearFilters}>{t("list.filter.clear")}</Button>}
+          >
             <p role="status">{t("list.noMatch.body")}</p>
           </EmptyState>
         ) : (
@@ -330,9 +359,7 @@ export function ArtifactListScreen() {
                     {artifact.pinned ? (
                       <PinnedBadge />
                     ) : (
-                      <span className="whitespace-nowrap tabular-nums">
-                        {artifact.expiresAt ? formatDate(artifact.expiresAt) : t("list.never")}
-                      </span>
+                      <ExpiryCell expiresAt={artifact.expiresAt} />
                     )}
                   </TableCell>
                   <TableCell>
@@ -407,31 +434,81 @@ function ActivityCell({ artifact }: { artifact: ArtifactListItem }) {
   );
 }
 
-/** Quick ways into an artifact from its row: the published page and, while active, review. */
+/**
+ * When the artifact expires: the date, how far off it is within a week, and a quiet warning
+ * within the last days, so what is about to go stands out in a long list.
+ */
+function ExpiryCell({ expiresAt }: { expiresAt: string | null }) {
+  const t = useT();
+  const formatDate = useFormatDate();
+  const relative = useRelativeTime();
+  if (!expiresAt) return <span className="whitespace-nowrap">{t("list.never")}</span>;
+  const left = new Date(expiresAt).getTime() - Date.now();
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className="whitespace-nowrap tabular-nums">{formatDate(expiresAt)}</span>
+      {left > 0 && left < RELATIVE_WINDOW_MS ? (
+        <span className="whitespace-nowrap text-xs text-text-muted">{relative(expiresAt)}</span>
+      ) : null}
+      {left > 0 && left < SOON_MS ? (
+        <Badge emphasis="quiet" icon={<Clock className="size-3.5" />}>
+          {t("list.expiresSoon")}
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
+const DAY_MS = 86_400_000;
+/** Within this, the date also reads as a relative time; past it the date says enough. */
+const RELATIVE_WINDOW_MS = 7 * DAY_MS;
+/** Within this, an artifact is about to expire. */
+const SOON_MS = 3 * DAY_MS;
+
+/**
+ * Quick ways into an artifact from its row: the published page in a new tab, copying its link
+ * and, while active, review. Each is an icon whose name shows as a tooltip.
+ */
 function RowActions({ artifact }: { artifact: ArtifactListItem }) {
   const t = useT();
+  const announce = useAnnounce();
   const servable = artifact.state === "active";
+  const copy = () => {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard) {
+      announce(t("copy.failed"));
+      return;
+    }
+    clipboard.writeText(artifact.url).then(
+      () => announce(t("detail.linkCopied")),
+      () => announce(t("copy.failed")),
+    );
+  };
   return (
     <span className={`flex justify-end gap-1 ${rowControlClasses}`}>
       {servable ? (
         <>
-          <a
+          <IconLink
             href={artifact.url}
-            aria-label={t("list.openLabel", { name: artifact.name })}
-            title={t("list.open")}
-            className={buttonClasses({ intent: "ghost", size: "sm" })}
-          >
-            <ExternalLink aria-hidden="true" className="size-4" />
-          </a>
+            target="_blank"
+            rel="noopener noreferrer"
+            label={t("list.openLabel", { name: artifact.name })}
+            icon={<ExternalLink className="size-4" />}
+            align="end"
+          />
+          <IconButton
+            label={t("list.copyLabel", { name: artifact.name })}
+            icon={<Link2 className="size-4" />}
+            align="end"
+            onClick={copy}
+          />
           {/* A full page load, so the viewer gets its own policy (frames of this artifact only). */}
-          <a
+          <IconLink
             href={`/view/${encodeURIComponent(artifact.id)}`}
-            aria-label={t("list.reviewLabel", { name: artifact.name })}
-            title={t("list.review")}
-            className={buttonClasses({ intent: "ghost", size: "sm" })}
-          >
-            <MessageSquareText aria-hidden="true" className="size-4" />
-          </a>
+            label={t("list.reviewLabel", { name: artifact.name })}
+            icon={<MessageSquareText className="size-4" />}
+            align="end"
+          />
         </>
       ) : null}
     </span>
@@ -481,6 +558,13 @@ function FirstPublish({ workspace }: { workspace: string | undefined }) {
             />
             <CopyField
               kind="command"
+              label={t("list.onboarding.cli.login")}
+              value="portifact login"
+              copyLabel={t("list.onboarding.cli.copy")}
+              {...copy}
+            />
+            <CopyField
+              kind="command"
               label={t("list.onboarding.cli.publish")}
               value={`portifact publish ./report.html${workspace ? ` --workspace ${workspace}` : ""}`}
               copyLabel={t("list.onboarding.cli.copy")}
@@ -498,6 +582,16 @@ function FirstPublish({ workspace }: { workspace: string | undefined }) {
               copyLabel={t("list.onboarding.mcp.copy")}
               {...copy}
             />
+            <CopyField
+              kind="command"
+              label={t("list.onboarding.mcp.claude")}
+              value={`claude mcp add --transport http portifact ${mcpUrl}`}
+              copyLabel={t("list.onboarding.cli.copy")}
+              {...copy}
+            />
+            <a href="https://portifact.com/connect" className="text-sm">
+              {t("list.onboarding.mcp.setup")}
+            </a>
           </Way>
         </ul>
       }
@@ -537,7 +631,9 @@ function Way({
 /** What a search inside the artifacts' text found: each artifact, the file and a snippet. */
 function ContentResults({
   query,
+  onClear,
 }: {
+  onClear(): void;
   query: {
     data?: { pages: { items: SearchResult[] }[] } | undefined;
     isPending: boolean;
@@ -573,7 +669,11 @@ function ContentResults({
   const searching = query.isPlaceholderData;
   if (results.length === 0 && !searching) {
     return (
-      <EmptyState title={t("list.content.noMatch.title")} icon={<SearchX className="size-8" />}>
+      <EmptyState
+        title={t("list.content.noMatch.title")}
+        icon={<SearchX className="size-8" />}
+        action={<Button onClick={onClear}>{t("list.filter.clearSearch")}</Button>}
+      >
         <p role="status">{t("list.content.noMatch.body")}</p>
       </EmptyState>
     );
@@ -670,22 +770,32 @@ function countMessage(
   return t(state.filtered ? "list.countFiltered" : "list.count", { count: state.count });
 }
 
+/** How long the name search waits after the last key before it applies. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
 /**
  * Search by name or ID and filter by state, type, access and comments, as one compact toolbar.
  * The API applies them, so they cover every page, not only the loaded one. A filter applies as
- * soon as it changes and the search on Enter; both go to the URL.
+ * soon as it changes, the name search a moment after typing stops (replacing the history entry,
+ * so Back does not step through every word) or on Enter; a search inside content, which reads
+ * every artifact, only on Enter. All of them go to the URL.
  */
 function FilterForm({
   filters,
   filtered,
   content,
+  focusSearch,
   onApply,
+  onClear,
 }: {
   filters: ArtifactListFilters;
   filtered: boolean;
   /** Whether the search looks inside content; undefined when the space cannot. */
   content: boolean | undefined;
-  onApply(filters: ListSearch): void;
+  /** Changes each time the search should take focus, such as after clearing the filters. */
+  focusSearch: number;
+  onApply(filters: ListSearch, replace?: boolean): void;
+  onClear(): void;
 }) {
   const t = useT();
   const max = content ? SEARCH_LIMITS.queryChars : LIST_SEARCH_MAX;
@@ -700,13 +810,43 @@ function FilterForm({
           ? { fields: { search: t("list.filter.searchTooLong", { max }) } }
           : undefined,
     },
-    onSubmit: ({ value }) => onApply(withMode(filtersOf(value))),
+    onSubmit: ({ value }) => {
+      stopTimer();
+      const replace = debounced.current;
+      debounced.current = false;
+      onApply(withMode(filtersOf(value)), replace);
+    },
   });
-  // Back and forward change the URL: the form follows it.
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const debounced = useRef(false);
+  const stopTimer = () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+  };
+  useEffect(() => stopTimer, []);
+  const searchListeners = {
+    onChange: () => {
+      stopTimer();
+      debounced.current = false;
+      if (content) return;
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        debounced.current = true;
+        void form.handleSubmit();
+      }, SEARCH_DEBOUNCE_MS);
+    },
+  };
+  // Back and forward change the URL: the form follows it, except for words typed since the last
+  // search, which are about to apply.
   const current = JSON.stringify(filters);
   useEffect(() => {
-    form.reset(formValues(JSON.parse(current) as ArtifactListFilters));
+    const next = formValues(JSON.parse(current) as ArtifactListFilters);
+    form.reset(timer.current ? { ...next, search: form.state.values.search } : next);
   }, [current]);
+  const searchBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusSearch > 0) searchBox.current?.querySelector("input")?.focus();
+  }, [focusSearch]);
 
   // Five compact selects need more space than the two-button layout.
   const wide = useMediaQuery(content === undefined ? "(min-width: 64rem)" : "(min-width: 80rem)");
@@ -714,7 +854,12 @@ function FilterForm({
   // Filters that are on, besides the search, for the narrow layout's "Filters" button.
   const active = SELECTS.filter((name) => filters[name] !== undefined).length;
   const any = { value: ANY, label: t("list.filter.any") };
-  const applyOnChange = { onChange: () => void form.handleSubmit() };
+  const applyOnChange = {
+    onChange: () => {
+      stopTimer();
+      void form.handleSubmit();
+    },
+  };
   const filter = (name: SelectName, label: string, options: { value: string; label: string }[]) => (
     <form.AppField name={name} listeners={applyOnChange}>
       {(field) => (
@@ -761,7 +906,7 @@ function FilterForm({
   );
   const clear = filtered ? (
     <span className="inline-flex h-8 items-center px-1">
-      <Button intent="link" size="inline" onClick={() => onApply(withMode({}))}>
+      <Button intent="link" size="inline" onClick={onClear}>
         {t("list.filter.clear")}
       </Button>
     </span>
@@ -795,13 +940,14 @@ function FilterForm({
       <form.Form label={t("list.filter.label")}>
         <div className="flex flex-wrap items-start justify-end gap-2">
           <div
+            ref={searchBox}
             className={
               content === undefined
                 ? "min-w-0 flex-1 sm:basis-52"
                 : "min-w-0 basis-full sm:flex-1 sm:basis-52"
             }
           >
-            <form.AppField name="search">
+            <form.AppField name="search" listeners={searchListeners}>
               {(field) => (
                 <field.SearchField
                   label={t("list.filter.search")}
