@@ -98,6 +98,23 @@ describe("searching inside content", () => {
     expect(await screen.findByText("No artifacts match")).toBeTruthy();
   });
 
+  it("clears a content search that found nothing, staying inside content", async () => {
+    server.usage = teamUsage();
+    const { router } = renderDashboard("/?in=content&search=nothing", server);
+    await screen.findByText("No artifact's text matches");
+    expect(
+      screen.getByRole("searchbox", { name: "Search inside content" }).getAttribute("placeholder"),
+    ).toBe("Words in the text, then press Enter");
+    const empty = screen.getByText("No artifact's text matches").parentElement as HTMLElement;
+    fireEvent.click(within(empty).getByRole("button", { name: "Clear the search" }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ in: "content" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("searchbox", { name: "Search inside content" }),
+      ),
+    );
+  });
+
   it("is not offered without the plan, and the URL alone does not turn it on", async () => {
     renderDashboard("/?in=content&search=quarterly", server);
     await screen.findByText("No artifacts match");
@@ -134,6 +151,7 @@ describe("AI search", () => {
     fireEvent.click(await screen.findByRole("button", { name: "AI search" }));
     const dialog = within(await screen.findByRole("dialog", { name: "AI search" }));
     const enable = await dialog.findByRole("button", { name: "Enable for this space" });
+    expect(dialog.getByRole("button", { name: "Close" })).toBeTruthy();
     expect(searchPaths()).toHaveLength(0);
     expect(dialog.getByText(/Cloudflare Workers AI/)).toBeTruthy();
     fireEvent.click(enable);

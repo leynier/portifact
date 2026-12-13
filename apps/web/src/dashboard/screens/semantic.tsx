@@ -32,7 +32,7 @@ export function SemanticButton({ workspace, artifactId, initial }: Props) {
         open={open}
         onClose={() => setOpen(false)}
         labelledBy={id}
-        closeLabel={t("dataGrant.close")}
+        closeLabel={t("semantic.close")}
       >
         <h2 id={id} className="pr-10 text-lg font-semibold">
           {title}

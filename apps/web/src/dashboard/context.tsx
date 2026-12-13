@@ -83,20 +83,25 @@ const RELATIVE_STEPS = [
 ] as const;
 
 /**
- * Formats a past moment relative to now, for comments: "now", "5 minutes ago", "yesterday", and
- * the date itself once it is a week old or more.
+ * Formats a moment relative to now: "now", "5 minutes ago", "yesterday" for comments, "in 2 days"
+ * for an expiry, and the date itself once it is a week away or more.
  */
 export function useRelativeTime(): (iso: string, now?: number) => string {
   const { i18n } = useLingui();
   return useCallback(
     (iso: string, now = Date.now()) => {
       const when = new Date(iso);
-      const seconds = Math.max(0, Math.round((now - when.getTime()) / 1000));
+      const offset = Math.round((when.getTime() - now) / 1000);
+      // A moment a few seconds ahead, such as from a fast clock, still reads as now.
+      const future = offset >= 60;
+      const seconds = future ? offset : Math.max(0, -offset);
       const format = new Intl.RelativeTimeFormat(i18n.locale, { numeric: "auto" });
       if (seconds < 60) return format.format(0, "second");
       for (const step of RELATIVE_STEPS) {
-        if (seconds < step.below)
-          return format.format(-Math.floor(seconds / step.seconds), step.unit);
+        if (seconds < step.below) {
+          const count = Math.floor(seconds / step.seconds);
+          return format.format(future ? count : -count, step.unit);
+        }
       }
       return i18n.date(when, { dateStyle: "medium" });
     },

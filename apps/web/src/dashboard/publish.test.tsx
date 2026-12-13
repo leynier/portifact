@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import { DEFAULT_POLICY } from "@portifact/contracts";
 import { axeViolations } from "@portifact/ui/testing";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { strToU8, zipSync } from "fflate";
@@ -9,6 +11,7 @@ import {
   fakeServer,
   renderDashboard,
   seedVersion,
+  workspace,
 } from "./test-support.tsx";
 
 afterEach(cleanup);
@@ -112,7 +115,14 @@ describe("publishing a new artifact", () => {
       ".git: version control, dependencies or caches",
     );
     expect(screen.getByText(".env").parentElement?.textContent).toBe(".env: may hold secrets");
-    expect(screen.getByText(/Only you\. After publishing, you can share it/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Only you and the people you add, from your defaults for new artifacts.",
+      ),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Review before publishing" }),
+    );
     expect(screen.getByText("Q3 report")).toBeTruthy();
     expect(await axeViolations(container)).toEqual([]);
 
@@ -121,7 +131,7 @@ describe("publishing a new artifact", () => {
     const created = server.artifacts.at(-1);
     expect(created?.name).toBe("Q3 report");
     expect(
-      screen.getByText(new RegExp(`It is live at https://${created?.id}\\.portifact\\.dev/`)),
+      screen.getByText(new RegExp(`It is published at https://${created?.id}\\.portifact\\.dev/`)),
     ).toBeTruthy();
     expect(server.uploads[0]?.request.files.map((f) => f.path)).toEqual([
       "index.html",
@@ -132,10 +142,113 @@ describe("publishing a new artifact", () => {
     expect(status()).toContain("Published version 1 of Q3 report.");
     const link = screen.getByRole("link", { name: "Open the artifact page" });
     expect(link.getAttribute("href")).toBe(`/artifacts/${created?.id}`);
+    // Focus lands on the result; the link is not open to others yet, and sharing is one step.
+    expect(document.activeElement?.textContent).toContain("Published version 1");
+    const ready = await screen.findByRole("list", { name: "Before you share the link" });
+    expect(ready.textContent).toContain("Who can open it: Only you and the people you add");
+    expect(ready.textContent).toContain("Comments: Off");
+    expect(within(ready).getByRole("link", { name: "Change" }).getAttribute("href")).toBe(
+      `/artifacts/${created?.id}#sharing`,
+    );
+    expect(within(ready).getByRole("link", { name: "Turn on" }).getAttribute("href")).toBe(
+      `/artifacts/${created?.id}#comments`,
+    );
+    expect(screen.getByRole("link", { name: "Share" }).getAttribute("href")).toBe(
+      `/artifacts/${created?.id}#sharing`,
+    );
     expect(await axeViolations(container)).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Publish something else" }));
     expect(await screen.findByRole("group", { name: "Type" })).toBeTruthy();
+    // Starting again clears what was chosen before.
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows how a new artifact starts from the account's defaults, public included", async () => {
+    server.settings = {
+      ...server.settings,
+      defaultAccessMode: "public",
+      defaultAnnotations: "open",
+    };
+    const { container } = renderDashboard("/publish", server);
+    await pick("Choose files", [file("page.html", "<p>x</p>")]);
+    await review();
+    expect(
+      await screen.findByText(
+        "Public: anyone with the link, from your defaults for new artifacts.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Open to everyone who can open it")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Change defaults" }).getAttribute("href")).toBe(
+      "/settings#defaults",
+    );
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("shows the workspace policy's starting access for a new workspace artifact", async () => {
+    server.workspaces.acme = workspace("acme", "editor", {
+      name: "Acme",
+      policy: { ...DEFAULT_POLICY, defaultAccess: "workspace" },
+    });
+    const acme = server.workspaces.acme;
+    acme.usage.plan.features = [...acme.usage.plan.features, "workspaces"];
+    renderDashboard("/publish?workspace=acme", server);
+    await pick("Choose files", [file("page.html", "<p>x</p>")]);
+    await review();
+    expect(
+      await screen.findByText("Everyone in the workspace, from the workspace's policies."),
+    ).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Change defaults" })).toBeNull();
+  });
+
+  it("publishes one Markdown file chosen as a site as a Markdown document, and says so", async () => {
+    renderDashboard("/publish", server);
+    await pick("Choose files", [file("notes.md", "# Notes")]);
+    await review();
+    expect(status()).toContain("The type is now Markdown because notes.md is a document.");
+    // The review says it too, for whoever did not hear the announcement.
+    const switched = screen.getAllByText(
+      "The type is now Markdown because notes.md is a document.",
+    );
+    expect(switched.some((node) => node.closest("section") !== null)).toBe(true);
+    expect(screen.getByText("notes.md", { selector: "td code" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await screen.findByText("Published version 1");
+    expect(server.uploads[0]?.request).toMatchObject({ type: "markdown", entrypoint: "notes.md" });
+  });
+
+  it("warns when one file that is not a page is published as a site's entry page", async () => {
+    renderDashboard("/publish", server);
+    await pick("Choose files", [file("diagram.svg", "<svg/>")]);
+    await review();
+    expect(screen.getByText("This file is published as the page index.html")).toBeTruthy();
+    expect(screen.getByText(/diagram\.svg is not an HTML file/)).toBeTruthy();
+  });
+
+  it("goes back from the review to edit pasted text, keeping it, the name and the type", async () => {
+    renderDashboard("/publish", server);
+    fireEvent.click(await screen.findByRole("radio", { name: "Markdown" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Notes" },
+    });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Or write it here" }), {
+      target: { value: "# Draft" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Review this text" }));
+    await review();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the text" }));
+    const text = (await screen.findByRole("textbox", {
+      name: "Or write it here",
+    })) as HTMLTextAreaElement;
+    expect(text.value).toBe("# Draft");
+    expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Notes");
+    expect((screen.getByRole("radio", { name: "Markdown" }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Choose what to publish" }),
+    );
   });
 
   it("names the artifact after the source and uploads only objects the account does not store", async () => {
@@ -238,6 +351,19 @@ describe("publishing a new artifact", () => {
     expect(await screen.findByRole("group", { name: "Type" })).toBeTruthy();
   });
 
+  it("goes back to choosing files with the name kept", async () => {
+    renderDashboard("/publish", server);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), {
+      target: { value: "Q3 report" },
+    });
+    await pick("Choose files", [file("page.html", "<p>x</p>")]);
+    await review();
+    fireEvent.click(screen.getByRole("button", { name: "Choose other files" }));
+    expect(((await screen.findByRole("textbox", { name: "Name" })) as HTMLInputElement).value).toBe(
+      "Q3 report",
+    );
+  });
+
   it("explains quota refusals in the terms of the limits", async () => {
     server.fail("POST", "/api/v1/publishes", { status: 429, code: "quota_exceeded" });
     renderDashboard("/publish", server);
@@ -302,6 +428,19 @@ describe("publishing a new version", () => {
       "A newer version was published meanwhile",
     );
     expect(screen.queryByRole("button", { name: "Resume upload" })).toBeNull();
+  });
+
+  it("offers retrying when the artifact cannot be loaded, naming the problem once", async () => {
+    server.fail(
+      "GET",
+      `/api/v1/artifacts/${ID}`,
+      { status: 503, code: "capacity_unavailable" },
+      10,
+    );
+    renderDashboard(`/artifacts/${ID}/publish`, server);
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(alert.textContent).not.toContain("could not be loaded");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   it("refuses new versions of archived artifacts and explains a missing one", async () => {

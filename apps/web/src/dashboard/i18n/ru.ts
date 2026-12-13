@@ -38,6 +38,7 @@ export const ru = {
   "live.hint": "Переключаться автоматически, кроме редактирования и просмотра истории.",
   "semantic.title": "Поиск с ИИ",
   "semantic.related": "Похожие артефакты",
+  "semantic.close": "Закрыть",
   "semantic.mode": "Режим поиска",
   "semantic.meaning": "По смыслу",
   "semantic.hybrid": "По словам и смыслу",
@@ -278,8 +279,6 @@ export const ru = {
   "list.count":
     "{count, plural, one {Показан # artifact} few {Показано # artifacts} many {Показано # artifacts} other {Показано # artifacts}}",
   "list.empty.title": "Пока нет artifacts",
-  "list.empty.body":
-    "Опубликуйте HTML-файл, папку, ZIP или документ кнопкой «Опубликовать» или из терминала, и он появится здесь.",
   "list.error.title": "Не удалось загрузить ваши artifacts",
   "list.refreshFailed.title": "Не удалось обновить список",
   "list.refreshFailed.body":
@@ -323,7 +322,7 @@ export const ru = {
   "list.content.toggleHint":
     "Находит слова в тексте активных artifact, а не только в их названиях.",
   "list.content.search": "Искать в содержимом",
-  "list.content.placeholder": "Слова из текста",
+  "list.content.placeholder": "Слова из текста, затем нажмите Enter",
   "list.content.caption": "Artifact, текст которых соответствует поиску",
   "list.content.column.match": "Совпадение",
   "list.content.file": "В {path}",
@@ -335,10 +334,14 @@ export const ru = {
   "list.content.noMatch.body":
     "В тексте должно встречаться каждое слово. Архивные artifact не ищутся.",
   "list.content.error": "Поиск не удался",
-  "list.open": "Открыть",
   "list.openLabel": "Открыть опубликованную версию «{name}»",
-  "list.review": "Проверить",
   "list.reviewLabel": "Проверить и прокомментировать «{name}»",
+  "list.copyLabel": "Копировать ссылку на «{name}»",
+  "list.expiresSoon": "Скоро истекает",
+  "list.descriptionEmpty": "Здесь появится всё, что вы опубликуете.",
+  "list.onboarding.cli.login": "Войти",
+  "list.onboarding.mcp.claude": "Добавить в Claude Code",
+  "list.onboarding.mcp.setup": "Настройка для Codex, Cursor и других клиентов",
   "list.onboarding.lead":
     "Выберите способ публикации первого artifact. Оставьте ссылку приватной или поделитесь ею для обсуждения.",
   "list.onboarding.browser.title": "Загрузить в браузере",
@@ -362,10 +365,7 @@ export const ru = {
   "detail.notFound.body": "Он не существует, был удалён или принадлежит другому аккаунту.",
   "detail.error.title": "Не удалось загрузить artifact",
   "detail.facts": "Сведения",
-  "detail.url": "URL",
   "detail.type": "Тип",
-  "detail.state": "Состояние",
-  "detail.access": "Доступ",
   "detail.created": "Создан",
   "detail.updated": "Обновлён",
   "detail.expires": "Истекает",
@@ -376,16 +376,11 @@ export const ru = {
   "detail.copyLink": "Копировать ссылку",
   "detail.linkCopied": "Ссылка скопирована",
   "detail.open": "Открыть",
-  "detail.lifecycleHint":
-    "Продление оставляет его в сети ещё на 30 дней. Artifacts в архиве недоступны и позже удаляются навсегда; восстановите их до этого.",
-  "detail.comments.title": "Комментарии",
   "detail.comments.body":
     "Рецензенты комментируют конкретные фразы и элементы. Читайте, отвечайте и закрывайте комментарии в просмотрщике, где их может прочитать и ваш агент.",
   "detail.comments.unavailable": "Читать и добавлять комментарии можно, пока artifact активен.",
-  "detail.versions.title": "Версии",
   "detail.versions.body":
     "Каждая публикация создаёт новую версию. Скачивайте, сравнивайте и откатывайте сохранённые версии в истории.",
-  "detail.actions": "Действия",
   "detail.sectionsNav": "Разделы artifact",
   "sections.title": "На этой странице",
   "detail.section.overview": "Обзор",
@@ -422,6 +417,18 @@ export const ru = {
     "Artifact сразу перестанет открываться, а его файлы будут удалены. Это действие нельзя отменить.",
   "detail.confirmDelete.confirm": "Удалить artifact",
   "detail.confirmDelete.cancel": "Оставить",
+  "detail.confirmArchive.title": "Переместить «{name}» в архив?",
+  "detail.confirmArchive.body":
+    "Посетители сразу потеряют доступ. Вы сможете восстановить его, пока он не удалён навсегда.",
+  "detail.confirmArchive.bodyDate":
+    "Посетители сразу потеряют доступ. Вы сможете восстановить его до {date}, когда он будет удалён навсегда.",
+  "detail.confirmArchive.confirm": "Переместить в архив",
+  "detail.confirmArchive.cancel": "Оставить доступным",
+  "detail.ready.label": "Прежде чем делиться ссылкой",
+  "detail.ready.access": "Кто может открыть: {mode}",
+  "detail.ready.change": "Изменить",
+  "detail.ready.commentsOff": "Комментарии: выключены",
+  "detail.ready.turnOn": "Включить",
 
   "accessSettings.title": "Доступ",
   "accessSettings.loading": "Загрузка списка тех, кто может открыть этот artifact",
@@ -894,7 +901,6 @@ export const ru = {
   "publish.buildCancelled": "Чтение файлов остановлено. Ничего не загружено.",
   "publish.buildFailed.title": "Эти файлы нельзя опубликовать",
   "publish.step.review": "Проверка перед публикацией",
-  "publish.review.summary": "Сводка",
   "publish.review.files": "Файлы",
   "publish.review.filesValue":
     "{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}, {size}",
@@ -927,10 +933,23 @@ export const ru = {
   "publish.resume": "Продолжить загрузку",
   "publish.startOver": "Начать заново",
   "publish.done.title": "Опубликована версия {number}",
-  "publish.done.body": "Она доступна по адресу {url} и истекает {date}.",
-  "publish.done.pinned": "Она доступна по адресу {url}. Она закреплена, поэтому не истекает.",
+  "publish.done.body": "Опубликовано по адресу {url}, срок действия истекает {date}.",
+  "publish.done.pinned":
+    "Опубликовано по адресу {url}. Оно закреплено, поэтому срок действия не истекает.",
   "publish.done.open": "Открыть страницу artifact",
   "publish.done.another": "Опубликовать что-то ещё",
+  "publish.done.share": "Поделиться",
+  "publish.typeSwitched": "Тип изменён на «{type}», потому что {file} является документом.",
+  "publish.review.notHtml.title": "Этот файл публикуется как страница {entry}",
+  "publish.review.notHtml.body":
+    "{file} не является HTML-файлом, поэтому браузеры могут не показать его как страницу. Чтобы опубликовать документ, вернитесь и выберите тип Markdown или «Текст».",
+  "publish.review.editText": "Изменить текст",
+  "publish.review.comments": "Комментарии",
+  "publish.review.comments.off": "Выключены",
+  "publish.review.comments.open": "Открыты для всех, кто может его открыть",
+  "publish.review.accessDefault": "{mode}, по вашим настройкам новых artifacts.",
+  "publish.review.accessPolicy": "{mode}, по правилам рабочего пространства.",
+  "publish.review.changeDefaults": "Изменить настройки",
   "publish.announce.done": "Опубликована версия {number} artifact «{name}».",
 
   "manifest.empty": "Публиковать нечего: все файлы исключены или источник пуст.",
