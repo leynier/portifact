@@ -40,6 +40,13 @@ const PREVIEW = {
   target: "abcdefghij",
 };
 
+const REPORT = {
+  id: "rep_1",
+  status: "open",
+  artifactId: "abcdefghij",
+  reason: "phishing",
+} as const;
+
 function bodies(calls: Call[], url: string) {
   return calls
     .filter((call) => call.method === "POST" && call.url === url)
@@ -78,7 +85,7 @@ describe("an action", () => {
     type(dialog, "Facts", "It asks for bank passwords.");
     type(dialog, "Ground", "Acceptable Use Policy: phishing.");
     type(dialog, "Data authors (optional)", "v_1, u_2,");
-    type(dialog, "Reason", "Report rep_1 checked.");
+    type(dialog, "Reason (admin log only)", "Report rep_1 checked.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     const managers = await within(dialog).findByRole("region", {
       name: "The people who manage it",
@@ -103,8 +110,14 @@ describe("an action", () => {
     expect(String(preview?.key)).toMatch(/^k_[0-9a-f]{32}$/);
     const run = within(dialog).getByRole("button", { name: "Suspend artifact" });
     expect((run as HTMLButtonElement).disabled).toBe(true);
-    // The review names the target and offers the keyword to copy.
-    expect(within(dialog).getByText("Suspend artifact on")).toBeTruthy();
+    // The review says what will run (the action, the target, each filled field and the reason)
+    // and offers the keyword to copy.
+    const summary = within(dialog).getByRole("region", { name: "What will run" });
+    expect(within(summary).getByText("Action")).toBeTruthy();
+    expect(within(summary).getByText("Target")).toBeTruthy();
+    expect(within(summary).getByText("It asks for bank passwords.")).toBeTruthy();
+    expect(within(summary).getByText("Data authors (optional)")).toBeTruthy();
+    expect(within(summary).getByText("Report rep_1 checked.")).toBeTruthy();
     expect(within(dialog).getAllByText("abcdefghij").length).toBeGreaterThan(0);
     expect(within(dialog).getByRole("button", { name: "Copy keyword" })).toBeTruthy();
     type(dialog, "Type suspend to confirm", "abcdefghij");
@@ -127,6 +140,78 @@ describe("an action", () => {
     );
   });
 
+  it("keeps the page while it reads again, then returns focus and announces the update", async () => {
+    let release: () => void = () => undefined;
+    let reads = 0;
+    const { artifactDetail } = await import("./test-support.tsx");
+    const table = {
+      ...answers(),
+      "GET /api/artifacts/abcdefghij": () => {
+        reads += 1;
+        return reads === 1
+          ? Response.json(artifactDetail)
+          : (new Promise<Response>((resolve) => {
+              release = () => resolve(Response.json({ ...artifactDetail, name: "Renamed" }));
+            }) as unknown as Response);
+      },
+      "POST /api/actions/preview": json({ notices: [], confirm: null, target: "abcdefghij" }),
+      "POST /api/actions": json({ outcome: "done", output: "Withheld.", replayed: false }),
+    };
+    renderAt("/artifacts/abcdefghij", table);
+    const dialog = await openAction("Withhold attachment");
+    type(dialog, "Attachment ID", "att_1");
+    type(dialog, "Facts", "F");
+    type(dialog, "Ground", "G");
+    type(dialog, "Reason (admin log only)", "Checked.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Withhold attachment" }));
+    await within(dialog).findByText("Done");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    // The old answer stays on screen with a quiet note instead of a skeleton.
+    expect(await screen.findByText("Updating")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Launch plan" })).toBeTruthy();
+    release();
+    await screen.findByRole("heading", { level: 1, name: "Renamed" });
+    const button = screen.getByRole("button", { name: "Withhold attachment" });
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    const actions = screen.getByRole("region", { name: "Actions" });
+    expect(within(actions).getByRole("status").textContent).toBe("Updated");
+    expect(screen.queryByText("Updating")).toBeNull();
+  });
+
+  it("marks problems inline, with counters and the date's form, before asking the server", async () => {
+    const { calls } = renderAt("/artifacts/abcdefghij");
+    const dialog = await openAction("Suspend artifact");
+    expect(within(dialog).getByText("0 of 2,000 characters")).toBeTruthy();
+    // Ground and the reason share the 500-character limit.
+    expect(within(dialog).getAllByText("0 of 500 characters")).toHaveLength(2);
+    expect(within(dialog).getByLabelText("Facts").getAttribute("maxlength")).toBe("2000");
+    expect(within(dialog).getByLabelText("Ground").getAttribute("maxlength")).toBe("500");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    expect(await within(dialog).findByText("Fill in facts.")).toBeTruthy();
+    expect(within(dialog).getByText("Fill in ground.")).toBeTruthy();
+    expect(within(dialog).getByText("Say why, for the admin log.")).toBeTruthy();
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("Facts"));
+    expect(bodies(calls, "/api/actions/preview")).toEqual([]);
+    type(dialog, "Facts", "Some facts.");
+    expect(within(dialog).queryByText("Fill in facts.")).toBeNull();
+    expect(within(dialog).getByText("11 of 2,000 characters")).toBeTruthy();
+  });
+
+  it("checks a UTC date and a number in the plan form", async () => {
+    const { calls } = renderAt("/users/u_alice");
+    const dialog = await openAction("Set plan");
+    const until = within(dialog).getByLabelText("Valid until (UTC date, optional)");
+    expect(until.getAttribute("placeholder")).toBe("YYYY-MM-DD");
+    type(dialog, "Valid until (UTC date, optional)", "31/01/2027");
+    type(dialog, "Seats", "0");
+    type(dialog, "Reason (admin log only)", "Renewal.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    expect(await within(dialog).findByText("Use a UTC date written as YYYY-MM-DD.")).toBeTruthy();
+    expect(within(dialog).getByText("Use a number above zero.")).toBeTruthy();
+    expect(bodies(calls, "/api/actions/preview")).toEqual([]);
+  });
+
   it("says when nobody is emailed and needs no confirmation when the action asks none", async () => {
     const table = {
       ...answers(),
@@ -140,7 +225,7 @@ describe("an action", () => {
     const { calls } = renderAt("/operations", table);
     const dialog = await openAction("Unblock domain");
     type(dialog, "Name", "evil.example");
-    type(dialog, "Reason", "Customer asked.");
+    type(dialog, "Reason (admin log only)", "Customer asked.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     expect(await within(dialog).findByText("Nobody is emailed by this action.")).toBeTruthy();
     expect(within(dialog).queryByLabelText(/to confirm/)).toBeNull();
@@ -184,7 +269,7 @@ describe("an action", () => {
     vi.stubGlobal("open", open);
     const { calls } = renderAt("/users/u_alice", table);
     const dialog = await openAction("Remove plan");
-    type(dialog, "Reason", "Contract ended.");
+    type(dialog, "Reason (admin log only)", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
@@ -218,7 +303,7 @@ describe("an action", () => {
     vi.stubGlobal("open", () => null);
     const first = renderAt("/users/u_alice", table);
     const dialog = await openAction("Remove plan");
-    type(dialog, "Reason", "Contract ended.");
+    type(dialog, "Reason (admin log only)", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
@@ -253,7 +338,7 @@ describe("an action", () => {
     vi.stubGlobal("open", () => ({ closed: false, close: vi.fn(), location: { href: "" } }));
     renderAt("/users/u_alice", table);
     const dialog = await openAction("Remove plan");
-    type(dialog, "Reason", "Contract ended.");
+    type(dialog, "Reason (admin log only)", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
@@ -280,7 +365,7 @@ describe("an action", () => {
     };
     const { calls } = renderAt("/moderation/reports/rep_1", table);
     let dialog = await openAction("Resolve report");
-    type(dialog, "Reason", "Checked.");
+    type(dialog, "Reason (admin log only)", "Checked.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "resolve");
     const run = await within(dialog).findByRole("button", { name: "Resolve report" });
@@ -297,7 +382,7 @@ describe("an action", () => {
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     dialog = await openAction("Resolve report");
-    type(dialog, "Reason", "Again.");
+    type(dialog, "Reason (admin log only)", "Again.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(2));
     const previews = bodies(calls, "/api/actions/preview");
@@ -325,7 +410,7 @@ describe("an action", () => {
     };
     const { calls } = renderAt("/moderation/reports/rep_1", table);
     let dialog = await openAction("Resolve report");
-    type(dialog, "Reason", "Checked by hand.");
+    type(dialog, "Reason (admin log only)", "Checked by hand.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "resolve");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Resolve report" }));
@@ -333,6 +418,9 @@ describe("an action", () => {
     expect(await within(dialog).findByText("Outcome unknown")).toBeTruthy();
     expect(within(dialog).queryByText("The action did not run")).toBeNull();
     expect(dialog.textContent).toContain("check the admin log for a pending event");
+    expect(within(dialog).getByRole("link", { name: "admin log" }).getAttribute("href")).toBe(
+      "/log",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Resolve report" }));
     expect(
       await within(dialog).findByText(/still running, or it never reported back/),
@@ -344,9 +432,9 @@ describe("an action", () => {
     dialog = await openAction("Resolve report");
     expect(within(dialog).getByText("Outcome unknown")).toBeTruthy();
     expect(dialog.textContent).toContain("earlier attempt whose outcome is unknown");
-    expect((within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
-      "Checked by hand.",
-    );
+    expect(
+      (within(dialog).getByLabelText("Reason (admin log only)") as HTMLTextAreaElement).value,
+    ).toBe("Checked by hand.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(2));
     const [firstRun] = bodies(calls, "/api/actions");
@@ -354,8 +442,10 @@ describe("an action", () => {
     // Only on purpose does the operator start over, with a new key.
     fireEvent.click(within(dialog).getByRole("button", { name: "Back" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Start a new attempt" }));
-    expect((within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe("");
-    type(dialog, "Reason", "New one.");
+    expect(
+      (within(dialog).getByLabelText("Reason (admin log only)") as HTMLTextAreaElement).value,
+    ).toBe("");
+    type(dialog, "Reason (admin log only)", "New one.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(calls, "/api/actions/preview")).toHaveLength(3));
     expect(bodies(calls, "/api/actions/preview")[2]?.key).not.toBe(firstRun?.key);
@@ -372,7 +462,7 @@ describe("an action", () => {
     };
     const first = renderAt("/users/u_alice", table);
     const dialog = await openAction("Remove plan");
-    type(dialog, "Reason", "Contract ended.");
+    type(dialog, "Reason (admin log only)", "Contract ended.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "remove");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Remove plan" }));
@@ -382,9 +472,9 @@ describe("an action", () => {
     first.view.unmount();
     const second = renderAt("/users/u_alice", table);
     const again = await openAction("Remove plan");
-    expect((within(again).getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
-      "Contract ended.",
-    );
+    expect(
+      (within(again).getByLabelText("Reason (admin log only)") as HTMLTextAreaElement).value,
+    ).toBe("Contract ended.");
     fireEvent.click(within(again).getByRole("button", { name: "Review" }));
     await waitFor(() => expect(bodies(second.calls, "/api/actions/preview")).toHaveLength(1));
     expect(bodies(second.calls, "/api/actions/preview")[0]?.key).toBe(sent?.key);
@@ -400,7 +490,7 @@ describe("an action", () => {
     };
     renderAt("/workspaces/ws_1", table);
     const dialog = await openAction("Delete workspace");
-    type(dialog, "Reason", "Customer left.");
+    type(dialog, "Reason (admin log only)", "Customer left.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     expect(await within(dialog).findByText("Not found.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -411,10 +501,10 @@ describe("an action", () => {
     const table = { ...answers(), "POST /api/actions/preview": json(PREVIEW) };
     renderAt("/artifacts/abcdefghij", table);
     const dialog = await openAction("Release legal hold");
-    type(dialog, "Reason", "Order lifted.");
+    type(dialog, "Reason (admin log only)", "Order lifted.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     fireEvent.click(await within(dialog).findByRole("button", { name: "Back" }));
-    expect(within(dialog).getByLabelText("Reason")).toBeTruthy();
+    expect(within(dialog).getByLabelText("Reason (admin log only)")).toBeTruthy();
   });
 
   it("offers create on the workspace list and the operations on their page", async () => {
@@ -429,7 +519,9 @@ describe("an action", () => {
 
 describe("the forms' bodies", () => {
   it("shape a new statement, plans, numbers and lists as the contract expects", () => {
-    const statement = artifactSpecs("abcdefghij").find((s) => s.action === "send-statement");
+    const statement = artifactSpecs({ id: "abcdefghij", state: "suspended", held: false }).find(
+      (s) => s.action === "send-statement",
+    );
     expect(statement?.shape?.({ facts: "", ground: "", source: "" })).toEqual({});
     expect(
       statement?.shape?.({ facts: "F", ground: "G", source: "notice", dataAuthors: "v_1" }),
@@ -437,7 +529,9 @@ describe("the forms' bodies", () => {
     expect(statement?.shape?.({ facts: "F", ground: "G", source: "" })).toEqual({
       statement: { facts: "F", ground: "G" },
     });
-    const setPlan = userSpecs("u_1", plan).find((s) => s.action === "set-plan");
+    const setPlan = userSpecs({ id: "u_1", plan, suspended: false }).find(
+      (s) => s.action === "set-plan",
+    );
     expect(
       setPlan?.shape?.({ plan: "team", seats: "4", until: "", noGrace: false, note: " n " }),
     ).toEqual({ plan: "team", seats: 4, note: "n" });
@@ -451,14 +545,16 @@ describe("the forms' bodies", () => {
       slug: "a",
       plan: "team",
     });
-    expect(reportSpecs("rep_1")[0]?.shape?.({ status: "dismissed", withholdNotice: true })).toEqual(
-      { status: "dismissed", withholdNotice: true },
-    );
+    expect(
+      reportSpecs(REPORT)
+        .find((s) => s.action === "resolve-report")
+        ?.shape?.({ status: "dismissed", withholdNotice: true }),
+    ).toEqual({ status: "dismissed", withholdNotice: true });
     const names = [
-      ...userSpecs("u_1", plan),
+      ...userSpecs({ id: "u_1", plan, suspended: false }),
       ...workspaceSpecs("ws_1", "acme", plan),
-      ...artifactSpecs("a"),
-      ...reportSpecs("r"),
+      ...artifactSpecs({ id: "a", state: "active", held: false }),
+      ...reportSpecs({ ...REPORT, id: "r" }),
       ...operationSpecs,
       createWorkspaceSpec,
     ].map((spec) => spec.action);
@@ -522,7 +618,9 @@ describe("lifting an owner's data limits", () => {
     });
     const ended = { ...plan, stored: { ...stored, validUntil: T - 1 } };
     expect(dataLimitsSpec("u_1", ended, T)).toBeNull();
-    expect(userSpecs("u_1", ended, T).map((s) => s.label)).not.toContain("Lift data limits");
+    expect(
+      userSpecs({ id: "u_1", plan: ended, suspended: false }, T).map((s) => s.label),
+    ).not.toContain("Lift data limits");
     const unreadable = { ...plan, stored: { ...stored, overrides: '{"nope":1}' } };
     expect(dataLimitsSpec("u_1", unreadable, T)).toBeNull();
     expect(dataLimitsSpec("u_1", { ...plan, stored: { ...stored, overrides: "{" } }, T)).toBeNull();
@@ -545,7 +643,7 @@ describe("lifting an owner's data limits", () => {
     expect(within(panel).getByText("The plan's")).toBeTruthy();
     expect(within(panel).queryByText("No data limits")).toBeNull();
     const dialog = await openAction("Lift data limits");
-    type(dialog, "Reason", "Customer pilot.");
+    type(dialog, "Reason (admin log only)", "Customer pilot.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
     await confirmWith(dialog, "plan");
     expect(await axeViolations(view.container)).toEqual([]);
@@ -593,5 +691,155 @@ describe("lifting an owner's data limits", () => {
     expect((within(dialog).getByLabelText(/Overrides/) as HTMLTextAreaElement).value).toBe(
       '{"limits":{"activeArtifacts":300}}',
     );
+  });
+});
+
+describe("actions by state", () => {
+  it("groups an artifact's actions and turns off those that do not fit, with the reason", async () => {
+    const { artifactDetail } = await import("./test-support.tsx");
+    const table = answers();
+    table["GET /api/artifacts/abcdefghij"] = json({ ...artifactDetail, state: "suspended" });
+    const { view } = renderAt("/artifacts/abcdefghij", table);
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    const groups = within(actions)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(groups).toEqual(["Moderation", "Legal hold", "Attachments"]);
+    const suspend = within(actions).getByRole("button", { name: "Suspend artifact" });
+    expect((suspend as HTMLButtonElement).disabled).toBe(true);
+    expect(suspend.getAttribute("aria-describedby")).toBeTruthy();
+    expect(within(actions).getByText("The artifact is already suspended.")).toBeTruthy();
+    // A hold keeps it suspended, so reinstating waits for its release, which comes first.
+    expect(
+      (within(actions).getByRole("button", { name: "Reinstate artifact" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(within(actions).getByText(/A legal hold keeps it suspended/)).toBeTruthy();
+    const holdGroup = within(actions).getByRole("heading", { name: "Legal hold" }).parentElement;
+    if (!holdGroup) throw new Error("no hold group");
+    const holdButtons = within(holdGroup)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(holdButtons).toEqual(["Release legal hold", "Move the hold's release"]);
+    expect(await axeViolations(view.container)).toEqual([]);
+  });
+
+  it("orders an active artifact's fitting actions first", async () => {
+    const { artifactDetail } = await import("./test-support.tsx");
+    const table = answers();
+    table["GET /api/artifacts/abcdefghij"] = json({ ...artifactDetail, hold: null });
+    renderAt("/artifacts/abcdefghij", table);
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    const names = within(actions)
+      .getAllByRole("button")
+      .map((button) => [button.textContent, (button as HTMLButtonElement).disabled] as const);
+    expect(names.slice(0, 3)).toEqual([
+      ["Suspend artifact", false],
+      ["Reinstate artifact", true],
+      ["Send statement", true],
+    ]);
+    expect(within(actions).getByText("There is no legal hold.")).toBeTruthy();
+    expect(within(actions).getByText(/Suspend it first/)).toBeTruthy();
+  });
+
+  it("turns off an account's lifting actions until it is suspended, and removing a missing plan", async () => {
+    const specs = userSpecs({ id: "u_1", plan: { ...plan, row: null }, suspended: false });
+    const off = Object.fromEntries(specs.map((spec) => [spec.label, spec.unavailable]));
+    expect(off["Suspend account"]).toBeUndefined();
+    expect(off["Reinstate account"]).toBe("The account is not suspended.");
+    expect(off["Send statement"]).toBe("The account is not suspended.");
+    expect(off["Remove plan"]).toMatch(/already on free/);
+    const suspended = userSpecs({ id: "u_1", plan, suspended: true });
+    expect(suspended.find((spec) => spec.label === "Suspend account")?.unavailable).toBe(
+      "The account is already suspended.",
+    );
+    expect(suspended.find((spec) => spec.label === "Remove plan")?.unavailable).toBeUndefined();
+    expect(new Set(specs.map((spec) => spec.group))).toEqual(
+      new Set(["Moderation", "Plan", "Brand"]),
+    );
+    const workspace = workspaceSpecs("ws_1", "acme", plan).map((spec) => spec.group);
+    expect(new Set(workspace)).toEqual(new Set(["Plan", "Brand", "Tokens", "Workspace"]));
+  });
+
+  it("suspends a reported artifact from the report, with its ID, category and source filled in", async () => {
+    const table = {
+      ...answers(),
+      "POST /api/actions/preview": json({ ...PREVIEW, target: "abcdefghij" }),
+    };
+    const { calls } = renderAt("/moderation/reports/rep_1", table);
+    await screen.findByRole("heading", { level: 1, name: "Report: phishing" });
+    // The reporter's details come before the actions.
+    const details = screen.getByRole("region", { name: "Details" });
+    const actions = screen.getByRole("region", { name: "Actions" });
+    expect(
+      details.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const dialog = await openAction("Suspend reported artifact");
+    expect((within(dialog).getByLabelText("Report ID (optional)") as HTMLInputElement).value).toBe(
+      "rep_1",
+    );
+    type(dialog, "Facts", "Phishing page.");
+    type(dialog, "Ground", "AUP.");
+    type(dialog, "Reason (admin log only)", "Report rep_1.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    await within(dialog).findByRole("region", { name: "What will run" });
+    const [preview] = bodies(calls, "/api/actions/preview");
+    expect(preview).toMatchObject({
+      action: "suspend-artifact",
+      artifactId: "abcdefghij",
+      reportId: "rep_1",
+      source: "notice",
+      abuseReason: "phishing",
+    });
+  });
+
+  it("turns off a resolved report's actions", () => {
+    const specs = reportSpecs({ ...REPORT, status: "dismissed" });
+    expect(specs.map((spec) => spec.unavailable)).toEqual([
+      "The report is already dismissed.",
+      "The report is already dismissed.",
+    ]);
+  });
+
+  it("reads the workspace list again after creating one, and links to the new workspace", async () => {
+    const table = {
+      ...answers(),
+      "POST /api/actions/preview": json({ notices: [], confirm: null, target: "beta" }),
+      "POST /api/actions": json({ outcome: "done", output: "Created beta.", replayed: false }),
+      "GET /api/workspaces/beta": json({
+        ...(await import("./test-support.tsx")).workspaceDetail,
+        slug: "beta",
+        name: "Beta",
+      }),
+    };
+    const { calls } = renderAt("/workspaces", table);
+    await screen.findByRole("link", { name: "acme" });
+    let dialog = await openAction("Create workspace");
+    type(dialog, "Slug", "Beta");
+    type(dialog, "Name", "Beta");
+    type(dialog, "First admin's account ID", "u_alice");
+    type(dialog, "Reason (admin log only)", "New customer.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Create workspace" }));
+    await within(dialog).findByText("Done");
+    const lists = () => calls.filter((call) => call.url === "/api/workspaces").length;
+    const before = lists();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    expect(
+      JSON.parse(calls.filter((call) => call.url === "/api/workspaces").at(-1)?.body ?? "{}"),
+    ).toEqual({
+      query: null,
+      cursor: null,
+    });
+    dialog = await openAction("Create workspace");
+    // A new attempt starts empty; the link appears only on a done outcome.
+    expect(within(dialog).queryByRole("link", { name: "Open the workspace" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(createWorkspaceSpec.next?.({ slug: " Beta " })).toEqual({
+      to: "/workspaces/beta",
+      label: "Open the workspace",
+    });
+    expect(createWorkspaceSpec.next?.({ slug: "" })).toBeNull();
   });
 });

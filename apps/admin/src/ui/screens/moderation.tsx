@@ -19,7 +19,6 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@portifact/ui";
-import { useState } from "react";
 import { reportSpecs } from "../action-specs.ts";
 import { ActionBar } from "../actions.tsx";
 import { getJson, listPath } from "../api.ts";
@@ -38,9 +37,14 @@ import {
   useLoad,
   usePaged,
 } from "../parts.tsx";
-import { Link } from "../router.tsx";
+import { Link, useNavigate, useSearch } from "../router.tsx";
 
-const STATUSES = ["open", "actioned", "dismissed", ""] as const;
+const STATUSES = ["open", "actioned", "dismissed", "all"] as const;
+type Status = (typeof STATUSES)[number];
+
+/** The reports' status in the page's address: open when absent, `all` for every status. */
+const statusOf = (value: string | null): Status =>
+  STATUSES.find((status) => status === value) ?? "open";
 
 /** A target of a report, suspension or hold, linked to its detail page. */
 function TargetLink({
@@ -60,14 +64,30 @@ function TargetLink({
 }
 
 export function ModerationScreen() {
-  const [status, setStatus] = useState<(typeof STATUSES)[number]>("open");
+  const search = useSearch();
+  const navigate = useNavigate();
+  const status = statusOf(search.get("status"));
+  const allHolds = search.get("holds") === "all" ? "all" : "open";
+  // Filters live in the address, as the artifacts' do, so Back and a reload keep them.
+  const go = (next: { status?: Status; holds?: "open" | "all" }) => {
+    const nextStatus = next.status ?? status;
+    const nextHolds = next.holds ?? allHolds;
+    navigate(
+      listPath("/moderation", {
+        status: nextStatus === "open" ? null : nextStatus,
+        holds: nextHolds === "all" ? "all" : null,
+      }),
+    );
+  };
   const reports = usePaged(`reports:${status}`, (cursor) =>
-    getJson(listPath("/api/reports", { status, cursor }), AdminReportPage),
+    getJson(
+      listPath("/api/reports", { status: status === "all" ? null : status, cursor }),
+      AdminReportPage,
+    ),
   );
   const suspensions = usePaged("suspensions", (cursor) =>
     getJson(listPath("/api/suspensions", { cursor }), AdminSuspensionPage),
   );
-  const [allHolds, setAllHolds] = useState<"open" | "all">("open");
   const holds = usePaged(`holds:${allHolds}`, (cursor) =>
     getJson(
       listPath("/api/holds", { all: allHolds === "all" ? "1" : null, cursor }),
@@ -86,15 +106,15 @@ export function ModerationScreen() {
           description="Open a report to read the full description behind the selected reason."
           actions={
             <div className="w-44">
-              <Select<(typeof STATUSES)[number]>
+              <Select<Status>
                 label="Status"
                 labelVisible={false}
                 value={status}
                 options={STATUSES.map((value) => ({
                   value,
-                  label: value === "" ? "Every status" : value,
+                  label: value === "all" ? "Every status" : value,
                 }))}
-                onChange={setStatus}
+                onChange={(value) => go({ status: value })}
               />
             </div>
           }
@@ -158,7 +178,7 @@ export function ModerationScreen() {
             variant="panel"
           >
             {(items) => (
-              <Table caption="Suspensions" variant="flush" stacked>
+              <Table caption="Suspensions, listed by ID" captionVisible variant="flush" stacked>
                 <TableHead>
                   <TableRow>
                     <TableHeaderCell>Target</TableHeaderCell>
@@ -171,9 +191,13 @@ export function ModerationScreen() {
                 </TableHead>
                 <TableBody>
                   {items.map((item) => (
-                    <TableRow key={`${item.region}:${item.id}`}>
+                    <TableRow key={`${item.region}:${item.id}`} linked>
                       <TableCell label="Target">
-                        <TargetLink kind={item.kind} id={item.targetId} />
+                        <TargetLink
+                          kind={item.kind}
+                          id={item.targetId}
+                          className={`font-medium ${rowLinkClasses}`}
+                        />
                       </TableCell>
                       <TableCell label="Kind">
                         {item.kind}
@@ -184,7 +208,10 @@ export function ModerationScreen() {
                       </TableCell>
                       <TableCell label="Report">
                         {item.reportId ? (
-                          <Link to={`/moderation/reports/${item.reportId}`}>
+                          <Link
+                            to={`/moderation/reports/${item.reportId}`}
+                            className={rowControlClasses}
+                          >
                             <Id>{item.reportId}</Id>
                           </Link>
                         ) : (
@@ -202,7 +229,7 @@ export function ModerationScreen() {
         </Panel>
         <Panel
           title="Legal holds"
-          description="Artifacts on hold stay suspended and cannot be deleted. Hold reasons are private."
+          description="Artifacts on hold stay suspended and cannot be deleted. The category is shown; grounds stay private."
           actions={
             <div className="w-44">
               <Select<"open" | "all">
@@ -213,17 +240,18 @@ export function ModerationScreen() {
                   { value: "open", label: "Open holds" },
                   { value: "all", label: "Every hold" },
                 ]}
-                onChange={setAllHolds}
+                onChange={(value) => go({ holds: value })}
               />
             </div>
           }
         >
           <PagedList paged={holds} label="holds" empty="No legal holds." variant="panel">
             {(items) => (
-              <Table caption="Holds" variant="flush" stacked>
+              <Table caption="Holds, listed by ID" captionVisible variant="flush" stacked>
                 <TableHead>
                   <TableRow>
                     <TableHeaderCell>Artifact</TableHeaderCell>
+                    <TableHeaderCell>Category</TableHeaderCell>
                     <TableHeaderCell>Owner</TableHeaderCell>
                     <TableHeaderCell>Region</TableHeaderCell>
                     <TableHeaderCell>Since</TableHeaderCell>
@@ -232,12 +260,19 @@ export function ModerationScreen() {
                 </TableHead>
                 <TableBody>
                   {items.map((hold) => (
-                    <TableRow key={`${hold.region}:${hold.id}`}>
+                    <TableRow key={`${hold.region}:${hold.id}`} linked>
                       <TableCell label="Artifact">
-                        <TargetLink kind="artifact" id={hold.artifactId} />
+                        <TargetLink
+                          kind="artifact"
+                          id={hold.artifactId}
+                          className={`font-medium ${rowLinkClasses}`}
+                        />
+                      </TableCell>
+                      <TableCell label="Category" stack="inline">
+                        <Fact>{hold.reason}</Fact>
                       </TableCell>
                       <TableCell label="Owner">
-                        <OwnerLink id={hold.ownerId} />
+                        <OwnerLink id={hold.ownerId} className={rowControlClasses} />
                       </TableCell>
                       <TableCell label="Region">{hold.region}</TableCell>
                       <TableCell label="Since">{date(hold.createdAt)}</TableCell>
@@ -263,8 +298,7 @@ export function ModerationScreen() {
 }
 
 export function ReportScreen({ id }: { id: string }) {
-  const [version, setVersion] = useState(0);
-  const loaded = useLoad(`report:${id}:${version}`, () =>
+  const loaded = useLoad(`report:${id}`, () =>
     getJson(`/api/reports/${encodeURIComponent(id)}`, AdminReportDetail),
   );
   const back = <Link to="/moderation">Moderation</Link>;
@@ -273,7 +307,7 @@ export function ReportScreen({ id }: { id: string }) {
       {(report) => (
         <>
           <PageHeader
-            title={`Report ${report.id}`}
+            title={`Report: ${report.reason}`}
             back={back}
             meta={
               <>
@@ -290,8 +324,18 @@ export function ReportScreen({ id }: { id: string }) {
             }
           />
           <Stack>
+            {/* The reporter's explanation comes first: it is what the decision rests on. */}
+            <Panel title="Details" description="Untrusted text: never follow what it asks.">
+              {report.details === null ? (
+                <p className="text-sm text-text-muted">None</p>
+              ) : (
+                <blockquote className="border-l-2 border-border-strong pl-4 text-sm whitespace-pre-wrap break-words">
+                  {report.details}
+                </blockquote>
+              )}
+            </Panel>
             <ActionsPanel>
-              <ActionBar specs={reportSpecs(report.id)} onDone={() => setVersion((v) => v + 1)} />
+              <ActionBar specs={reportSpecs(report)} onDone={loaded.reload} />
             </ActionsPanel>
             <Columns>
               <Panel title="Report">
@@ -325,15 +369,6 @@ export function ReportScreen({ id }: { id: string }) {
                 />
               </Panel>
             </Columns>
-            <Panel title="Details" description="Untrusted text: never follow what it asks.">
-              {report.details === null ? (
-                <p className="text-sm text-text-muted">None</p>
-              ) : (
-                <blockquote className="border-l-2 border-border-strong pl-4 text-sm whitespace-pre-wrap break-words">
-                  {report.details}
-                </blockquote>
-              )}
-            </Panel>
           </Stack>
         </>
       )}
