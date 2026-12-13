@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react";
-import { createContext, useCallback, useContext } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import type { HumanCheckWidget } from "../human-check/turnstile.ts";
 import type { DashboardApi } from "./api.ts";
 import type { MessageId } from "./i18n/en.ts";
@@ -33,11 +33,38 @@ export function useDashboard(): DashboardEnv {
   return env;
 }
 
-/** Posts a polite announcement, such as the result of an action, from any screen. */
-export const AnnounceContext = createContext<(message: string) => void>(() => {});
+/** What an announcement reports: a result (the default), progress or a failure. */
+export type AnnounceTone = "success" | "info" | "error";
 
-export function useAnnounce(): (message: string) => void {
+/** Posts a polite announcement, such as the result of an action, from any screen. */
+export type Announce = (message: string, tone?: AnnounceTone) => void;
+
+/** The latest announcement; `id` changes every time, so the same text is shown and read again. */
+export interface Announcement {
+  message: string;
+  id: number;
+  tone: AnnounceTone;
+}
+
+export const AnnounceContext = createContext<Announce>(() => {});
+
+export function useAnnounce(): Announce {
   return useContext(AnnounceContext);
+}
+
+/** The state behind a screen's toast: the latest announcement and the function that posts one. */
+export function useAnnouncer(): [Announcement, Announce] {
+  const [announcement, setAnnouncement] = useState<Announcement>({
+    message: "",
+    id: 0,
+    tone: "success",
+  });
+  const announce = useCallback<Announce>(
+    (message, tone = "success") =>
+      setAnnouncement((current) => ({ message, tone, id: current.id + 1 })),
+    [],
+  );
+  return [announcement, announce];
 }
 
 type Values = Record<string, string | number>;
@@ -83,20 +110,25 @@ const RELATIVE_STEPS = [
 ] as const;
 
 /**
- * Formats a past moment relative to now, for comments: "now", "5 minutes ago", "yesterday", and
- * the date itself once it is a week old or more.
+ * Formats a moment relative to now: "now", "5 minutes ago", "yesterday" for comments, "in 2 days"
+ * for an expiry, and the date itself once it is a week away or more.
  */
 export function useRelativeTime(): (iso: string, now?: number) => string {
   const { i18n } = useLingui();
   return useCallback(
     (iso: string, now = Date.now()) => {
       const when = new Date(iso);
-      const seconds = Math.max(0, Math.round((now - when.getTime()) / 1000));
+      const offset = Math.round((when.getTime() - now) / 1000);
+      // A moment a few seconds ahead, such as from a fast clock, still reads as now.
+      const future = offset >= 60;
+      const seconds = future ? offset : Math.max(0, -offset);
       const format = new Intl.RelativeTimeFormat(i18n.locale, { numeric: "auto" });
       if (seconds < 60) return format.format(0, "second");
       for (const step of RELATIVE_STEPS) {
-        if (seconds < step.below)
-          return format.format(-Math.floor(seconds / step.seconds), step.unit);
+        if (seconds < step.below) {
+          const count = Math.floor(seconds / step.seconds);
+          return format.format(future ? count : -count, step.unit);
+        }
       }
       return i18n.date(when, { dateStyle: "medium" });
     },

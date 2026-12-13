@@ -177,7 +177,7 @@ function SecretOnce({ created, onDone }: { created: WebhookCreated; onDone(): vo
           copyLabel={t("webhooks.secret.copy")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("copy.done"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
         />
       </div>
     </Callout>

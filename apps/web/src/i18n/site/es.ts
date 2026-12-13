@@ -12,6 +12,8 @@ export const es: SiteCatalog = {
     suggestionDismiss: "Cerrar",
     legalNote:
       "Este documento se publica solo en inglés, y el texto en inglés es el que se aplica.",
+    imageAlt:
+      "El visor de Portifact con un informe, una frase resaltada y el comentario de un revisor al lado",
   },
   pages: { ...landing, ...documents },
 };

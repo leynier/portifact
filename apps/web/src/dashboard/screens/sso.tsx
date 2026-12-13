@@ -109,7 +109,7 @@ function SsoBody({ space, settings }: { space: WorkspaceSpace; settings: SsoSett
     copyLabel: t("domains.records.copy"),
     copiedLabel: t("copy.copied"),
     onCopied: () => announce(t("copy.done")),
-    onCopyFailed: () => announce(t("copy.failed")),
+    onCopyFailed: () => announce(t("copy.failed"), "error"),
   };
   const save = useMutation({
     mutationFn: (input: Parameters<typeof api.saveSso>[1]) => api.saveSso(space.slug, input),

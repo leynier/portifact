@@ -12,13 +12,11 @@ import {
   AnnotationVersionFilter,
 } from "./annotations.ts";
 import { AttachmentId } from "./attachments.ts";
-import { AnnotationsState, ArtifactId } from "./core.ts";
+import { AnnotationsState, ArtifactIdArg } from "./core.ts";
 import { ANNOTATION_LIMITS } from "./limits.ts";
 import { IdempotencyKey } from "./publishing.ts";
 
-const artifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it, or as it appears in the artifact's URL.",
-);
+const artifactId = ArtifactIdArg;
 const threadId = AnnotationId.describe("The thread ID, as list_annotations returns it.");
 const messageId = AnnotationId.describe(
   "The message ID, from the messages of a thread that list_annotations or get_thread returns.",
@@ -27,7 +25,7 @@ const body = AnnotationBody.describe(
   "The comment as plain text, at most 4,000 characters and 8 KiB. It is shown as written, never as HTML or Markdown.",
 );
 const idempotencyKey = IdempotencyKey.describe(
-  "A unique string (8 to 128 letters, digits, '.', '_', ':' or '-') for this comment. Retrying with the same key and arguments returns the first result instead of posting twice.",
+  "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this comment. Retrying with the same key and arguments returns the first result instead of posting twice.",
 );
 const version = AnnotationVersionFilter.default("current").describe(
   'Threads of the "current" version (the default), "all" versions, or one version ID. Only the owner sees threads of other versions.',

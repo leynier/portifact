@@ -115,7 +115,7 @@ function ArchivePanel({ artifact }: { artifact: ArtifactSummary }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const action = useMutation({
     mutationFn: (kind: "restore" | "delete") => api.lifecycle(artifact.id, kind),
-    onMutate: () => announce(t("detail.working")),
+    onMutate: () => announce(t("detail.working"), "info"),
     onSuccess: async (result, kind) => {
       await queryClient.invalidateQueries({ queryKey: ARTIFACTS_QUERY });
       if (kind === "delete") {
@@ -233,7 +233,7 @@ function Versions({ artifact }: { artifact: ArtifactSummary }) {
         { versionId: input.version.id, baseVersionId: artifact.currentVersionId ?? "current" },
         input.key,
       ),
-    onMutate: () => announce(t("detail.working")),
+    onMutate: () => announce(t("detail.working"), "info"),
     onSuccess: async (result) => {
       setRollingBack(null);
       await queryClient.invalidateQueries({ queryKey: versionsQuery(artifact.id) });

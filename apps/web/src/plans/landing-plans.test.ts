@@ -25,6 +25,7 @@ import {
   fill,
   formatPlanData,
   formatPlanLimit,
+  formatPlanPrice,
   PLAN_LIMIT_ROWS,
   type PlanLimitRow,
   planAddedFeatures,
@@ -44,7 +45,7 @@ const rendered = new Map<LocaleCode, Document>(
 );
 const page = (code: LocaleCode) => rendered.get(code) as Document;
 
-const cell = (document: Document, plan: PlanName, row: PlanLimitRow | "artifactData") =>
+const cell = (document: Document, plan: PlanName, row: PlanLimitRow | "artifactData" | "price") =>
   document.querySelector(`td[data-plan="${plan}"][data-limit="${row}"]`)?.textContent ?? "";
 
 const UNITS: Record<string, number> = { kB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 };
@@ -130,13 +131,55 @@ describe("the pricing section's numbers", () => {
     expect(PLAN_PRICES.pro.usdPerMonth).toBe(2);
   });
 
-  it("show the free tier's figures from PLANS", () => {
+  it("show the listed prices as the comparison's first row, in every language", () => {
+    for (const code of LOCALE_CODES) {
+      const document = page(code);
+      const firstRow = document.querySelector("#plans tbody tr");
+      expect(firstRow?.querySelector('th[scope="row"]')?.textContent, code).toBe(
+        PLAN_TEXT[code]["plans.table.price"],
+      );
+      for (const plan of PLAN_NAMES) {
+        const { amount, unit } = formatPlanPrice(plan, code, PLAN_TEXT[code]);
+        expect(cell(document, plan, "price"), `${code} ${plan}`).toBe(
+          unit ? `${amount} ${unit}` : amount,
+        );
+      }
+    }
+    expect(cell(page("en"), "team", "price")).toBe("$5 per seat per month");
+  });
+
+  it("fill every plan figure in the text from PLANS, in every language", () => {
+    for (const code of LOCALE_CODES) {
+      const figures = [...page(code).querySelectorAll("[data-plan-limit]")];
+      // The archive's length on Free and on paid plans, in the lifecycle section and the FAQ.
+      expect(figures.length, code).toBeGreaterThanOrEqual(5);
+      for (const figure of figures) {
+        const row = figure.getAttribute("data-plan-limit") as PlanLimitRow;
+        const plan = (figure.getAttribute("data-plan-limit-plan") ?? "free") as PlanName;
+        expect(figure.textContent, `${code} ${plan} ${row}`).toBe(
+          formatPlanLimit(row, PLANS[plan].limits, PLANS[plan].perSeat, code, PLAN_TEXT[code]),
+        );
+      }
+    }
+    const english = [...page("en").querySelectorAll("[data-plan-limit]")].map((figure) =>
+      englishValue(figure.textContent ?? ""),
+    );
+    expect(english).toContain(PLANS.free.limits.archiveMonths);
+    expect(english).toContain(PLANS.pro.limits.archiveMonths);
+  });
+
+  it("refuses a plan figure it does not know", () => {
+    const broken = source.replace(
+      'data-plan-limit="archiveMonths"',
+      'data-plan-limit="archiveMonths" data-plan-limit-plan="gold"',
+    );
+    expect(() => renderSiteHtml(broken, LANDING, "en")).toThrow(/Unknown plan figure/);
+  });
+
+  it("keeps no free tier block that repeats the plans", () => {
     const document = page("en");
-    const figure = (row: string) =>
-      document.querySelector(`[data-plan-limit="${row}"]`)?.textContent ?? "";
-    expect(englishValue(figure("activeArtifacts"))).toBe(PLANS.free.limits.activeArtifacts);
-    expect(englishValue(figure("artifactBytes"))).toBe(PLANS.free.limits.artifactBytes);
-    expect(englishValue(figure("accountBytes"))).toBe(PLANS.free.limits.accountBytes);
+    expect(document.getElementById("free")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/limits every account has today/);
   });
 });
 
@@ -160,10 +203,26 @@ describe.each(LOCALE_CODES)("the %s pricing section", (code) => {
         );
       } else {
         expect(href).toBe(planRequestHref(plan));
-        expect(action?.textContent).toBe(text["plans.action.request"]);
+        expect(href?.startsWith("mailto:")).toBe(true);
+        expect(action?.textContent).toBe(text["plans.action.requestEmail"]);
+        expect(action?.getAttribute("aria-label")).toBe(
+          fill(text["plans.action.requestEmailLabel"], { plan: PLAN_LABELS[plan] }),
+        );
+        // The fuller name starts with the visible label.
+        expect(action?.getAttribute("aria-label")?.startsWith(action?.textContent ?? "-")).toBe(
+          true,
+        );
       }
     }
-    expect(section?.querySelector("[data-plans-note]")?.textContent).toBe(text["plans.price.note"]);
+    // The note that there is no checkout sits right under the lead, before the cards.
+    const note = section?.querySelector("[data-plans-note]");
+    expect(note?.textContent).toBe(text["plans.price.note"]);
+    const cardsSlot = section?.querySelector("article[data-plan]");
+    expect(
+      note && cardsSlot
+        ? note.compareDocumentPosition(cardsSlot) & Node.DOCUMENT_POSITION_FOLLOWING
+        : 0,
+    ).toBeTruthy();
   });
 
   it("lists Free in full and each later plan as everything in the previous one, plus", () => {
@@ -182,7 +241,13 @@ describe.each(LOCALE_CODES)("the %s pricing section", (code) => {
       const included = added.filter(planFeatureAvailable).map((f) => featureName(f, text));
       const soon = added.filter((f) => !planFeatureAvailable(f)).map((f) => featureName(f, text));
       if (base === null) {
-        expect(items[0], plan).toEqual([text["plans.includedFree"]]);
+        expect(items[0], plan).toEqual([
+          text["plans.includedFree"],
+          fill(text["plans.includedFree.limits"], {
+            active: formatPlanLimit("activeArtifacts", PLANS.free.limits, [], code, text),
+            storage: formatPlanLimit("accountBytes", PLANS.free.limits, [], code, text),
+          }),
+        ]);
         expect(names[0], plan).toBe(text["plans.included"]);
       } else {
         expect(items[0], plan).toEqual(included);
@@ -209,8 +274,8 @@ describe.each(LOCALE_CODES)("the %s pricing section", (code) => {
     expect(section?.outerHTML).not.toContain("data-i18n");
     const table = section?.querySelector("table");
     expect(table?.querySelector("caption")?.textContent).toBe(text["plans.table.caption"]);
-    // One row per limit, then artifact data's.
-    expect(table?.querySelectorAll('th[scope="row"]')).toHaveLength(PLAN_LIMIT_ROWS.length + 1);
+    // The price, one row per limit, then artifact data's.
+    expect(table?.querySelectorAll('th[scope="row"]')).toHaveLength(PLAN_LIMIT_ROWS.length + 2);
     expect(table?.querySelectorAll('th[scope="col"]')).toHaveLength(PLAN_NAMES.length + 1);
     window.document.documentElement.lang = code;
     window.document.body.innerHTML = `<main>${section?.outerHTML ?? ""}</main>`;

@@ -118,7 +118,7 @@ function CopyAudience({ audience }: { audience: string }) {
         copyLabel={t("github.audienceCopy")}
         copiedLabel={t("copy.copied")}
         onCopied={() => announce(t("copy.done"))}
-        onCopyFailed={() => announce(t("copy.failed"))}
+        onCopyFailed={() => announce(t("copy.failed"), "error")}
       />
       <p className="text-sm text-text-muted">{t("github.audienceHint")}</p>
     </div>

@@ -250,7 +250,7 @@ export function planRequest(
 } {
   return {
     href: planRequestHref(plan),
-    label: text["plans.action.request"],
-    accessibleName: fill(text["plans.action.requestLabel"], { plan: PLAN_LABELS[plan] }),
+    label: text["plans.action.requestEmail"],
+    accessibleName: fill(text["plans.action.requestEmailLabel"], { plan: PLAN_LABELS[plan] }),
   };
 }

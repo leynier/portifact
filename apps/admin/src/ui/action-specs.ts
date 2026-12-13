@@ -2,7 +2,7 @@
 // tool's commands that change state, with the values the page already knows filled in. Backup
 // and restore commands are not here and never will be: they stay in the CLI.
 import { AbuseReason, PlanName, PlanOverrides } from "@portifact/contracts";
-import type { AdminPlan } from "@portifact/contracts/admin";
+import type { AdminArtifactItem, AdminPlan } from "@portifact/contracts/admin";
 import { withDataLimitsLifted } from "@portifact/domain";
 import type { SelectOption } from "@portifact/ui";
 import type { ActionSpec, FieldSpec } from "./actions.tsx";
@@ -24,19 +24,26 @@ const abuseReason: FieldSpec = {
   kind: "select",
   options: REASONS,
 };
+/** The statement's limits, as the contract's `Facts` and `Ground` take them. */
+const FACTS_MAX = 2_000;
+const GROUND_MAX = 500;
+
 const facts: FieldSpec = {
   name: "facts",
   label: "Facts",
   kind: "textarea",
   required: true,
-  description: "What you relied on, as the person will read it (up to 2,000 characters).",
+  maxLength: FACTS_MAX,
+  description:
+    "Sent to the person in the statement of reasons: what you relied on, as they will read it.",
 };
 const ground: FieldSpec = {
   name: "ground",
   label: "Ground",
   kind: "textarea",
   required: true,
-  description: "The law or the rule of the terms (up to 500 characters).",
+  maxLength: GROUND_MAX,
+  description: "Sent to the person in the statement of reasons: the law or the rule of the terms.",
 };
 const source: FieldSpec = { name: "source", label: "Source", kind: "select", options: SOURCES };
 const reportId: FieldSpec = { name: "reportId", label: "Report ID (optional)", kind: "text" };
@@ -154,7 +161,7 @@ function setPlanInitial(plan: AdminPlan): Record<string, string> {
 
 function planSpecs(owner: string, plan: AdminPlan, now: number): ActionSpec[] {
   const data = dataLimitsSpec(owner, plan, now);
-  return [
+  const specs: ActionSpec[] = [
     {
       action: "set-plan",
       label: "Set plan",
@@ -163,7 +170,7 @@ function planSpecs(owner: string, plan: AdminPlan, now: number): ActionSpec[] {
       fields: [
         { name: "plan", label: "Plan", kind: "select", options: PLANS },
         { name: "seats", label: "Seats", kind: "number" },
-        { name: "until", label: "Valid until (UTC date, optional)", kind: "text" },
+        { name: "until", label: "Valid until (UTC date, optional)", kind: "date" },
         { name: "note", label: "Note on the plan (optional)", kind: "text" },
         {
           name: "overrides",
@@ -185,12 +192,14 @@ function planSpecs(owner: string, plan: AdminPlan, now: number): ActionSpec[] {
       description: "Puts the owner on free. What the plan kept is held for 60 days.",
       fields: [noGrace],
       fixed: { owner },
+      unavailable: plan.row === null ? "No plan row: the owner is already on free." : undefined,
     },
   ];
+  return specs.map((spec) => ({ ...spec, group: "Plan" }));
 }
 
 function brandSpecs(ownerId: string): ActionSpec[] {
-  return [
+  const specs: ActionSpec[] = [
     {
       action: "suspend-brand",
       label: "Suspend brand",
@@ -210,6 +219,7 @@ function brandSpecs(ownerId: string): ActionSpec[] {
     },
     statementSpec("brand", ownerId),
   ];
+  return specs.map((spec) => ({ ...spec, group: "Brand" }));
 }
 
 function statementSpec(targetKind: "artifact" | "account" | "brand", targetId: string): ActionSpec {
@@ -235,12 +245,22 @@ function statementSpec(targetKind: "artifact" | "account" | "brand", targetId: s
   };
 }
 
-export function userSpecs(userId: string, plan: AdminPlan, now = Date.now()): ActionSpec[] {
-  return [
+/** What the account's page knows about its state. */
+export interface UserState {
+  id: string;
+  plan: AdminPlan;
+  suspended: boolean;
+}
+
+export function userSpecs(user: UserState, now = Date.now()): ActionSpec[] {
+  const userId = user.id;
+  const notSuspended = user.suspended ? undefined : "The account is not suspended.";
+  const moderation: ActionSpec[] = [
     {
       action: "suspend-account",
       label: "Suspend account",
       danger: true,
+      unavailable: user.suspended ? "The account is already suspended." : undefined,
       description:
         "The account can no longer publish and its artifacts are suspended with it. It can still sign in, export and delete.",
       fields: [...restriction, { name: "note", label: "Internal note (optional)", kind: "text" }],
@@ -254,9 +274,13 @@ export function userSpecs(userId: string, plan: AdminPlan, now = Date.now()): Ac
       fields: lifting,
       fixed: { userId },
       shape: (values) => shaped(values),
+      unavailable: notSuspended,
     },
-    statementSpec("account", userId),
-    ...planSpecs(userId, plan, now),
+    { ...statementSpec("account", userId), unavailable: notSuspended },
+  ];
+  return [
+    ...moderation.map((spec) => ({ ...spec, group: "Moderation" })),
+    ...planSpecs(userId, user.plan, now),
     ...brandSpecs(userId),
   ];
 }
@@ -289,8 +313,9 @@ export function workspaceSpecs(
   return [
     ...planSpecs(workspaceId, plan, now),
     ...brandSpecs(workspaceId),
-    ...tokenSpecs(),
+    ...tokenSpecs().map((spec) => ({ ...spec, group: "Tokens" })),
     {
+      group: "Workspace",
       action: "workspace-delete",
       label: "Delete workspace",
       danger: true,
@@ -330,33 +355,62 @@ export const createWorkspaceSpec: ActionSpec = {
       ],
     },
     { name: "seats", label: "Seats", kind: "number" },
-    { name: "until", label: "Valid until (UTC date, optional)", kind: "text" },
+    { name: "until", label: "Valid until (UTC date, optional)", kind: "date" },
     { name: "note", label: "Note on the plan (optional)", kind: "text" },
   ],
   fixed: {},
   shape: (values) => shaped(values),
+  next: (values) =>
+    typeof values.slug === "string" && values.slug.trim() !== ""
+      ? {
+          to: `/workspaces/${encodeURIComponent(values.slug.trim().toLowerCase())}`,
+          label: "Open the workspace",
+        }
+      : null,
 };
 
-export function artifactSpecs(artifactId: string): ActionSpec[] {
+/** What the artifact's page knows about its state. */
+export interface ArtifactState {
+  id: string;
+  state: AdminArtifactItem["state"];
+  held: boolean;
+}
+
+/** Suspending an artifact, from its page or from a report (with the report's ID and source). */
+export function suspendArtifactSpec(
+  artifactId: string,
+  options: { label?: string; initial?: Record<string, string> } = {},
+): ActionSpec {
+  return {
+    action: "suspend-artifact",
+    label: options.label ?? "Suspend artifact",
+    danger: true,
+    description: "It stops being served, and every share link to it ends.",
+    fields: [
+      ...restriction,
+      { name: "note", label: "Internal note (optional)", kind: "text" },
+      dataAuthors,
+    ],
+    fixed: { artifactId },
+    ...(options.initial ? { initial: options.initial } : {}),
+    shape: (values) => ({ abuseReason: "spam", ...shaped(values, "dataAuthors") }),
+  };
+}
+
+export function artifactSpecs(artifact: ArtifactState): ActionSpec[] {
+  const artifactId = artifact.id;
+  const suspended = artifact.state === "suspended";
+  const notSuspended = suspended ? undefined : "The artifact is not suspended.";
   const file: FieldSpec = {
     name: "attachmentId",
     label: "Attachment ID",
     kind: "text",
     required: true,
   };
-  return [
+  const moderation: ActionSpec[] = [
     {
-      action: "suspend-artifact",
-      label: "Suspend artifact",
-      danger: true,
-      description: "It stops being served, and every share link to it ends.",
-      fields: [
-        ...restriction,
-        { name: "note", label: "Internal note (optional)", kind: "text" },
-        dataAuthors,
-      ],
-      fixed: { artifactId },
-      shape: (values) => ({ abuseReason: "spam", ...shaped(values, "dataAuthors") }),
+      ...suspendArtifactSpec(artifactId),
+      unavailable: suspended ? "The artifact is already suspended." : undefined,
     },
     {
       action: "reinstate-artifact",
@@ -365,11 +419,16 @@ export function artifactSpecs(artifactId: string): ActionSpec[] {
       fields: [...lifting, dataAuthors],
       fixed: { artifactId },
       shape: (values) => shaped(values, "dataAuthors"),
+      unavailable:
+        notSuspended ??
+        (artifact.held ? "A legal hold keeps it suspended: release the hold first." : undefined),
     },
-    statementSpec("artifact", artifactId),
+    { ...statementSpec("artifact", artifactId), unavailable: notSuspended },
+  ];
+  const holds: ActionSpec[] = [
     {
       action: "hold-artifact",
-      label: "Place legal hold",
+      label: artifact.held ? "Move the hold's release" : "Place legal hold",
       danger: true,
       description:
         "A suspended artifact only. Nothing deletes, moves or serves it until the hold is released; with a hold already open, a new date only moves its release.",
@@ -379,11 +438,13 @@ export function artifactSpecs(artifactId: string): ActionSpec[] {
           label: "Ground",
           kind: "textarea",
           required: true,
+          maxLength: GROUND_MAX,
           description: "The authority's order or the law. Never shown in the panel afterwards.",
         },
-        { name: "until", label: "Release on (UTC date, optional)", kind: "text" },
+        { name: "until", label: "Release on (UTC date, optional)", kind: "date" },
       ],
       fixed: { artifactId },
+      unavailable: suspended ? undefined : "Suspend it first: holds apply to suspended artifacts.",
     },
     {
       action: "release-hold",
@@ -392,7 +453,12 @@ export function artifactSpecs(artifactId: string): ActionSpec[] {
       description: "It stays suspended; a deletion that waited goes on at its next run.",
       fields: [],
       fixed: { artifactId },
+      unavailable: artifact.held ? undefined : "There is no legal hold.",
     },
+  ];
+  // Releasing comes first while a hold is open, as the one most likely wanted.
+  const orderedHolds = artifact.held ? [holds[1], holds[0]] : holds;
+  const attachments: ActionSpec[] = [
     {
       action: "withhold-attachment",
       label: "Withhold attachment",
@@ -419,10 +485,36 @@ export function artifactSpecs(artifactId: string): ActionSpec[] {
       fixed: { artifactId },
     },
   ];
+  return [
+    ...moderation.map((spec) => ({ ...spec, group: "Moderation" })),
+    ...orderedHolds.flatMap((spec) => (spec ? [{ ...spec, group: "Legal hold" }] : [])),
+    ...attachments.map((spec) => ({ ...spec, group: "Attachments" })),
+  ];
 }
 
-export function reportSpecs(reportId: string): ActionSpec[] {
+/** What the report's page knows: its ID, status and the artifact it names. */
+export interface ReportState {
+  id: string;
+  status: "open" | "actioned" | "dismissed";
+  artifactId: string;
+  reason: string;
+}
+
+export function reportSpecs(report: ReportState): ActionSpec[] {
+  const reportId = report.id;
   return [
+    {
+      ...suspendArtifactSpec(report.artifactId, {
+        label: "Suspend reported artifact",
+        // A report is a notice; its category starts the form when it is one the command takes.
+        initial: {
+          reportId,
+          source: "notice",
+          ...(AbuseReason.safeParse(report.reason).success ? { abuseReason: report.reason } : {}),
+        },
+      }),
+      unavailable: report.status === "open" ? undefined : `The report is already ${report.status}.`,
+    },
     {
       action: "resolve-report",
       label: "Resolve report",
@@ -441,6 +533,7 @@ export function reportSpecs(reportId: string): ActionSpec[] {
       ],
       fixed: { reportId },
       shape: (values) => ({ status: "actioned", ...shaped(values) }),
+      unavailable: report.status === "open" ? undefined : `The report is already ${report.status}.`,
     },
   ];
 }

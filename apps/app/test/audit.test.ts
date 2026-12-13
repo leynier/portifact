@@ -220,7 +220,7 @@ describe("reading the audit log", () => {
     expect(text).toContain("plan.removed by operator plan");
     expect(text).toContain("webhook.removed by a removed member webhook wh_1");
     expect(text).toContain("share_link.revoked by system");
-    expect(text).toContain("More events: call again with cursor set to nextCursor.");
+    expect(text).toMatch(/More: call get_audit_log with cursor ".+" and the same filters\./);
 
     const none = await t.admin.tool("get_audit_log", {
       workspace: t.slug,

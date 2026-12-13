@@ -89,14 +89,14 @@ export function registerReviewTools(
     {
       title: "Request a review",
       description:
-        "Ask people to review the current version of the user's artifact, or change or cancel the open request (action). Reviewers are named by email and must already be able to open the artifact and comment on it (readers on its list, or members of its workspace): requesting a review gives nobody access, and an address that cannot open it is refused with a message to share it first. requiredApprovals is how many approvals decide the review (every reviewer when omitted). showStatus lets everyone else who can open the artifact see the overall status (off by default). A new version starts the review again with no verdicts. Only call it when the user asked for a review and named the reviewers. Requesting and changing are part of a paid plan (plan_required otherwise); cancelling never is. Pass the same idempotencyKey when you retry.",
+        "Ask people to review the current version of the user's artifact, or change or cancel the open request (action). Reviewers are named by email and must already be able to open the artifact and comment on it (readers on its list, or members of its workspace): requesting a review gives nobody access, and an address that cannot open it is refused with a message to share it first. requiredApprovals is how many approvals decide the review (every reviewer when omitted). showStatus lets everyone else who can open the artifact see the overall status (off by default). A new version starts the review again with no verdicts. Portifact emails each new reviewer a link to the review (people with an account, while the owner's plan includes comment notices and the reviewer did not turn them off). Only call it when the user asked for a review and named the reviewers. Requesting and changing are part of a paid plan (plan_required otherwise); cancelling never is. Pass the same idempotencyKey when you retry.",
       inputSchema: RequestReviewToolInput,
       outputSchema: ApprovalReviewView,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
-        openWorldHint: false,
+        openWorldHint: true,
       },
     },
     async (args: RequestReviewToolInput) => {

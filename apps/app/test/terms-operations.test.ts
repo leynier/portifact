@@ -173,6 +173,7 @@ const TOOLS: Record<string, Class> = {
   prepare_upload: "refused",
   get_upload_status: "refused",
   commit_upload: "refused",
+  cancel_upload: "open",
   renew_artifact: "refused",
   archive_artifact: "open",
   restore_artifact: "refused",

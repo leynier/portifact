@@ -2,7 +2,7 @@
 // list the retained versions, read a version's manifest, download its published files or its
 // private sources through short-lived links, and roll back to a retained version.
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 import { LIMITS } from "./limits.ts";
 import { CommittedPublish, IdempotencyKey, Sha256Hex, SourceOrigin } from "./publishing.ts";
 
@@ -111,7 +111,8 @@ export const RollbackRequest = z.object({
 });
 export type RollbackRequest = z.infer<typeof RollbackRequest>;
 
-export const RolledBack = CommittedPublish.extend({
+// A rollback never creates an artifact or changes access, so it leaves out those two fields.
+export const RolledBack = CommittedPublish.omit({ accessMode: true, created: true }).extend({
   /** The retained version whose files the new version has. */
   fromVersionId: z.string(),
   fromVersionNumber: z.number().int().min(1),
@@ -151,9 +152,7 @@ export type ArtifactContent = z.infer<typeof ArtifactContent>;
 
 // MCP tool inputs. Outputs are the API shapes above.
 
-const artifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it.",
-);
+const artifactId = ArtifactIdArg;
 
 export const ListVersionsInput = z.object({
   artifactId,
@@ -201,7 +200,7 @@ export const RollbackArtifactInput = z.object({
     "The currentVersionId you last read from get_artifact or list_versions. If another version was published since, the call fails with version_conflict.",
   ),
   idempotencyKey: IdempotencyKey.optional().describe(
-    "A unique string (8 to 128 letters, digits, '.', '_', ':' or '-') for this rollback. Retrying with the same key and arguments returns the first result instead of failing with version_conflict.",
+    "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this rollback. Retrying with the same key and arguments returns the first result instead of failing with version_conflict.",
   ),
 });
 export type RollbackArtifactInput = z.infer<typeof RollbackArtifactInput>;

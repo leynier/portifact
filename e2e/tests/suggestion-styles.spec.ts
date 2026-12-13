@@ -59,7 +59,7 @@ test("a reader suggests a style for an element, and the owner's acceptance lists
     (window as unknown as { __seen: string[] }).__seen = seen;
     window.addEventListener("message", (event) => seen.push(JSON.stringify(event.data)));
   });
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.locator("#lead").click();
   await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Style", exact: true }).click();

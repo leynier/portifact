@@ -3,7 +3,7 @@
 // `GET /api/v1/artifacts/:id/stats`, the MCP tool get_artifact_stats, `portifact stats` and the
 // dashboard's Analytics section.
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 
 export const ANALYTICS = {
   /** Days a read returns when it names no range: the last 30, today included. */
@@ -59,7 +59,7 @@ export type ArtifactStatsView = z.infer<typeof ArtifactStatsView>;
 
 /** Input of the MCP tool get_artifact_stats; the acting user comes from the token. */
 export const GetArtifactStatsInput = z.object({
-  artifactId: ArtifactId.describe("The artifact ID, as list_artifacts or get_artifact return it."),
+  artifactId: ArtifactIdArg,
   from: StatsDate.optional().describe(
     "First UTC day, YYYY-MM-DD. Omit both days for the last 30 days.",
   ),

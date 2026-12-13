@@ -54,7 +54,7 @@ test("review works with third-party cookies blocked, and comments are confirmed 
     await expect(page.getByText("Review tools are not available in this browser")).toBeVisible();
     const sent = (await contentRequests()).slice(before);
     expect(sent.some((r) => r.cookieNames.includes(REVIEW_COOKIE))).toBe(false);
-    await page.getByRole("button", { name: "Comment on the page" }).click();
+    await page.getByRole("button", { name: "Comment on page" }).click();
     await page.getByRole("textbox", { name: "Comment" }).fill("General note");
     await page.getByRole("button", { name: "Post comment" }).click();
     await expect(page.getByText("1 comment thread")).toBeVisible();
@@ -63,7 +63,7 @@ test("review works with third-party cookies blocked, and comments are confirmed 
   }
 
   // The bridge answered: element mode is offered only once it is connected.
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   const frame = await artifactFrame(page, artifactId);
   const sent = (await contentRequests()).slice(before).filter((r) => r.host.startsWith(artifactId));
   for (const path of ["/", "/style.css", "/app.js", "/__portifact/bridge.js"]) {
@@ -98,7 +98,7 @@ test("review works with third-party cookies blocked, and comments are confirmed 
   await expect(first.getByRole("button", { name: "Show in the artifact" })).toBeVisible();
 
   // Element mode: the click goes to the bridge, not to the page.
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.locator("#buy").click();
   await page.getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByText("Element button")).toBeVisible();
@@ -125,7 +125,7 @@ test("a top-level visit to a reviewed artifact gets no review cookie and no brid
   });
   await signIn(context, owner);
   await openReview(page, artifactId, "Launch plan");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
 
   const before = (await contentRequests()).length;
   const visit = await context.newPage();
@@ -270,7 +270,7 @@ test("the viewer refuses a review session another artifact planted in its frame"
 
   await signIn(context, victim);
   await openReview(page, reviewed.artifactId, "Launch plan");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
 
   // In another tab of the same viewer, the attacker's artifact plants its session. The bounced
   // navigation reaches the exchange as a cross-site iframe navigation and is redeemed.
@@ -299,12 +299,12 @@ test("the viewer refuses a review session another artifact planted in its frame"
     window.location.href = "/index.html";
   });
   await expect(page.getByText("The frame is not running your review session")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeHidden();
-  await expect(page.getByRole("button", { name: "Comment on the page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Comment on page" })).toBeVisible();
 
   // Reloading the review starts the visitor's own session again.
   await page.getByRole("button", { name: "Reload the review" }).click();
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
 });
 
 test("the frame never reaches another artifact, and the viewer warns when it leaves", async ({
@@ -332,7 +332,7 @@ test("the frame never reaches another artifact, and the viewer warns when it lea
   await signIn(context, victim);
   const before = (await contentRequests()).length;
   await openReview(page, trampoline.artifactId, "Trampoline");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   // The viewer's `frame-src` names only this artifact's origin, so the page's navigation to
   // another artifact is refused before it is sent (Chromium shows an error page, Firefox keeps
   // the page) and the look-alike never renders in the viewer.
@@ -345,8 +345,8 @@ test("the frame never reaches another artifact, and the viewer warns when it lea
   if (browserName === "chromium") {
     // The error page cannot answer from the artifact's origin: the viewer says so.
     await expect(page.getByText("The frame stopped answering from the artifact")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Select an element" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Comment on the page" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Select element" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Comment on page" })).toBeVisible();
   }
 });
 
@@ -373,10 +373,10 @@ test("a frame bounced through another site never reaches another artifact in rev
   await signIn(context, victim);
   // The visitor holds a live review cookie of the private artifact in the viewer's partition.
   await openReview(page, secret.artifactId, "Private numbers");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   const before = (await contentRequests()).length;
   await openReview(page, trampoline.artifactId, "Trampoline");
-  await expect(page.getByRole("button", { name: "Select an element" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select element" })).toBeVisible();
   // The trampoline navigates 1.5 seconds after connecting. The viewer's `frame-src` allows only
   // artifact hosts, so the redirector on the other site is refused (Chromium shows an error page,
   // Firefox keeps the page) and the cross-site navigation the review cookie honors never happens.

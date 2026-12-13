@@ -311,8 +311,24 @@ describe("prepare", () => {
       ok: false,
       code: "version_conflict",
     });
+    // Without a base, the update says what is missing instead of a misleading conflict.
+    expect(await update({ baseVersionId: null })).toEqual({
+      ok: false,
+      code: "invalid_input",
+      message:
+        "baseVersionId is required to update an artifact: pass its currentVersionId from get_artifact, or publish with key instead.",
+    });
     await db().update(schema.artifacts).set({ state: "archived" });
     expect(await update({})).toMatchObject({ ok: false, code: "artifact_archived" });
+  });
+
+  it("publishes to a draft artifact without a base: it has no current version yet", async () => {
+    const first = await prepared(await site(v1));
+    const again = await preparePublish(
+      db(),
+      input(await site(v2), { artifactId: first.artifactId, baseVersionId: null }),
+    );
+    expect(again).toMatchObject({ ok: true, value: { artifactId: first.artifactId } });
   });
 });
 
@@ -329,6 +345,13 @@ describe("commit", () => {
       versionId: first.versionId,
       versionNumber: 1,
       expiresAt: NOW + 30 * DAY,
+      accessMode: "restricted",
+      created: true,
+    });
+    // A retried commit answers the same, from the stored state.
+    expect(await committed(first.sessionId)).toMatchObject({
+      accessMode: "restricted",
+      created: true,
     });
     const [artifact] = await db().select().from(schema.artifacts);
     expect(artifact).toMatchObject({

@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -29,6 +30,17 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     setPath(to);
     window.scrollTo?.(0, 0);
   };
+  // A new page moves focus to the content, so the keyboard and screen readers start there, as
+  // after a full page load; a change of the query alone (a filter) leaves focus where it is.
+  const page = pathOf(path);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    document.getElementById("main")?.focus({ preventScroll: true });
+  }, [page]);
   return <Path.Provider value={{ path, navigate }}>{children}</Path.Provider>;
 }
 

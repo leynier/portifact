@@ -11,7 +11,16 @@ import {
 import { PLAN_LABELS, PLAN_NAMES, PLANS, type PlanName } from "@portifact/contracts/plans";
 import { languageLinksHtml } from "@portifact/ui/language-links";
 import { planCardHtml, planTableHtml } from "@portifact/ui/plans";
-import { formatPlanLimit, planComparison, planRequest, planSummary } from "../plans/format.ts";
+import {
+  fill,
+  formatPlanLimit,
+  formatPlanPrice,
+  PLAN_LIMIT_ROWS,
+  type PlanLimitRow,
+  planComparison,
+  planRequest,
+  planSummary,
+} from "../plans/format.ts";
 import { PLAN_TEXT } from "../plans/i18n/catalogs.ts";
 import { localizeDocument, stripMarkers } from "./markers.ts";
 import { LOCALE_PARAM } from "./preference.ts";
@@ -106,10 +115,109 @@ function renderHead(document: Document, page: SitePage, locale: LocaleCode): voi
     }
     setLink(head, "alternate", `${SITE_ORIGIN}${page.path}`, "x-default");
   }
-  head.querySelector('meta[property="og:url"]')?.setAttribute("content", own);
-  const ogLocale = head.querySelector('meta[property="og:locale"]');
-  ogLocale?.setAttribute("content", locale.replace("-", "_"));
 }
+
+/** The image social previews show for every page: a monochrome view of the viewer, 1200×630. */
+export const SOCIAL_IMAGE = {
+  url: `${SITE_ORIGIN}/og-image.png`,
+  width: 1200,
+  height: 630,
+} as const;
+
+/** The product's name, the same in every language. */
+const SITE_NAME = "Portifact";
+
+/** Sets a `<meta>` of the head, creating it when the page has none. */
+function setMeta(
+  head: HTMLHeadElement,
+  attribute: "name" | "property",
+  key: string,
+  value: string,
+): void {
+  let meta = head.querySelector(`meta[${attribute}="${key}"]`);
+  if (!meta) {
+    meta = head.ownerDocument.createElement("meta");
+    meta.setAttribute(attribute, key);
+    head.append(meta);
+  }
+  meta.setAttribute("content", value);
+}
+
+/**
+ * The Open Graph and Twitter tags of a page, after its text is translated: its own address and
+ * language, the shared image, and the title and description the page already has unless it
+ * gives social previews their own.
+ */
+function renderSocial(
+  document: Document,
+  page: SitePage,
+  locale: LocaleCode,
+  chrome: SiteCatalog["chrome"],
+): void {
+  const head = document.head;
+  const has = (key: string) => head.querySelector(`meta[property="${key}"]`) !== null;
+  const description = head.querySelector('meta[name="description"]')?.getAttribute("content") ?? "";
+  if (!has("og:title")) setMeta(head, "property", "og:title", document.title);
+  if (!has("og:description") && description) {
+    setMeta(head, "property", "og:description", description);
+  }
+  setMeta(head, "property", "og:type", "website");
+  setMeta(head, "property", "og:site_name", SITE_NAME);
+  setMeta(head, "property", "og:url", `${SITE_ORIGIN}${sitePath(page.path, locale)}`);
+  setMeta(head, "property", "og:locale", locale.replace("-", "_"));
+  setMeta(head, "property", "og:image", SOCIAL_IMAGE.url);
+  setMeta(head, "property", "og:image:width", String(SOCIAL_IMAGE.width));
+  setMeta(head, "property", "og:image:height", String(SOCIAL_IMAGE.height));
+  setMeta(head, "property", "og:image:alt", chrome.imageAlt);
+  setMeta(head, "name", "twitter:card", "summary_large_image");
+}
+
+/** Pages the sitemap lists: every page search engines may index (the gallery asks not to be). */
+function indexable(page: SitePage): boolean {
+  return page.path !== "/explore";
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/**
+ * The sitemap of portifact.com: every translated page in every language, each with the same
+ * `hreflang` alternates as its head, and the legal pages once, in English, the address their
+ * translations name as canonical.
+ */
+export function sitemapXml(pages: readonly SitePage[] = SITE_PAGES): string {
+  const entries = pages.filter(indexable).flatMap((page) => {
+    if (page.kind === "legal") {
+      return [`<url><loc>${escapeXml(`${SITE_ORIGIN}${page.path}`)}</loc></url>`];
+    }
+    const alternates = [
+      ...LOCALE_CODES.map(
+        (code) =>
+          `<xhtml:link rel="alternate" hreflang="${code}" href="${escapeXml(`${SITE_ORIGIN}${sitePath(page.path, code)}`)}"/>`,
+      ),
+      `<xhtml:link rel="alternate" hreflang="x-default" href="${escapeXml(`${SITE_ORIGIN}${page.path}`)}"/>`,
+    ].join("");
+    return LOCALE_CODES.map(
+      (code) =>
+        `<url><loc>${escapeXml(`${SITE_ORIGIN}${sitePath(page.path, code)}`)}</loc>${alternates}</url>`,
+    );
+  });
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    ...entries,
+    "</urlset>",
+    "",
+  ].join("\n");
+}
+
+/** robots.txt of portifact.com: everything may be crawled, and the sitemap says what to index. */
+export const ROBOTS_TXT = `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
 
 /**
  * A link that chooses a language: the page in it with `?lang=`, which the Worker keeps as the
@@ -175,20 +283,40 @@ function renderLegalNote(
   main.prepend(note);
 }
 
+function isPlanLimitRow(value: string | null): value is PlanLimitRow {
+  return (PLAN_LIMIT_ROWS as readonly (string | null)[]).includes(value);
+}
+
+function isPlanName(value: string): value is PlanName {
+  return (PLAN_NAMES as readonly string[]).includes(value);
+}
+
 /** Free's call to action: sign-in, the same destination as the landing's primary button. */
 const FREE_ACTION_HREF = `${APP_ORIGIN}/`;
 
 /**
- * The pricing section's cards, comparison table and note, and the free tier's figures, drawn
+ * The pricing section's cards, comparison table and note, and every plan figure in the page's
+ * text (`data-plan-limit`, of Free unless `data-plan-limit-plan` names another plan), drawn
  * from `PLANS` in the page's language, so no number on the page is typed by hand. Features a
  * plan has but the product does not offer yet are listed as coming soon.
  */
 function renderPlans(document: Document, locale: LocaleCode): void {
   const text = PLAN_TEXT[locale];
+  // Paid plans are requested by email, and their action says so.
   const action = (plan: PlanName) =>
     plan === "free"
       ? { label: text["plans.action.free"], href: FREE_ACTION_HREF }
-      : planRequest(plan, text);
+      : {
+          href: planRequest(plan, text).href,
+          label: text["plans.action.requestEmail"],
+          accessibleName: fill(text["plans.action.requestEmailLabel"], {
+            plan: PLAN_LABELS[plan],
+          }),
+        };
+  const freeLimits = fill(text["plans.includedFree.limits"], {
+    active: formatPlanLimit("activeArtifacts", PLANS.free.limits, [], locale, text),
+    storage: formatPlanLimit("accountBytes", PLANS.free.limits, [], locale, text),
+  });
   for (const slot of document.querySelectorAll("[data-plans-cards]")) {
     const cards = PLAN_NAMES.map((plan) => {
       const summary = planSummary(plan, locale, text);
@@ -198,7 +326,8 @@ function renderPlans(document: Document, locale: LocaleCode): void {
         summary: summary.summary,
         price: summary.price,
         includedLabel: summary.includedLabel,
-        included: summary.included,
+        // Free's card also names its main limits, which the table repeats for every plan.
+        included: plan === "free" ? [...summary.included, freeLimits] : summary.included,
         comingSoonLabel: text["plans.comingSoon"],
         comingSoon: summary.comingSoon,
         action: action(plan),
@@ -211,11 +340,21 @@ function renderPlans(document: Document, locale: LocaleCode): void {
       caption: text["plans.table.caption"],
       rowHeader: text["plans.table.limit"],
       plans: PLAN_NAMES.map((plan) => ({ id: plan, name: PLAN_LABELS[plan] })),
-      rows: planComparison(locale, text).map(({ row, label, cells }) => ({
-        id: row,
-        label,
-        cells: cells.map((cell) => cell.value),
-      })),
+      rows: [
+        {
+          id: "price",
+          label: text["plans.table.price"],
+          cells: PLAN_NAMES.map((plan) => {
+            const { amount, unit } = formatPlanPrice(plan, locale, text);
+            return unit ? `${amount} ${unit}` : amount;
+          }),
+        },
+        ...planComparison(locale, text).map(({ row, label, cells }) => ({
+          id: row,
+          label,
+          cells: cells.map((cell) => cell.value),
+        })),
+      ],
     });
   }
   for (const note of document.querySelectorAll("[data-plans-note]")) {
@@ -223,9 +362,17 @@ function renderPlans(document: Document, locale: LocaleCode): void {
   }
   for (const figure of document.querySelectorAll("[data-plan-limit]")) {
     const row = figure.getAttribute("data-plan-limit");
-    if (row === "activeArtifacts" || row === "artifactBytes" || row === "accountBytes") {
-      figure.textContent = formatPlanLimit(row, PLANS.free.limits, [], locale, text);
+    const plan = figure.getAttribute("data-plan-limit-plan") ?? "free";
+    if (!isPlanLimitRow(row) || !isPlanName(plan)) {
+      throw new Error(`Unknown plan figure: ${row} of ${plan}`);
     }
+    figure.textContent = formatPlanLimit(
+      row,
+      PLANS[plan].limits,
+      PLANS[plan].perSeat,
+      locale,
+      text,
+    );
   }
 }
 
@@ -246,6 +393,7 @@ export function renderSitePage(
   root.setAttribute("lang", locale);
   root.setAttribute("dir", localeInfo(locale).dir);
   renderHead(document, page, locale);
+  renderSocial(document, page, locale, catalog.chrome);
   renderPlans(document, locale);
   if (locale !== DEFAULT_LOCALE) {
     for (const anchor of document.querySelectorAll("a[href]")) {

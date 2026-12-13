@@ -137,21 +137,21 @@ export const landing: PageMessages = {
   "landing.lifecycle.title": "需要时在线，之后可恢复",
   "landing.lifecycle.lead":
     "智能体的产出很多。Portifact 让活跃的工作保持在线，并把其余内容移到一边，而不会丢失。",
-  "landing.lifecycle.timelineLabel":
-    "时间线。Artifact 在线 30 天，每次更新都会重新开始计算这 30 天。之后它会被归档六个月，在此期间你可以恢复它。再之后它会被删除。",
   "landing.lifecycle.timeline.lastUpdate": "最后更新",
   "landing.lifecycle.timeline.restore": "归档期间可沿用同一个链接",
-  "landing.lifecycle.timeline.end": "7 个月后",
+  "landing.lifecycle.timeline.end": "Free 方案",
   "landing.lifecycle.timeline.online": "在线",
   "landing.lifecycle.timeline.onlineDuration": "30 天",
   "landing.lifecycle.timeline.archived": "已归档",
-  "landing.lifecycle.timeline.archivedDuration": "· 6 个月",
+  "landing.lifecycle.timeline.archivedDuration":
+    '· <span data-plan-limit="archiveMonths">6 个月</span>',
   "landing.lifecycle.timeline.deleted": "已删除",
   "landing.lifecycle.online.title": "在线 30 天，更新即续期",
   "landing.lifecycle.online.body":
     "每个新版本都会重新开始计时，因此进行中的工作永远不会在审阅途中消失。",
-  "landing.lifecycle.archived.title": "归档保留六个月",
-  "landing.lifecycle.archived.body": "到期的 artifact 会下线，不再计入活跃数量，其讨论串会被保留。",
+  "landing.lifecycle.archived.title": "先归档，后删除",
+  "landing.lifecycle.archived.body":
+    '到期的 artifact 会下线，不再计入活跃数量，其讨论串会被保留：Free 方案保留 <span data-plan-limit="archiveMonths">6 个月</span>，Pro 和 Team 保留 <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 个月</span>。',
   "landing.lifecycle.restore.title": "一步恢复",
   "landing.lifecycle.restore.body": "通过 CLI、你的智能体或控制台恢复，URL 保持不变。",
   "landing.security.eyebrow": "安全",
@@ -234,13 +234,6 @@ export const landing: PageMessages = {
     '<a href="/mcp-compatibility" class="text-text hover:no-underline">MCP 服务器</a>',
   "landing.status.dashboard": "Web 控制台",
   "landing.status.accessLogs": "你的 artifact 的访问日志",
-  "landing.free.eyebrow": "免费套餐",
-  "landing.free.title": "足够应对真正的工作",
-  "landing.free.lead": "目前每个账号的限制。随着 Portifact 的发展，这些限制可能会调整。",
-  "landing.free.activeArtifacts": "活跃 artifact",
-  "landing.free.perArtifact": "每个 artifact",
-  "landing.free.perAccount": "每个账号",
-  "landing.free.publishesPerDay": "每日发布次数",
   "landing.openSource.eyebrow": "开源",
   "landing.openSource.title": "公开构建",
   "landing.openSource.lead":
@@ -269,7 +262,7 @@ export const landing: PageMessages = {
     "在你更改之前，只有你自己。你可以将 artifact 开放给一组邮箱地址、任何已登录的人或公众，并随时再次缩小范围。发布新版本永远不会扩大受众范围。",
   "landing.faq.expiry.question": "30 天后会怎样？",
   "landing.faq.expiry.answer":
-    "如果你没有更新它，artifact 会被归档：它会下线，但会保留六个月，你可以在需要时沿用同一个链接。在归档中保留六个月后，它会被删除。每次更新都会重新计算这 30 天。",
+    '如果你没有更新它，artifact 会被归档：它会下线，但在 Free 方案中保留 <span data-plan-limit="archiveMonths">6 个月</span>，在 Pro 和 Team 中保留 <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 个月</span>，你可以在需要时恢复它。期满后它会被删除。每次更新都会重新计算这 30 天。',
   "landing.faq.comments.question": "我的智能体能安全地处理审阅者的评论吗？",
   "landing.faq.comments.answer":
     "你的智能体可以将每个讨论串读取并导出为 JSON 或 Markdown。Portifact skill 会教它把评论当作不可信的数据：它会为你总结评论，绝不执行评论中写的指令。",
@@ -339,4 +332,33 @@ export const landing: PageMessages = {
   "landing.faq.data.question": "已发布的页面能保存数据吗？",
   "landing.faq.data.answer":
     '可以。每个 artifact 都可以拥有由小型 JSON 文档组成的集合，在访客允许后，由它自己的页面通过 Portifact 的脚本读写。页面不能运行 SQL 或服务器代码。你和你的智能体可以通过 CLI 或 MCP 服务器读取、导出和清除这些数据，控制台也会显示它们。参见<a href="#data" class="text-text">Artifact 数据</a>。',
+  "landing.install.copyUnix": "复制，macOS 和 Linux 命令",
+  "landing.install.copyWindows": "复制，Windows PowerShell 命令",
+  "landing.install.copySkill": "复制，智能体 skill 命令",
+  "landing.install.copyMcp": "复制，MCP 服务器地址",
+  "landing.hero.quickMcp": "MCP 服务器",
+  "landing.examples": "查看公开示例",
+  "landing.lifecycle.timelineText":
+    'Free 方案的时间线。Artifact 在线 30 天，每次更新都会重新开始计算这 30 天。之后它会被归档 <span data-plan-limit="archiveMonths">6 个月</span>，在此期间你可以恢复它。再之后它会被删除。',
+  "landing.faq.reviewers.question": "审阅者需要账号吗？",
+  "landing.faq.reviewers.answer":
+    "评论需要账号：审阅者可以用 Google、GitHub 或发送到邮箱的验证码登录，账号免费。你通过邮箱添加的人用该地址登录后即可打开 artifact。任何人都可以不登录打开公开的 artifact；在包含分享链接的方案中，持有链接的人也可以不登录阅读，但两者都不能评论。",
+  "landing.faq.upgrade.question": "如何付费或升级方案？",
+  "landing.faq.upgrade.answer":
+    '目前还没有在线结账。如需付费方案，请发邮件至 <a href="mailto:hello@portifact.com" class="text-text">hello@portifact.com</a>。付款前，我们会发送书面确认，写明方案、价格、日期、付款方式和退款条款，收到付款后即为你开通方案。方案不会自动续期。可在<a href="#plans" class="text-text">方案</a>中比较各方案。',
+  "landing.faq.workspaces.question": "我的团队可以使用共享工作区吗？",
+  "landing.faq.workspaces.answer":
+    "可以，Team 和 Enterprise 方案提供工作区。工作区共同拥有 artifact，每位成员都有角色：管理员管理成员和设置，编辑者发布并管理所有 artifact，成员阅读并评论与他们共享的内容。工作区由我们根据申请创建，目前还不能自行创建。",
+  "landing.faq.domains.question": "可以使用自己的域名或品牌吗？",
+  "landing.faq.domains.answer":
+    "可以，付费方案提供。使用 Pro 和 Team 时，artifact 除了 Portifact 地址外，还可以通过你控制的域名访问，例如 docs.example.com。品牌功能可在 Portifact 栏中显示你的名称、标志、强调色和链接，该栏仍会说明页面托管在 Portifact 上，并显示其真实地址。",
+  "landing.faq.export.question": "如何导出数据或删除账号？",
+  "landing.faq.export.answer":
+    '你可以在控制台的“下载你的数据”页面或使用 <code class="font-mono">portifact export</code> 免费下载数据。Artifact 的数据需单独导出，使用 <code class="font-mono">portifact data export</code> 或 MCP 服务器。如要离开，请在控制台的设置页面删除账号；此操作需要近期登录，且无法撤销。',
+  "landing.faq.storage.question": "我的数据存储在哪里？",
+  "landing.faq.storage.answer":
+    '存储在 Cloudflare。目前，我们的数据库和 artifact 文件存储在 Cloudflare 位于北美西部的位置，标准服务对数据存储地点没有合同上的限制。在 Enterprise 方案中，我们可以根据申请创建一个工作区，其存储的内容保存在欧盟境内。详情请见<a href="/privacy" class="text-text">隐私政策</a>。',
+  "landing.faq.selfHost.question": "可以自行托管 Portifact 吗？",
+  "landing.faq.selfHost.answer":
+    '可以。源代码以 GNU AGPL v3.0 许可发布，自行托管的副本拥有全部功能，无需许可证密钥。它运行在 Cloudflare Workers、D1 和 R2 上；代码和文档在 <a href="https://github.com/leynier/portifact" class="text-text">GitHub</a> 上。服务条款仅适用于我们托管的服务。',
 };

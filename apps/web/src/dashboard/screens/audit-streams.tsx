@@ -190,7 +190,7 @@ function SecretOnce({ revealed, onDone }: { revealed: Revealed; onDone(): void }
           copyLabel={t("audit.stream.secret.copy")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("copy.done"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
         />
         <h3 className="text-sm font-semibold">{t("audit.stream.verify.title")}</h3>
         <p>{t("audit.stream.verify.body")}</p>

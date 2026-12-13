@@ -153,22 +153,21 @@ export const landing: PageMessages = {
   "landing.lifecycle.title": "В сети, пока важно, и восстанавливаемо потом",
   "landing.lifecycle.lead":
     "Агенты производят много. Portifact держит активную работу в сети, а остальное убирает с глаз, ничего не теряя.",
-  "landing.lifecycle.timelineLabel":
-    "Временная шкала. Artifact находится в сети 30 дней, и каждое обновление перезапускает эти 30 дней. Затем он на шесть месяцев попадает в архив, и всё это время его можно восстановить. После этого он удаляется.",
   "landing.lifecycle.timeline.lastUpdate": "Последнее обновление",
   "landing.lifecycle.timeline.restore": "Восстановите в любой момент, пока он в архиве",
-  "landing.lifecycle.timeline.end": "Через 7 месяцев",
+  "landing.lifecycle.timeline.end": "На тарифе Free",
   "landing.lifecycle.timeline.online": "В сети",
   "landing.lifecycle.timeline.onlineDuration": "30 дней",
   "landing.lifecycle.timeline.archived": "В архиве",
-  "landing.lifecycle.timeline.archivedDuration": "· 6 месяцев",
+  "landing.lifecycle.timeline.archivedDuration":
+    '· <span data-plan-limit="archiveMonths">6 месяцев</span>',
   "landing.lifecycle.timeline.deleted": "Удалён",
   "landing.lifecycle.online.title": "30 дней в сети, продление при обновлении",
   "landing.lifecycle.online.body":
     "Каждая новая версия перезапускает отсчёт, поэтому работа в процессе никогда не исчезает посреди проверки.",
-  "landing.lifecycle.archived.title": "Шесть месяцев в архиве",
+  "landing.lifecycle.archived.title": "Архив, затем удаление",
   "landing.lifecycle.archived.body":
-    "Artifacts с истёкшим сроком уходят из сети и перестают считаться активными, а их ветки сохраняются.",
+    'Artifacts с истёкшим сроком уходят из сети и перестают считаться активными, а их ветки сохраняются: на <span data-plan-limit="archiveMonths">6 месяцев</span> на тарифе Free и на <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 месяцев</span> на Pro и Team.',
   "landing.lifecycle.restore.title": "Восстановление в один шаг",
   "landing.lifecycle.restore.body":
     "Верните его из CLI, через агента или в кабинете по тому же URL.",
@@ -256,14 +255,6 @@ export const landing: PageMessages = {
     '<a href="/mcp-compatibility" class="text-text hover:no-underline">MCP-сервер</a>',
   "landing.status.dashboard": "Веб-кабинет",
   "landing.status.accessLogs": "Журналы доступа к вашим artifacts",
-  "landing.free.eyebrow": "Бесплатный тариф",
-  "landing.free.title": "Хватит для настоящей работы",
-  "landing.free.lead":
-    "Лимиты, которые сегодня есть у каждого аккаунта. По мере роста Portifact они могут меняться.",
-  "landing.free.activeArtifacts": "активных artifacts",
-  "landing.free.perArtifact": "на artifact",
-  "landing.free.perAccount": "на аккаунт",
-  "landing.free.publishesPerDay": "публикаций в день",
   "landing.openSource.eyebrow": "Открытый код",
   "landing.openSource.title": "Разрабатывается открыто",
   "landing.openSource.lead":
@@ -293,7 +284,7 @@ export const landing: PageMessages = {
     "Только вы, пока вы это не измените. Можно открыть artifact списку адресов электронной почты, всем вошедшим или всем, а затем в любой момент снова ограничить доступ. Публикация новой версии никогда не расширяет аудиторию.",
   "landing.faq.expiry.question": "Что происходит через 30 дней?",
   "landing.faq.expiry.answer":
-    "Если вы его не обновляли, artifact отправляется в архив: он уходит из сети, но хранится шесть месяцев, и вы можете восстановить его, когда понадобится. После шести месяцев в архиве он удаляется. Каждое обновление продлевает срок на 30 дней.",
+    'Если вы его не обновляли, artifact отправляется в архив: он уходит из сети, но хранится <span data-plan-limit="archiveMonths">6 месяцев</span> на тарифе Free или <span data-plan-limit="archiveMonths" data-plan-limit-plan="pro">12 месяцев</span> на Pro и Team, и вы можете восстановить его, когда понадобится. По истечении этого срока он удаляется. Каждое обновление продлевает срок на 30 дней.',
   "landing.faq.comments.question":
     "Может ли агент безопасно действовать по комментариям рецензентов?",
   "landing.faq.comments.answer":
@@ -366,4 +357,33 @@ export const landing: PageMessages = {
   "landing.faq.data.question": "Может ли опубликованная страница сохранять данные?",
   "landing.faq.data.answer":
     'Да. У каждого artifact могут быть коллекции небольших JSON-документов, которые его собственные страницы читают и пишут через скрипт Portifact, после того как посетитель это разрешит. Страницы не могут выполнять SQL или серверный код. Вы и ваш агент читаете, экспортируете и стираете данные через CLI или MCP-сервер, а кабинет их тоже показывает. См. <a href="#data" class="text-text">Данные artifact</a>.',
+  "landing.install.copyUnix": "Копировать, команда для macOS и Linux",
+  "landing.install.copyWindows": "Копировать, команда для Windows PowerShell",
+  "landing.install.copySkill": "Копировать, команда навыка для агентов",
+  "landing.install.copyMcp": "Копировать, адрес MCP-сервера",
+  "landing.hero.quickMcp": "MCP-сервер",
+  "landing.examples": "Посмотреть публичные примеры",
+  "landing.lifecycle.timelineText":
+    'Временная шкала на тарифе Free. Artifact находится в сети 30 дней, и каждое обновление перезапускает эти 30 дней. Затем он попадает в архив на <span data-plan-limit="archiveMonths">6 месяцев</span>, и всё это время его можно восстановить. После этого он удаляется.',
+  "landing.faq.reviewers.question": "Нужен ли рецензентам аккаунт?",
+  "landing.faq.reviewers.answer":
+    "Чтобы комментировать, да: рецензенты входят через Google, GitHub или код, отправленный на их почту, и аккаунт бесплатный. Люди, которых вы добавили по почте, открывают artifact, войдя с этим адресом. Публичный artifact может открыть кто угодно без аккаунта, а на тарифах со ссылками для доступа любой, у кого есть ссылка, может прочитать его без аккаунта, но комментировать не может ни тот, ни другой.",
+  "landing.faq.upgrade.question": "Как оплатить или сменить тариф?",
+  "landing.faq.upgrade.answer":
+    'Онлайн-оплаты пока нет. Чтобы получить платный тариф, напишите на <a href="mailto:hello@portifact.com" class="text-text">hello@portifact.com</a>. До оплаты мы присылаем письменное подтверждение с тарифом, ценой, датами, способом оплаты и условиями возврата, а тариф подключаем после получения оплаты. Тарифы не продлеваются автоматически. Сравните их в разделе <a href="#plans" class="text-text">Тарифы</a>.',
+  "landing.faq.workspaces.question": "Может ли моя команда работать в общем рабочем пространстве?",
+  "landing.faq.workspaces.answer":
+    "Да, на тарифах Team и Enterprise. Рабочее пространство владеет artifacts совместно, и у каждого участника есть роль: администраторы управляют участниками и настройками, редакторы публикуют все artifacts и управляют ими, а участники читают и комментируют то, чем с ними поделились. Мы создаём рабочие пространства по запросу; создать его самостоятельно пока нельзя.",
+  "landing.faq.domains.question": "Можно ли использовать свой домен или бренд?",
+  "landing.faq.domains.answer":
+    "Да, на платных тарифах. На Pro и Team artifact может открываться и по доменному имени, которым вы управляете, например docs.example.com, в дополнение к адресу Portifact. Брендирование показывает ваше название, логотип, акцентный цвет и ссылку на панели Portifact, которая по-прежнему сообщает, что страница размещена на Portifact, и показывает её настоящий адрес.",
+  "landing.faq.export.question": "Как экспортировать данные или удалить аккаунт?",
+  "landing.faq.export.answer":
+    'Скачайте свои данные бесплатно на странице «Скачать данные» в кабинете или командой <code class="font-mono">portifact export</code>. Данные artifact экспортируются отдельно, командой <code class="font-mono">portifact data export</code> или через MCP-сервер. Чтобы уйти, удалите аккаунт на странице «Настройки» в кабинете; для этого нужен недавний вход, и отменить удаление нельзя.',
+  "landing.faq.storage.question": "Где хранятся мои данные?",
+  "landing.faq.storage.answer":
+    'У Cloudflare. Сейчас наши базы данных и файлы artifacts хранятся в расположении Cloudflare на западе Северной Америки, и стандартный сервис не ограничивает место хранения по договору. На тарифе Enterprise мы можем по запросу создать рабочее пространство, сохранённое содержимое которого хранится в Европейском союзе. Подробности в документе <a href="/privacy" class="text-text">Политика конфиденциальности</a>.',
+  "landing.faq.selfHost.question": "Можно ли развернуть Portifact у себя?",
+  "landing.faq.selfHost.answer":
+    'Да. Исходный код опубликован под лицензией GNU AGPL v3.0, и в самостоятельно размещённых копиях есть все функции, без лицензионных ключей. Он работает на Cloudflare Workers, D1 и R2; код и документация находятся на <a href="https://github.com/leynier/portifact" class="text-text">GitHub</a>. Условия использования относятся только к размещённому нами сервису.',
 };

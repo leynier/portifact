@@ -328,10 +328,12 @@ describe("the artifact page", () => {
     server.workspaces.acme = workspace("acme", "editor", { name: "Acme" });
     renderDashboard("/artifacts/w2w2w2w2w2", server);
     await screen.findByRole("heading", { level: 1, name: "Team report" });
+    // The header's space badge says it; the details do not repeat it.
+    const heading = screen.getByRole("heading", { level: 1, name: "Team report" });
+    expect(heading.parentElement?.parentElement?.textContent).toContain("Space: Acme");
     const details = screen.getByRole("region", { name: "Details" });
-    const term = within(details).getAllByRole("term")[0] as HTMLElement;
-    expect(term.textContent).toBe("Space");
-    expect(term.nextElementSibling?.textContent).toBe("Acme");
+    expect(within(details).queryByRole("term", { name: "Space" })).toBeNull();
+    expect(within(details).getAllByRole("term")[0]?.textContent).toBe("Type");
   });
 });
 

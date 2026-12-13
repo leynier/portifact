@@ -14,7 +14,12 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HumanCheckWidget } from "../human-check/turnstile.ts";
 import { BRIDGE_TIMEOUT_MS } from "./review/use-bridge.ts";
-import { FRAME_SANDBOX, REVIEW_TAB_LINK_MS, SIDEBAR_STORAGE_KEY } from "./screens/viewer.tsx";
+import {
+  FRAME_SANDBOX,
+  REVIEW_TAB_LINK_MS,
+  SELECT_HINT_STORAGE_KEY,
+  SIDEBAR_STORAGE_KEY,
+} from "./screens/viewer.tsx";
 import {
   artifact,
   choose,
@@ -192,6 +197,23 @@ const OWN_MENU = "More actions for the message from You";
 /** Opens a thread's replies, which rest folded behind their count. */
 function openReplies(thread: HTMLElement) {
   fireEvent.click(within(thread).getByRole("button", { name: /^\d+ repl(y|ies)$/ }));
+}
+
+/** Answers media queries as a phone would: narrow, and a coarse pointer when `touch`. */
+function phone(touch: boolean, wide = false) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      ({
+        matches: query.includes("pointer: coarse")
+          ? touch
+          : query.includes("max-width")
+            ? !wide
+            : wide,
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }) as unknown as MediaQueryList,
+  );
 }
 
 async function open() {
@@ -389,6 +411,114 @@ describe("review viewer", () => {
     expect(server.requests.some((r) => r.path.endsWith("/threads"))).toBe(false);
   });
 
+  it("keeps what was written when the inline comment closes, for the same selection only", async () => {
+    await open();
+    const nonce = await connect();
+    const box = (panel: HTMLElement) =>
+      within(panel).getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    let panel = await commentInline(nonce);
+    fireEvent.change(box(panel), { target: { value: "Half a thought" } });
+    fireEvent.keyDown(box(panel), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Comment on the selection" })).toBeNull();
+
+    // The same text again: the draft comes back.
+    panel = await commentInline(nonce);
+    expect(box(panel).value).toBe("Half a thought");
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+
+    // Another place in the page starts empty.
+    fromBridge(nonce, { type: "selection", target: { ...TEXT_TARGET, path: "about.html" } });
+    fireEvent.click(await pill());
+    panel = screen.getByRole("region", { name: "Comment on the selection" });
+    expect(box(panel).value).toBe("");
+    fireEvent.keyDown(box(panel), { key: "Escape" });
+
+    // Posting it spends the draft.
+    panel = await commentInline(nonce);
+    expect(box(panel).value).toBe("Half a thought");
+    fireEvent.keyDown(box(panel), { key: "Enter" });
+    await screen.findByText("3 comment threads");
+    panel = await commentInline(nonce);
+    expect(box(panel).value).toBe("");
+  });
+
+  it("keeps what was written in the page comment when it is cancelled", async () => {
+    await open();
+    await connect();
+    fireEvent.click(screen.getByRole("button", { name: "Comment on page" }));
+    const box = () => screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    fireEvent.change(box(), { target: { value: "About the whole page" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Comment on page" }));
+    expect(box().value).toBe("About the whole page");
+  });
+
+  it("does not save on Enter on touch screens, and leaves that out of the hint", async () => {
+    phone(true, true);
+    await open();
+    const nonce = await connect();
+    const panel = await commentInline(nonce);
+    const box = within(panel).getByRole("textbox", { name: "Comment" });
+    expect(panel.textContent).not.toContain("Enter saves");
+    fireEvent.change(box, { target: { value: "Typed on glass" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.requests.some((r) => r.path.endsWith("/threads"))).toBe(false);
+    // Escape still closes it, and Save still posts.
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Comment on the selection" })).toBeNull();
+    const again = await commentInline(nonce);
+    fireEvent.click(within(again).getByRole("button", { name: "Save" }));
+    await screen.findByText("3 comment threads");
+  });
+
+  it("says where a reader with no comments starts one", async () => {
+    const store = server.annotations[ID];
+    if (!store) throw new Error("missing");
+    store.threads = [];
+    renderDashboard(PATH, server);
+    await screen.findByRole("heading", { level: 1, name: "Launch plan" });
+    // Before the page answers, selecting text is not possible yet.
+    expect(await screen.findByText("No comments yet.")).toBeTruthy();
+    await connect();
+    expect(
+      await screen.findByText("No comments yet. Select text in the page to start one."),
+    ).toBeTruthy();
+  });
+
+  it("tells phone readers once how to comment, until they dismiss it", async () => {
+    window.localStorage.removeItem(SELECT_HINT_STORAGE_KEY);
+    try {
+      phone(false);
+      renderDashboard(PATH, server);
+      await screen.findByTitle("Launch plan, published with Portifact");
+      await connect();
+      expect(await screen.findByText("Select text to comment")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      expect(screen.queryByText("Select text to comment")).toBeNull();
+      expect(window.localStorage.getItem(SELECT_HINT_STORAGE_KEY)).toBe("dismissed");
+      cleanup();
+      frameWindow.postMessage.mockClear();
+      renderDashboard(PATH, server);
+      await screen.findByTitle("Launch plan, published with Portifact");
+      await connect();
+      // The threads reached the page, so the note would be shown by now.
+      await waitFor(() => expect(sent().some((s) => s.message.type === "highlights")).toBe(true));
+      expect(screen.queryByText("Select text to comment")).toBeNull();
+    } finally {
+      window.localStorage.removeItem(SELECT_HINT_STORAGE_KEY);
+    }
+  });
+
+  it("shows the phone note only on narrow screens", async () => {
+    window.localStorage.removeItem(SELECT_HINT_STORAGE_KEY);
+    await open();
+    await connect();
+    await screen.findByText("2 comment threads");
+    expect(screen.queryByText("Select text to comment")).toBeNull();
+  });
+
   it("keeps the Comment control inside the frame whatever rectangle the page reports", async () => {
     await open();
     const nonce = await connect();
@@ -503,7 +633,7 @@ describe("review viewer", () => {
       type: "location",
       page: { path: "docs/about.html", route: "/docs/about.html" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Comment on the page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Comment on page" }));
     expect(screen.getByText("General comment on docs/about.html")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), {
       target: { value: "Typo" },
@@ -523,7 +653,7 @@ describe("review viewer", () => {
   it("picks an element in sites and comments on it", async () => {
     await open();
     const nonce = await connect();
-    const pick = screen.getByRole("button", { name: "Select an element" });
+    const pick = screen.getByRole("button", { name: "Select element" });
     expect(pick.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(pick);
     expect(pick.getAttribute("aria-pressed")).toBe("true");
@@ -542,7 +672,7 @@ describe("review viewer", () => {
     const nonce = await connect();
     fromBridge(nonce, { type: "element", target: ELEMENT_TARGET });
     // A pick that ended without an element does not leave the door open either.
-    fireEvent.click(screen.getByRole("button", { name: "Select an element" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select element" }));
     fromBridge(nonce, { type: "pick-ended" });
     fromBridge(nonce, { type: "element", target: ELEMENT_TARGET });
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -561,7 +691,7 @@ describe("review viewer", () => {
       target: { value: "Rename this" },
     });
     // The page cannot swap the target under the reader's text, whatever it sends.
-    fireEvent.click(screen.getByRole("button", { name: "Select an element" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select element" }));
     fromBridge(nonce, { type: "element", target: ELEMENT_TARGET });
     fromBridge(nonce, { type: "selection", target: { ...TEXT_TARGET, path: "other.html" } });
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -809,7 +939,7 @@ describe("review viewer", () => {
     const panel = await commentInline(nonce);
     expect(within(panel).getByRole("form", { name: "New comment" }).textContent).toContain(note);
     fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Comment on the page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Comment on page" }));
     expect(screen.getByRole("form", { name: "New comment" }).textContent).toContain(note);
   });
 
@@ -1093,6 +1223,24 @@ describe("thread actions", () => {
       method: "DELETE",
       path: `/api/v1/artifacts/${ID}/annotations/threads/t1`,
     });
+    // Its menu is gone: focus goes to the next thread (numbered 1 now, numbers follow creation).
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("article", { name: "Thread 1" })),
+    );
+
+    // With no thread left, focus goes to the count.
+    chooseFromMenu(
+      screen.getByRole("article", { name: "Thread 1" }),
+      "More actions for thread 1",
+      "Delete thread",
+    );
+    fireEvent.click(
+      within(await screen.findByRole("dialog", { name: "Delete thread 1?" })).getByRole("button", {
+        name: "Delete thread",
+      }),
+    );
+    const count = await screen.findByText(/^No comments yet/);
+    await waitFor(() => expect(document.activeElement).toBe(count));
   });
 
   it("offers a visitor no moderation, and resolving only on their own threads", async () => {
@@ -1283,8 +1431,8 @@ describe("review states", () => {
     await open();
     deliver({ channel: REVIEW_CHANNEL, v: REVIEW_PROTOCOL, type: "status", status: "unavailable" });
     await screen.findByText("Review tools are not available in this browser");
-    expect(screen.getByRole("button", { name: "Comment on the page" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Select an element" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment on page" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Select element" })).toBeNull();
   });
 
   it("offers a review tab where the frame cannot keep the cookie, through a one-use link", async () => {
@@ -1321,7 +1469,7 @@ describe("review states", () => {
     expect(within(offer).queryByRole("link", { name: "Open the review tab" })).toBeNull();
     expect(within(offer).getByRole("button", { name: "Prepare a review tab" })).toBeTruthy();
     // General comments stay in the viewer.
-    expect(screen.getByRole("button", { name: "Comment on the page" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Comment on page" })).toBeTruthy();
   });
 
   it("withdraws a prepared review tab link before its code expires", async () => {
@@ -1367,8 +1515,8 @@ describe("review states", () => {
     });
     await screen.findByText("The frame is not running your review session");
     expect(sent().some((s) => s.message.type === "init")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Select an element" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Comment on the page" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Select element" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment on page" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reload the review" }));
     await waitFor(() =>
       expect(server.requests.filter((r) => r.path.endsWith("/review"))).toHaveLength(2),
@@ -1386,13 +1534,13 @@ describe("review states", () => {
     expect(ping).toMatchObject({ type: "ping", nonce });
     fromBridge(nonce, { type: "pong" });
     await act(() => vi.advanceTimersByTimeAsync(BRIDGE_TIMEOUT_MS));
-    expect(screen.getByRole("button", { name: "Select an element" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select element" })).toBeTruthy();
     // Then the frame shows something that never answers from this origin.
     fireEvent.load(frame);
     await act(() => vi.advanceTimersByTimeAsync(BRIDGE_TIMEOUT_MS));
     await screen.findByText("The frame stopped answering from the artifact");
-    expect(screen.queryByRole("button", { name: "Select an element" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Comment on the page" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Select element" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Comment on page" })).toBeTruthy();
   });
 
   it("keeps comments working when the page claims the session ended", async () => {
@@ -1400,7 +1548,7 @@ describe("review states", () => {
     await connect();
     deliver({ channel: REVIEW_CHANNEL, v: REVIEW_PROTOCOL, type: "status", status: "ended" });
     await screen.findByText("This review session ended");
-    expect(screen.getByRole("button", { name: "Comment on the page" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Comment on page" })).toBeTruthy();
     expect(screen.getByRole("article", { name: "Thread 1" })).toBeTruthy();
     // The viewer asks the API for the real state instead of trusting the page.
     await waitFor(() =>
@@ -1504,7 +1652,7 @@ describe("review states", () => {
     if (store) store.currentVersionId = "v2";
     await open();
     await screen.findByText("A newer version was published");
-    expect(screen.queryByRole("button", { name: "Comment on the page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Comment on page" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Review the new version" }));
     await waitFor(() =>
       expect(server.requests.filter((r) => r.path.endsWith("/review"))).toHaveLength(2),
@@ -1517,7 +1665,7 @@ describe("review states", () => {
     store.mode = "off";
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Turn on comments" }));
-    await screen.findByRole("button", { name: "Comment on the page" });
+    await screen.findByRole("button", { name: "Comment on page" });
     expect(server.bodies.at(-1)).toEqual({ mode: "open" });
 
     // Readers get no sidebar while comments are off; the bar and the artifact stay.
@@ -1541,7 +1689,7 @@ describe("review states", () => {
     await open();
     expect(screen.getByText("Comments are locked")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Comment on the page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Comment on page" })).toBeNull();
   });
 
   it("says an artifact cannot be opened like a missing one", async () => {
@@ -1601,7 +1749,7 @@ describe("review states", () => {
     }
 
     function startComment(text: string) {
-      fireEvent.click(screen.getByRole("button", { name: "Comment on the page" }));
+      fireEvent.click(screen.getByRole("button", { name: "Comment on page" }));
       fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), {
         target: { value: text },
       });
@@ -1779,6 +1927,12 @@ describe("the viewer's bar and visitors", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Copy link" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${ORIGIN}/`));
     await screen.findByText("Link copied.");
+    // A second copy says so again, even though the text is the same.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss message" }));
+    expect(screen.queryByRole("button", { name: "Dismiss message" })).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "Copy link" }));
+    expect(await screen.findByRole("button", { name: "Dismiss message" })).toBeTruthy();
+    expect(screen.getByText("Link copied.")).toBeTruthy();
     const region = screen.getByRole("main", { name: "Artifact" });
     expect(within(region).queryByText(`${ORIGIN}/`)).toBeNull();
     expect(within(region).queryByRole("heading")).toBeNull();
@@ -1818,7 +1972,7 @@ describe("the viewer's bar and visitors", () => {
     await screen.findByTitle("Launch plan, published with Portifact");
     await connect();
     fireEvent.click(await screen.findByRole("button", { name: "Comments (2 open threads)" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Select an element" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select element" }));
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(sent().map((s) => s.message)).toContainEqual(
       expect.objectContaining({ type: "pick", active: true }),
@@ -2240,7 +2394,7 @@ describe("image regions (decision 0028)", () => {
       ?.highlights.map((highlight) => highlight.id);
 
   async function pickImage(nonce: string, image: Record<string, unknown> | undefined) {
-    fireEvent.click(screen.getByRole("button", { name: "Select an element" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select element" }));
     fromBridge(nonce, {
       type: "element",
       target: IMAGE_TARGET,
@@ -2326,7 +2480,7 @@ describe("image regions (decision 0028)", () => {
     const nonce = await connect();
     await pickImage(nonce, undefined);
     expect(screen.queryByRole("button", { name: "Mark a region" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Select an element" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select element" }));
     fromBridge(nonce, {
       type: "element",
       target: ELEMENT_TARGET,

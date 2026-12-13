@@ -37,6 +37,7 @@ export const ptBR = {
   "live.hint": "Alternar automaticamente quando você não estiver editando nem vendo o histórico.",
   "semantic.title": "Busca com IA",
   "semantic.related": "Artefatos relacionados",
+  "semantic.close": "Fechar",
   "semantic.mode": "Modo de busca",
   "semantic.meaning": "Significado",
   "semantic.hybrid": "Palavras e significado",
@@ -59,8 +60,14 @@ export const ptBR = {
   "inbox.rejected": "Rejeitada",
   "inbox.review": "Pedido de revisão",
   "inbox.clear": "Marcar tudo como lido",
-  "inbox.empty": "Nenhuma atividade encontrada.",
-  "inbox.failed": "Não foi possível atualizar a atividade.",
+  "inbox.loading": "Carregando a atividade",
+  "inbox.loadFailed": "Não foi possível carregar a caixa de entrada",
+  "inbox.markFailed": "Não foi possível marcar a atividade como lida",
+  "inbox.emptyAll.title": "Nada por aqui ainda",
+  "inbox.emptyAll.body":
+    "Comentários, respostas, sugestões e pedidos de revisão nos seus artifacts aparecem aqui.",
+  "inbox.noMatch": "Nenhuma atividade corresponde a estes filtros",
+  "inbox.clearFilters": "Limpar filtros",
   "origin.label": "Origem",
   "origin.mcp": "Agente (MCP)",
   "origin.api": "API ou CLI",
@@ -273,8 +280,6 @@ export const ptBR = {
   "list.loadingMore": "Carregando mais artifacts",
   "list.count": "{count, plural, one {Mostrando # artifact} other {Mostrando # artifacts}}",
   "list.empty.title": "Nenhum artifact ainda",
-  "list.empty.body":
-    "Publique um arquivo HTML, uma pasta, um ZIP ou um documento com o botão Publicar ou pelo terminal, e ele aparece aqui.",
   "list.error.title": "Não foi possível carregar seus artifacts",
   "list.refreshFailed.title": "Não foi possível atualizar a lista",
   "list.refreshFailed.body":
@@ -316,7 +321,7 @@ export const ptBR = {
   "list.content.toggle": "Pesquisar no conteúdo",
   "list.content.toggleHint": "Encontre palavras no texto dos artifacts ativos, não só nos nomes.",
   "list.content.search": "Pesquisar no conteúdo",
-  "list.content.placeholder": "Palavras do texto",
+  "list.content.placeholder": "Palavras do texto, depois pressione Enter",
   "list.content.caption": "Artifacts cujo texto corresponde à pesquisa",
   "list.content.column.match": "Correspondência",
   "list.content.file": "Em {path}",
@@ -328,10 +333,14 @@ export const ptBR = {
   "list.content.noMatch.body":
     "Todas as palavras precisam aparecer no texto. Artifacts arquivados não são pesquisados.",
   "list.content.error": "A pesquisa falhou",
-  "list.open": "Abrir",
   "list.openLabel": "Abrir o {name} publicado",
-  "list.review": "Revisar",
   "list.reviewLabel": "Revisar e comentar {name}",
+  "list.copyLabel": "Copiar o link de {name}",
+  "list.expiresSoon": "Expira em breve",
+  "list.descriptionEmpty": "Tudo o que você publicar aparece aqui.",
+  "list.onboarding.cli.login": "Entrar",
+  "list.onboarding.mcp.claude": "Adicionar ao Claude Code",
+  "list.onboarding.mcp.setup": "Configuração para Codex, Cursor e outros clientes",
   "list.onboarding.lead":
     "Escolha como publicar seu primeiro artifact. Você pode manter o link privado ou compartilhá-lo para receber comentários.",
   "list.onboarding.browser.title": "Envie pelo navegador",
@@ -356,10 +365,7 @@ export const ptBR = {
   "detail.notFound.body": "Ele não existe, foi excluído ou pertence a outra conta.",
   "detail.error.title": "Não foi possível carregar o artifact",
   "detail.facts": "Detalhes",
-  "detail.url": "URL",
   "detail.type": "Tipo",
-  "detail.state": "Estado",
-  "detail.access": "Acesso",
   "detail.created": "Criado",
   "detail.updated": "Atualizado",
   "detail.expires": "Expira",
@@ -370,17 +376,12 @@ export const ptBR = {
   "detail.copyLink": "Copiar link",
   "detail.linkCopied": "Link copiado",
   "detail.open": "Abrir",
-  "detail.lifecycleHint":
-    "Renovar o mantém no ar por mais 30 dias. Artifacts arquivados saem do ar e são excluídos definitivamente depois; restaure-os antes disso.",
-  "detail.comments.title": "Comentários",
   "detail.comments.body":
     "Os revisores comentam frases e elementos exatos. Leia, responda e resolva os comentários no visualizador de revisão, onde seu agente também pode lê-los.",
   "detail.comments.unavailable":
     "Os comentários podem ser lidos e adicionados enquanto o artifact estiver ativo.",
-  "detail.versions.title": "Versões",
   "detail.versions.body":
     "Cada publicação é uma nova versão. Baixe, compare e reverta versões mantidas no histórico.",
-  "detail.actions": "Ações",
   "detail.sectionsNav": "Seções do artifact",
   "sections.title": "Nesta página",
   "detail.section.overview": "Visão geral",
@@ -417,6 +418,18 @@ export const ptBR = {
     "O artifact deixa de ser servido imediatamente e seus arquivos são removidos. Isso não pode ser desfeito.",
   "detail.confirmDelete.confirm": "Excluir artifact",
   "detail.confirmDelete.cancel": "Manter",
+  "detail.confirmArchive.title": "Arquivar {name}?",
+  "detail.confirmArchive.body":
+    "Os visitantes perdem o acesso agora. Você pode restaurá-lo até que seja excluído definitivamente.",
+  "detail.confirmArchive.bodyDate":
+    "Os visitantes perdem o acesso agora. Você pode restaurá-lo até {date}, quando ele será excluído definitivamente.",
+  "detail.confirmArchive.confirm": "Arquivar artifact",
+  "detail.confirmArchive.cancel": "Mantê-lo no ar",
+  "detail.ready.label": "Antes de compartilhar o link",
+  "detail.ready.access": "Quem pode abrir: {mode}",
+  "detail.ready.change": "Alterar",
+  "detail.ready.commentsOff": "Comentários: desativados",
+  "detail.ready.turnOn": "Ativar",
 
   "accessSettings.title": "Acesso",
   "accessSettings.loading": "Carregando quem pode abrir este artifact",
@@ -886,7 +899,6 @@ export const ptBR = {
   "publish.buildCancelled": "A leitura dos arquivos foi interrompida. Nada foi enviado.",
   "publish.buildFailed.title": "Estes arquivos não podem ser publicados",
   "publish.step.review": "Revise antes de publicar",
-  "publish.review.summary": "Resumo",
   "publish.review.files": "Arquivos",
   "publish.review.filesValue": "{count, plural, one {# arquivo} other {# arquivos}}, {size}",
   "publish.review.entry": "Página de entrada",
@@ -917,10 +929,22 @@ export const ptBR = {
   "publish.resume": "Retomar envio",
   "publish.startOver": "Recomeçar",
   "publish.done.title": "Versão {number} publicada",
-  "publish.done.body": "Está no ar em {url} e expira em {date}.",
-  "publish.done.pinned": "Está no ar em {url}. Está fixado, então não expira.",
+  "publish.done.body": "Está publicado em {url} e expira em {date}.",
+  "publish.done.pinned": "Está publicado em {url}. Está fixado, então não expira.",
   "publish.done.open": "Abrir a página do artifact",
   "publish.done.another": "Publicar outra coisa",
+  "publish.done.share": "Compartilhar",
+  "publish.typeSwitched": "O tipo agora é {type} porque {file} é um documento.",
+  "publish.review.notHtml.title": "Este arquivo é publicado como a página {entry}",
+  "publish.review.notHtml.body":
+    "{file} não é um arquivo HTML, então os navegadores podem não mostrá-lo como uma página. Para publicar um documento, volte e escolha Markdown ou Texto como tipo.",
+  "publish.review.editText": "Editar o texto",
+  "publish.review.comments": "Comentários",
+  "publish.review.comments.off": "Desativados",
+  "publish.review.comments.open": "Abertos para todos que podem abri-lo",
+  "publish.review.accessDefault": "{mode}, conforme seus padrões para novos artifacts.",
+  "publish.review.accessPolicy": "{mode}, conforme as políticas do workspace.",
+  "publish.review.changeDefaults": "Alterar padrões",
   "publish.announce.done": "Versão {number} de {name} publicada.",
 
   "manifest.empty":
@@ -985,8 +1009,19 @@ export const ptBR = {
   "editor.saving": "Publicando uma nova versão.",
   "editor.saved": "Salvo como versão {number}.",
   "editor.saveFailed.title": "O documento não foi salvo",
-  "editor.reload": "Carregar a versão mais recente",
+  "editor.reload": "Carregar a versão mais recente e manter seu texto",
   "editor.tooLarge": "Os documentos são limitados a 5 MB.",
+  "editor.unsaved.summary": "Seu texto não salvo",
+  "editor.unsaved.hint":
+    "O editor agora tem a versão mais recente. Seu texto não foi salvo: copie o que precisar de volta para o editor.",
+  "editor.unsaved.copy": "Copiar seu texto",
+  "editor.unsaved.copied": "Seu texto foi copiado.",
+  "editor.unsaved.discard": "Descartar seu texto",
+  "editor.leave.title": "Sair sem salvar?",
+  "editor.leave.body":
+    "Suas alterações neste documento não foram salvas e serão perdidas se você sair.",
+  "editor.leave.confirm": "Sair sem salvar",
+  "editor.leave.cancel": "Continuar editando",
 
   "history.title": "Histórico de {name}",
   "history.versionsTitle": "Versões mantidas",
@@ -1293,6 +1328,8 @@ export const ptBR = {
   "viewer.copyLink": "Copiar link",
   "viewer.copied": "Link copiado.",
   "viewer.copyFailed": "Não foi possível copiar o link: {url}",
+  "viewer.selectHint": "Selecione um texto para comentar",
+  "viewer.selectHint.dismiss": "Entendi",
   "viewer.manage": "Gerenciar",
   "viewer.comments": "Comentários",
   "viewer.comments.open":
@@ -1357,6 +1394,8 @@ export const ptBR = {
   "review.comments.refreshFailed":
     "Não foi possível atualizar os comentários. O Portifact tenta de novo em instantes.",
   "review.comments.empty": "Nenhum comentário ainda.",
+  "review.comments.emptyStart":
+    "Nenhum comentário ainda. Selecione um texto na página para começar um.",
   "review.comments.count":
     "{count, plural, one {# conversa de comentários} other {# conversas de comentários}}",
   "review.comments.filteredCount":
@@ -1394,15 +1433,13 @@ export const ptBR = {
   "feedback.layout": "Estrutura",
   "feedback.where": "Selecione texto para comentar ou sugerir uma alteração.",
   "feedback.color": "Escolher cor",
-  "review.tools.page": "Página",
-  "review.tools.element": "Elemento",
   "review.tools.where": "Selecione um texto ou escolha onde comentar.",
   "review.tools.parent":
     "Mantenha Shift pressionado ao clicar ou pressionar Enter para selecionar o elemento pai.",
   "review.tools.previous": "Conversa anterior",
   "review.tools.next": "Próxima conversa",
   "review.general": "Comentar a página",
-  "review.pick": "Selecionar um elemento",
+  "review.pick": "Selecionar elemento",
   "review.pick.hint":
     "Clique em um elemento para comentá-lo, ou chegue até ele com Tab e pressione Enter. Escape cancela.",
   "review.pick.started":

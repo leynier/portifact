@@ -9,11 +9,11 @@ export const documents: PageMessages = {
   "connect.connector": "Füge einen eigenen Konnektor mit dieser Server-URL hinzu.",
   "connect.demo": "Rundgang in einer Minute",
   "connect.publish":
-    "Veröffentliche einen privaten Entwurf. Bitte deinen Agenten um den Link und lade zur Prüfung ein.",
+    "Veröffentliche ein privates Artifact über deinen Agenten. Es erscheint in deinem Dashboard mit Zugriff, Ablaufdatum und letzter Aktivität.",
   "connect.review":
-    "Markiere einen Satz und schlage eine klarere Formulierung vor. Das Original bleibt sichtbar.",
+    "Reviewer markieren Text auf der Seite, um zu kommentieren. Überlappende Kommentare öffnen sich gemeinsam in der Seitenleiste.",
   "connect.update":
-    "Bitte den Agenten um eine Zusammenfassung der Kommentare. Bestätige die Änderung, veröffentliche die neue Version und prüfe denselben Link.",
+    "Bitte deinen Agenten, die Threads zu lesen, sie zu beantworten und die nächste Version unter demselben Link zu veröffentlichen.",
   "connect.play": "Abspielen",
   "connect.pause": "Pause",
   "connect.restart": "Neustart",
@@ -106,4 +106,16 @@ export const documents: PageMessages = {
   "mcp.footer.privacy": "Datenschutz",
   "mcp.footer.acceptableUse": "Zulässige Nutzung",
   "mcp.footer.dpa": "Auftragsverarbeitung",
+  "connect.meta.title": "Agent verbinden: Portifact",
+  "connect.copyClaudeCode": "Kopieren, Befehl für Claude Code",
+  "connect.copyCodex": "Kopieren, Befehle für Codex CLI",
+  "connect.copyCursor": "Kopieren, Konfiguration für Cursor",
+  "connect.copyConnector": "Kopieren, Server-URL für ChatGPT und Claude.ai",
+  "connect.publishAlt":
+    "Die Artifact-Liste im Portifact-Dashboard mit vier Artifacts, jeweils mit Zugriff, Status, Ablaufdatum und letzter Aktivität.",
+  "connect.reviewAlt":
+    "Der Portifact-Viewer mit dem Checkout-Prototyp, zwei überlappenden Kommentarmarkierungen und beiden Threads geöffnet in der Kommentar-Seitenleiste.",
+  "connect.updateAlt":
+    "Der Portifact-Viewer mit dem Bericht zur Billing-Migration, einem markierten Satz, der Frage eines Reviewers dazu und der Antwort des Eigentümers in der Kommentar-Seitenleiste.",
+  "gallery.meta.title": "Öffentliche Galerie: Portifact",
 };

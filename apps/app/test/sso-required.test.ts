@@ -279,6 +279,15 @@ describe("requiring single sign-on through the app Worker", () => {
       blocked: true,
       blockedBy: "sso",
     });
+    // list_workspaces says it in text too, with what the user does to lift it.
+    const listed = await callTool(mcpFromCode.mcp, "list_workspaces", {});
+    expect(listed.content[0]?.text).toContain(`- ${s.slug} `);
+    expect(listed.content[0]?.text).toContain(
+      "BLOCKED: every call there answers policy_refused until the user signs in to Portifact through the workspace's single sign-on, then reconnects this app.",
+    );
+    expect(listed.content[0]?.text).toContain(
+      "policies: people sign in through the workspace's single sign-on",
+    );
 
     // Signing in through the provider fixes the dashboard; a CLI approved from that session and
     // an MCP client authorized from it work, and keep working after a refresh.

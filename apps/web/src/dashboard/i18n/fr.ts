@@ -39,6 +39,7 @@ export const fr = {
   "live.hint": "Changer automatiquement en dehors des modifications et de l’historique.",
   "semantic.title": "Recherche par IA",
   "semantic.related": "Artefacts similaires",
+  "semantic.close": "Fermer",
   "semantic.mode": "Mode de recherche",
   "semantic.meaning": "Sens",
   "semantic.hybrid": "Mots clés et sens",
@@ -61,8 +62,14 @@ export const fr = {
   "inbox.rejected": "Refusée",
   "inbox.review": "Demande de relecture",
   "inbox.clear": "Tout marquer comme lu",
-  "inbox.empty": "Aucune activité correspondante.",
-  "inbox.failed": "Impossible de mettre à jour l’activité.",
+  "inbox.loading": "Chargement de l’activité",
+  "inbox.loadFailed": "La boîte de réception n’a pas pu être chargée",
+  "inbox.markFailed": "L’activité n’a pas pu être marquée comme lue",
+  "inbox.emptyAll.title": "Rien pour l’instant",
+  "inbox.emptyAll.body":
+    "Les commentaires, réponses, suggestions et demandes de relecture sur vos artifacts apparaissent ici.",
+  "inbox.noMatch": "Aucune activité ne correspond à ces filtres",
+  "inbox.clearFilters": "Effacer les filtres",
   "origin.label": "Origine",
   "origin.mcp": "Agent (MCP)",
   "origin.api": "API ou CLI",
@@ -283,8 +290,6 @@ export const fr = {
   "list.loadingMore": "Chargement d’autres artifacts",
   "list.count": "{count, plural, one {# artifact affiché} other {# artifacts affichés}}",
   "list.empty.title": "Aucun artifact pour l’instant",
-  "list.empty.body":
-    "Publiez un fichier HTML, un dossier, un ZIP ou un document avec le bouton Publier ou depuis votre terminal, et il apparaîtra ici.",
   "list.error.title": "Vos artifacts n’ont pas pu être chargés",
   "list.refreshFailed.title": "La liste n’a pas pu être actualisée",
   "list.refreshFailed.body":
@@ -328,7 +333,7 @@ export const fr = {
   "list.content.toggleHint":
     "Trouvez des mots dans le texte des artifacts actifs, pas seulement dans leurs noms.",
   "list.content.search": "Rechercher dans le contenu",
-  "list.content.placeholder": "Mots du texte",
+  "list.content.placeholder": "Mots du texte, puis appuyez sur Entrée",
   "list.content.caption": "Artifacts dont le texte correspond à la recherche",
   "list.content.column.match": "Correspondance",
   "list.content.file": "Dans {path}",
@@ -341,10 +346,14 @@ export const fr = {
   "list.content.noMatch.body":
     "Chaque mot doit apparaître dans le texte. Les artifacts archivés ne sont pas recherchés.",
   "list.content.error": "La recherche a échoué",
-  "list.open": "Ouvrir",
   "list.openLabel": "Ouvrir la version publiée de {name}",
-  "list.review": "Relire",
   "list.reviewLabel": "Relire et commenter {name}",
+  "list.copyLabel": "Copier le lien de {name}",
+  "list.expiresSoon": "Expire bientôt",
+  "list.descriptionEmpty": "Tout ce que vous publiez apparaît ici.",
+  "list.onboarding.cli.login": "Se connecter",
+  "list.onboarding.mcp.claude": "L’ajouter à Claude Code",
+  "list.onboarding.mcp.setup": "Configuration pour Codex, Cursor et d’autres clients",
   "list.onboarding.lead":
     "Choisissez comment publier votre premier artifact. Gardez le lien privé ou partagez-le pour recueillir des commentaires.",
   "list.onboarding.browser.title": "Envoyer depuis le navigateur",
@@ -369,10 +378,7 @@ export const fr = {
   "detail.notFound.body": "Il n’existe pas, a été supprimé ou appartient à un autre compte.",
   "detail.error.title": "L’artifact n’a pas pu être chargé",
   "detail.facts": "Détails",
-  "detail.url": "URL",
   "detail.type": "Type",
-  "detail.state": "État",
-  "detail.access": "Accès",
   "detail.created": "Créé",
   "detail.updated": "Mis à jour",
   "detail.expires": "Expire",
@@ -383,17 +389,12 @@ export const fr = {
   "detail.copyLink": "Copier le lien",
   "detail.linkCopied": "Lien copié",
   "detail.open": "Ouvrir",
-  "detail.lifecycleHint":
-    "Le renouveler le garde en ligne 30 jours de plus. Les artifacts archivés passent hors ligne et sont supprimés définitivement plus tard ; restaurez-les avant.",
-  "detail.comments.title": "Commentaires",
   "detail.comments.body":
     "Les relecteurs commentent des phrases et des éléments précis. Lisez-les, répondez-y et résolvez-les dans la visionneuse de relecture, où votre agent peut aussi les lire.",
   "detail.comments.unavailable":
     "Les commentaires peuvent être lus et ajoutés tant que l’artifact est actif.",
-  "detail.versions.title": "Versions",
   "detail.versions.body":
     "Chaque publication crée une nouvelle version. Téléchargez, comparez et rétablissez les versions conservées dans l’historique.",
-  "detail.actions": "Actions",
   "detail.sectionsNav": "Sections de l’artifact",
   "sections.title": "Sur cette page",
   "detail.section.overview": "Aperçu",
@@ -431,6 +432,18 @@ export const fr = {
     "L’artifact cesse immédiatement d’être servi et ses fichiers sont supprimés. Cette action est irréversible.",
   "detail.confirmDelete.confirm": "Supprimer l’artifact",
   "detail.confirmDelete.cancel": "Le conserver",
+  "detail.confirmArchive.title": "Archiver {name} ?",
+  "detail.confirmArchive.body":
+    "Les visiteurs perdent l’accès dès maintenant. Vous pouvez le restaurer jusqu’à sa suppression définitive.",
+  "detail.confirmArchive.bodyDate":
+    "Les visiteurs perdent l’accès dès maintenant. Vous pouvez le restaurer jusqu’au {date}, date de sa suppression définitive.",
+  "detail.confirmArchive.confirm": "Archiver l’artifact",
+  "detail.confirmArchive.cancel": "Le garder en ligne",
+  "detail.ready.label": "Avant de partager le lien",
+  "detail.ready.access": "Qui peut l’ouvrir : {mode}",
+  "detail.ready.change": "Modifier",
+  "detail.ready.commentsOff": "Commentaires : désactivés",
+  "detail.ready.turnOn": "Activer",
 
   "accessSettings.title": "Accès",
   "accessSettings.loading": "Chargement des personnes qui peuvent ouvrir cet artifact",
@@ -911,7 +924,6 @@ export const fr = {
   "publish.buildCancelled": "Lecture des fichiers interrompue. Rien n’a été envoyé.",
   "publish.buildFailed.title": "Ces fichiers ne peuvent pas être publiés",
   "publish.step.review": "Vérifier avant de publier",
-  "publish.review.summary": "Résumé",
   "publish.review.files": "Fichiers",
   "publish.review.filesValue": "{count, plural, one {# fichier} other {# fichiers}}, {size}",
   "publish.review.entry": "Page d’entrée",
@@ -942,10 +954,22 @@ export const fr = {
   "publish.resume": "Reprendre l’envoi",
   "publish.startOver": "Recommencer",
   "publish.done.title": "Version {number} publiée",
-  "publish.done.body": "Elle est en ligne à {url} et expire le {date}.",
-  "publish.done.pinned": "Elle est en ligne à {url}. Elle est épinglée, donc elle n’expire pas.",
+  "publish.done.body": "Il est publié à {url} et expire le {date}.",
+  "publish.done.pinned": "Il est publié à {url}. Il est épinglé, donc il n’expire pas.",
   "publish.done.open": "Ouvrir la page de l’artifact",
   "publish.done.another": "Publier autre chose",
+  "publish.done.share": "Partager",
+  "publish.typeSwitched": "Le type est maintenant {type}, car {file} est un document.",
+  "publish.review.notHtml.title": "Ce fichier est publié comme la page {entry}",
+  "publish.review.notHtml.body":
+    "{file} n’est pas un fichier HTML, les navigateurs risquent donc de ne pas l’afficher comme une page. Pour publier un document, revenez en arrière et choisissez Markdown ou Texte comme type.",
+  "publish.review.editText": "Modifier le texte",
+  "publish.review.comments": "Commentaires",
+  "publish.review.comments.off": "Désactivés",
+  "publish.review.comments.open": "Ouverts à tous ceux qui peuvent l’ouvrir",
+  "publish.review.accessDefault": "{mode}, d’après vos valeurs par défaut des nouveaux artifacts.",
+  "publish.review.accessPolicy": "{mode}, d’après les règles de l’espace de travail.",
+  "publish.review.changeDefaults": "Modifier les valeurs par défaut",
   "publish.announce.done": "Version {number} de {name} publiée.",
 
   "manifest.empty":
@@ -1009,8 +1033,19 @@ export const fr = {
   "editor.saving": "Publication d’une nouvelle version.",
   "editor.saved": "Enregistré comme version {number}.",
   "editor.saveFailed.title": "Le document n’a pas été enregistré",
-  "editor.reload": "Charger la dernière version",
+  "editor.reload": "Charger la dernière version et garder votre texte",
   "editor.tooLarge": "Les documents sont limités à 5 Mo.",
+  "editor.unsaved.summary": "Votre texte non enregistré",
+  "editor.unsaved.hint":
+    "L’éditeur contient maintenant la dernière version. Votre texte n’a pas été enregistré : recopiez dans l’éditeur ce dont vous avez besoin.",
+  "editor.unsaved.copy": "Copier votre texte",
+  "editor.unsaved.copied": "Votre texte a été copié.",
+  "editor.unsaved.discard": "Abandonner votre texte",
+  "editor.leave.title": "Quitter sans enregistrer ?",
+  "editor.leave.body":
+    "Vos modifications de ce document ne sont pas enregistrées et seront perdues si vous quittez la page.",
+  "editor.leave.confirm": "Quitter sans enregistrer",
+  "editor.leave.cancel": "Continuer la modification",
 
   "history.title": "Historique de {name}",
   "history.versionsTitle": "Versions conservées",
@@ -1326,6 +1361,8 @@ export const fr = {
   "viewer.copyLink": "Copier le lien",
   "viewer.copied": "Lien copié.",
   "viewer.copyFailed": "Le lien n’a pas pu être copié : {url}",
+  "viewer.selectHint": "Sélectionnez du texte pour commenter",
+  "viewer.selectHint.dismiss": "Compris",
   "viewer.manage": "Gérer",
   "viewer.comments": "Commentaires",
   "viewer.comments.open": "{count, plural, one {(# fil ouvert)} other {(# fils ouverts)}}",
@@ -1390,6 +1427,8 @@ export const fr = {
   "review.comments.refreshFailed":
     "Les commentaires n’ont pas pu être actualisés. Portifact réessaie dans un instant.",
   "review.comments.empty": "Aucun commentaire pour l’instant.",
+  "review.comments.emptyStart":
+    "Aucun commentaire pour l’instant. Sélectionnez du texte dans la page pour en commencer un.",
   "review.comments.count":
     "{count, plural, one {# fil de commentaires} other {# fils de commentaires}}",
   "review.comments.filteredCount":
@@ -1427,8 +1466,6 @@ export const fr = {
   "feedback.layout": "Structure",
   "feedback.where": "Sélectionnez du texte pour commenter ou proposer un changement.",
   "feedback.color": "Choisir une couleur",
-  "review.tools.page": "Page",
-  "review.tools.element": "Élément",
   "review.tools.where": "Sélectionnez du texte ou une cible ci-dessous.",
   "review.tools.parent":
     "Maintenez Maj en cliquant ou en appuyant sur Entrée pour sélectionner l’élément parent.",

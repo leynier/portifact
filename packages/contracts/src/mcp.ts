@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   AccessMode,
   AnnotationsState,
-  ArtifactId,
+  ArtifactIdArg,
   ArtifactType,
   CommentVisibility,
 } from "./core.ts";
@@ -37,9 +37,7 @@ export const workspaceArg = WorkspaceSlug.optional().describe(
   "The slug of a workspace from list_workspaces to act in that workspace. Omit it for the user's personal space. When the user belongs to any workspace and did not say where, ask them which space to use before creating anything.",
 );
 
-const artifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it.",
-);
+const artifactId = ArtifactIdArg;
 
 export const ArtifactRef = z.object({ artifactId });
 export type ArtifactRef = z.infer<typeof ArtifactRef>;
@@ -113,7 +111,7 @@ export const PublishDocumentInput = z.object({
     ),
   key: keyArg,
   idempotencyKey: IdempotencyKey.optional().describe(
-    "A unique string (8 to 128 letters, digits, '.', '_', ':' or '-') for this publish. Retrying with the same key and arguments returns the first result instead of publishing twice.",
+    "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this publish. Retrying with the same key and arguments returns the first result instead of publishing twice.",
   ),
 });
 export type PublishDocumentInput = z.infer<typeof PublishDocumentInput>;
@@ -261,7 +259,7 @@ export const PrepareUploadInput = z.object({
       "true when you can upload large files in parts: files over 64 MiB then get one URL per part, and commit_upload needs each part's ETag. Omit it to get one PUT per file.",
     ),
   idempotencyKey: IdempotencyKey.describe(
-    "A unique string (8 to 128 letters, digits, '.', '_', ':' or '-') for this publish. Retrying with the same key and arguments returns the first result instead of opening a second upload.",
+    "A unique string such as a UUID (8 to 128 letters, digits, '.', '_', ':' or '-') for this publish. Retrying with the same key and arguments returns the first result instead of opening a second upload.",
   ),
 });
 export type PrepareUploadInput = z.infer<typeof PrepareUploadInput>;
@@ -270,6 +268,13 @@ const uploadId = z.string().min(1).max(128).describe("The uploadId prepare_uploa
 
 export const UploadRef = z.object({ uploadId });
 export type UploadRef = z.infer<typeof UploadRef>;
+
+/**
+ * What cancel_upload answers: the upload is no longer open. `DELETE /api/v1/publishes/:uploadId`
+ * answers 204 with no body for the same operation.
+ */
+export const UploadClosed = z.object({ uploadId: z.string(), open: z.literal(false) });
+export type UploadClosed = z.infer<typeof UploadClosed>;
 
 export const CommitUploadInput = z.object({
   uploadId,
@@ -325,8 +330,16 @@ export type TransferArtifactInput = z.infer<typeof TransferArtifactInput>;
 /** Input of list_related_artifacts, scoped to the same space as the source. */
 export const RelatedArtifactsInput = z.object({
   artifactId,
-  workspace: workspaceArg,
-  limit: z.number().int().min(1).max(SEARCH_LIMITS.pageMax).default(5),
+  workspace: WorkspaceSlug.optional().describe(
+    "The slug of the workspace the artifact belongs to, from list_workspaces, to search there. Omit it for the user's personal space.",
+  ),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(SEARCH_LIMITS.pageMax)
+    .default(5)
+    .describe(`How many related artifacts to return, 1 to ${SEARCH_LIMITS.pageMax}.`),
 });
 export type RelatedArtifactsInput = z.infer<typeof RelatedArtifactsInput>;
 

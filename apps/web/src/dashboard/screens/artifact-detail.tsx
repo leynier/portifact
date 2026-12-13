@@ -1,4 +1,5 @@
 import { type ArtifactSummary, lowestPlanWith, PLAN_LABELS } from "@portifact/contracts";
+import { purgeDate } from "@portifact/domain";
 import {
   Button,
   backLinkClasses,
@@ -31,7 +32,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { ApiFailure, type LifecycleAction } from "../api.ts";
 import { useAnnounce, useDashboard, useFormatDate, useT } from "../context.tsx";
 import type { MessageId } from "../i18n/en.ts";
@@ -55,6 +56,12 @@ import { TransferArtifact } from "./transfer.tsx";
 import { useUsage } from "./usage.tsx";
 
 export const artifactQuery = (artifactId: string) => ["artifact", artifactId] as const;
+
+/** The panel with the artifact's dates and the actions that keep it online. */
+const FACTS_ID = "facts";
+
+/** Actions whose button gives way to another, so focus has to go somewhere that stays. */
+const SWAPS: ReadonlySet<LifecycleAction> = new Set(["pin", "unpin", "archive", "restore"]);
 
 const ACTION_ICONS: Record<LifecycleAction, ReactNode> = {
   renew: <RefreshCw className="size-4" />,
@@ -119,16 +126,14 @@ export function ArtifactDetailScreen() {
             <PageHeader title={t("detail.error.title")} />
             <Callout
               tone="error"
-              title={t("detail.error.title")}
+              title={errorMessage(t, artifact.error)}
               icon={<CircleAlert className="size-5" />}
               action={
                 <Button icon={<RefreshCw className="size-4" />} onClick={() => artifact.refetch()}>
                   {t("action.retry")}
                 </Button>
               }
-            >
-              {errorMessage(t, artifact.error)}
-            </Callout>
+            />
           </>
         )}
       </>
@@ -150,7 +155,14 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { api } = useDashboard();
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirming, setConfirming] = useState<"delete" | "archive" | null>(null);
+  // The control pressed is gone (pin becomes unpin, archive becomes restore): focus moves to the
+  // panel that now holds the artifact's state and its next action. It runs after the render, so
+  // after a closing dialog has given focus back to the control it came from.
+  const [focusFacts, setFocusFacts] = useState(0);
+  useEffect(() => {
+    if (focusFacts > 0) document.getElementById(FACTS_ID)?.focus();
+  }, [focusFacts]);
   // Pinning is part of the owner's plan; the API decides, this only explains it ahead of time.
   const usage = useUsage(artifact.owner.kind === "workspace" ? artifact.owner.slug : undefined);
   // A workspace's maximum life (decision 0023) rules pinning out; the API refuses it too.
@@ -161,17 +173,19 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
 
   const action = useMutation({
     mutationFn: (kind: LifecycleAction) => api.lifecycle(artifact.id, kind),
-    onMutate: () => announce(t("detail.working")),
+    onMutate: () => announce(t("detail.working"), "info"),
     onSuccess: async (result, kind) => {
       await queryClient.invalidateQueries({ queryKey: ARTIFACTS_QUERY });
       if (kind === "delete") {
-        setConfirmingDelete(false);
+        setConfirming(null);
         queryClient.removeQueries({ queryKey: artifactQuery(artifact.id) });
         announce(t("detail.deleted", { name: artifact.name }));
         await navigate({ to: "/" });
         return;
       }
       await queryClient.invalidateQueries({ queryKey: artifactQuery(artifact.id) });
+      setConfirming(null);
+      if (SWAPS.has(kind)) setFocusFacts((count) => count + 1);
       announce(
         kind === "archive"
           ? t("detail.archivedDone", { date: result.purgeAt ? formatDate(result.purgeAt) : "" })
@@ -179,7 +193,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
       );
     },
     // The error callout is an alert, so it is announced without a separate message.
-    onError: () => setConfirmingDelete(false),
+    onError: () => setConfirming(null),
   });
 
   const optional = (iso: string | null) => (iso ? formatDate(iso, true) : t("detail.notSet"));
@@ -218,7 +232,9 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
       icon={ACTION_ICONS[kind]}
       busy={action.isPending && action.variables === kind}
       disabled={action.isPending}
-      onClick={() => (kind === "delete" ? setConfirmingDelete(true) : action.mutate(kind))}
+      onClick={() =>
+        kind === "delete" || kind === "archive" ? setConfirming(kind) : action.mutate(kind)
+      }
     >
       {t(`detail.${kind}`)}
     </Button>
@@ -227,6 +243,32 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
   const data = useArtifactData(artifact.id);
   const servable = artifact.state === "active";
   const editable = artifact.state === "active" || artifact.state === "draft";
+  // A document is changed by editing it, so that leads; publishing a file goes with the content.
+  const editsInPlace = artifact.type !== "site" && servable;
+  const publishLink = (
+    <Link
+      to="/artifacts/$artifactId/publish"
+      params={{ artifactId: artifact.id }}
+      className={buttonClasses()}
+    >
+      <Upload aria-hidden="true" className="size-4" />
+      {t("content.publishVersion")}
+    </Link>
+  );
+  const editLink = (
+    <Link
+      to="/artifacts/$artifactId/edit"
+      params={{ artifactId: artifact.id }}
+      className={buttonClasses()}
+    >
+      <FilePen aria-hidden="true" className="size-4" />
+      {t("content.edit")}
+    </Link>
+  );
+  // What the purge date will be if it is archived now, from the owner's plan.
+  const archiveMonths = usage.data?.plan.limits.archiveMonths;
+  const purgeIfArchived =
+    archiveMonths === undefined ? undefined : purgeDate(new Date(), archiveMonths).toISOString();
 
   // Artifact data (decision 0026): shown only while the API serves it to this person.
   const showData = dataSectionShown(data);
@@ -257,23 +299,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         }
         actions={
           <>
-            {servable ? (
-              <SemanticButton
-                workspace={artifact.owner.kind === "workspace" ? artifact.owner.slug : undefined}
-                artifactId={artifact.id}
-                key={artifact.id}
-              />
-            ) : null}
-            {editable ? (
-              <Link
-                to="/artifacts/$artifactId/publish"
-                params={{ artifactId: artifact.id }}
-                className={buttonClasses()}
-              >
-                <Upload aria-hidden="true" className="size-4" />
-                {t("content.publishVersion")}
-              </Link>
-            ) : null}
+            {editsInPlace ? editLink : editable ? publishLink : null}
             {servable ? (
               // A full page load, so the viewer gets its own policy (frames of this artifact only).
               <a
@@ -288,7 +314,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         }
       />
 
-      <div className="mb-8">
+      <div className="mb-8 flex flex-col gap-2">
         <CopyField
           label={t("detail.link")}
           value={artifact.url}
@@ -296,7 +322,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
           copyLabel={t("detail.copyLink")}
           copiedLabel={t("copy.copied")}
           onCopied={() => announce(t("detail.linkCopied"))}
-          onCopyFailed={() => announce(t("copy.failed"))}
+          onCopyFailed={() => announce(t("copy.failed"), "error")}
           actions={
             servable ? (
               <>
@@ -314,6 +340,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
             ) : null
           }
         />
+        <ReadinessHint artifact={artifact} inPage />
       </div>
 
       {artifact.suspension ? (
@@ -339,6 +366,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         <PageSection id="overview" title={t("detail.section.overview")}>
           <div className="grid items-start gap-6 xl:grid-cols-2">
             <Panel
+              id={FACTS_ID}
               headingLevel={3}
               title={t("detail.facts")}
               description={keep.length > 0 ? t(keepBody) : undefined}
@@ -360,16 +388,7 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
                   layout="stacked"
                   framed={false}
                   items={[
-                    {
-                      term: t("space.label"),
-                      detail:
-                        artifact.owner.kind === "workspace"
-                          ? artifact.owner.name
-                          : t("space.personal"),
-                    },
                     { term: t("detail.type"), detail: t(`type.${artifact.type}`) },
-                    { term: t("detail.state"), detail: <StateBadge state={artifact.state} /> },
-                    { term: t("detail.access"), detail: t(`access.${artifact.accessMode}`) },
                     { term: t("detail.created"), detail: formatDate(artifact.createdAt, true) },
                     { term: t("detail.updated"), detail: formatDate(artifact.updatedAt, true) },
                     {
@@ -411,15 +430,15 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
                   <History aria-hidden="true" className="size-4" />
                   {t("content.history")}
                 </Link>
-                {artifact.type !== "site" && servable ? (
-                  <Link
-                    to="/artifacts/$artifactId/edit"
-                    params={{ artifactId: artifact.id }}
-                    className={buttonClasses()}
-                  >
-                    <FilePen aria-hidden="true" className="size-4" />
-                    {t("content.edit")}
-                  </Link>
+                {editsInPlace && editable ? publishLink : null}
+                {servable ? (
+                  <SemanticButton
+                    workspace={
+                      artifact.owner.kind === "workspace" ? artifact.owner.slug : undefined
+                    }
+                    artifactId={artifact.id}
+                    key={artifact.id}
+                  />
                 ) : null}
               </div>
             </Panel>
@@ -478,7 +497,21 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
       </SectionedPage>
 
       <ConfirmDialog
-        open={confirmingDelete}
+        open={confirming === "archive"}
+        title={t("detail.confirmArchive.title", { name: artifact.name })}
+        confirmLabel={t("detail.confirmArchive.confirm")}
+        cancelLabel={t("detail.confirmArchive.cancel")}
+        confirmIcon={ACTION_ICONS.archive}
+        busy={action.isPending}
+        onConfirm={() => action.mutate("archive")}
+        onCancel={() => setConfirming(null)}
+      >
+        {purgeIfArchived
+          ? t("detail.confirmArchive.bodyDate", { date: formatDate(purgeIfArchived) })
+          : t("detail.confirmArchive.body")}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirming === "delete"}
         title={t("detail.confirmDelete.title", { name: artifact.name })}
         confirmLabel={t("detail.confirmDelete.confirm")}
         cancelLabel={t("detail.confirmDelete.cancel")}
@@ -486,10 +519,77 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         tone="danger"
         busy={action.isPending}
         onConfirm={() => action.mutate("delete")}
-        onCancel={() => setConfirmingDelete(false)}
+        onCancel={() => setConfirming(null)}
       >
         {t("detail.confirmDelete.body")}
       </ConfirmDialog>
     </>
+  );
+}
+
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+/** Follows an in-page link to a section the way the section guide does: scroll, then focus. */
+function jumpTo(event: MouseEvent<HTMLAnchorElement>, id: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  const target = document.getElementById(id);
+  if (!target) return;
+  event.preventDefault();
+  const reduced =
+    typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION).matches;
+  target.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  target.focus({ preventScroll: true });
+  window.history.replaceState(window.history.state, "", `#${id}`);
+}
+
+/**
+ * Whether the link works for others yet, right where it is copied: who can open it while only
+ * the owner's side can, and that comments are off. A part that is already shared or on is left
+ * out, and nothing shows once both are.
+ */
+export function ReadinessHint({
+  artifact,
+  inPage = false,
+}: {
+  artifact: ArtifactSummary;
+  /** On the artifact's own page the links scroll to its sections; elsewhere they go there. */
+  inPage?: boolean;
+}) {
+  const t = useT();
+  const restricted = artifact.accessMode === "restricted";
+  const commentsOff = artifact.annotations === "off";
+  if (!restricted && !commentsOff) return null;
+  const go = (section: "sharing" | "comments", label: string) =>
+    inPage ? (
+      <a href={`#${section}`} onClick={(event) => jumpTo(event, section)}>
+        {label}
+      </a>
+    ) : (
+      <Link to="/artifacts/$artifactId" params={{ artifactId: artifact.id }} hash={section}>
+        {label}
+      </Link>
+    );
+  return (
+    <ul
+      aria-label={t("detail.ready.label")}
+      className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-text-muted"
+    >
+      {restricted ? (
+        <li>
+          {t("detail.ready.access", { mode: t("access.restricted") })}
+          {" · "}
+          {go("sharing", t("detail.ready.change"))}
+        </li>
+      ) : null}
+      {commentsOff ? (
+        <li>
+          {t("detail.ready.commentsOff")}
+          {" · "}
+          {go("comments", t("detail.ready.turnOn"))}
+        </li>
+      ) : null}
+    </ul>
   );
 }

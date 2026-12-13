@@ -1,5 +1,8 @@
-import { CircleCheck, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+
+/** What a toast reports: a result (`success`), progress (`info`) or a failure (`error`). */
+export type ToastTone = "success" | "info" | "error";
 
 export interface ToastProps {
   /**
@@ -7,6 +10,13 @@ export interface ToastProps {
    * politely and shown for a while; an empty message shows nothing.
    */
   message: string;
+  /**
+   * Changes with every announcement, so the same text posted twice (a second "Link copied") is
+   * shown and announced again. Without it, only a different text shows the toast again.
+   */
+  id?: string | number;
+  /** Decides the icon, so the kind of message reads in shape as well as in words. */
+  tone?: ToastTone;
   /** Accessible name of the button that hides the toast. */
   dismissLabel: string;
   /** How long a message stays on screen, unless the pointer or focus is on it. */
@@ -15,20 +25,28 @@ export interface ToastProps {
 
 const DEFAULT_DURATION_MS = 6000;
 
+const TONE_ICONS = { success: CircleCheck, info: Info, error: CircleAlert } as const;
+
 /**
  * The shell's polite live region, drawn as a toast. The text stays in the live region after the
  * toast hides, so it is announced once and never removed from under a screen reader; hovering or
  * focusing the toast keeps it open (WCAG 2.2.1). Toasts only report results: anything they offer
  * is also available on the screen.
  */
-export function Toast({ message, dismissLabel, durationMs = DEFAULT_DURATION_MS }: ToastProps) {
+export function Toast({
+  message,
+  id,
+  tone = "success",
+  dismissLabel,
+  durationMs = DEFAULT_DURATION_MS,
+}: ToastProps) {
   const [shown, setShown] = useState(false);
   const [held, setHeld] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setShown(message !== "");
-  }, [message]);
+  }, [message, id]);
 
   useEffect(() => {
     if (!shown || held) return;
@@ -36,8 +54,9 @@ export function Toast({ message, dismissLabel, durationMs = DEFAULT_DURATION_MS 
     return () => {
       if (timer.current) clearTimeout(timer.current);
     };
-  }, [shown, held, durationMs, message]);
+  }, [shown, held, durationMs, message, id]);
 
+  const Icon = TONE_ICONS[tone];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: hovering or focusing only pauses the timer, it acts on nothing
     <div
@@ -58,9 +77,12 @@ export function Toast({ message, dismissLabel, durationMs = DEFAULT_DURATION_MS 
             : ""
         }
       >
-        {shown ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
+        {shown ? (
+          <Icon aria-hidden="true" data-tone={tone} className="mt-0.5 size-4 shrink-0" />
+        ) : null}
         <p role="status" aria-live="polite" className="min-w-0 flex-1 break-words">
-          {message}
+          {/* A new node for every announcement: screen readers read an added node again. */}
+          <span key={id}>{message}</span>
         </p>
         {shown ? (
           <button

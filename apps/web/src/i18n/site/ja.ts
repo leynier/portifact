@@ -11,6 +11,8 @@ export const ja: SiteCatalog = {
     suggestionAction: "日本語で読む",
     suggestionDismiss: "閉じる",
     legalNote: "この文書は英語でのみ公開されており、適用されるのは英語の本文です。",
+    imageAlt:
+      "Portifactビューアーに表示されたレポート。文がハイライトされ、横にレビュアーのコメントがあります",
   },
   pages: { ...landing, ...documents },
 };

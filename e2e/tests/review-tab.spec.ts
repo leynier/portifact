@@ -92,7 +92,7 @@ test("a review tab shows the version with a banner, comments stay in the viewer,
   await expect(tab.getByRole("region", { name: "Portifact review" })).toBeVisible();
 
   // Comments are written and posted in the viewer, never in the tab.
-  await page.getByRole("button", { name: "Comment on the page" }).click();
+  await page.getByRole("button", { name: "Comment on page" }).click();
   await page.getByRole("textbox", { name: "Comment" }).fill("Seen in the review tab");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByText("1 comment thread")).toBeVisible();

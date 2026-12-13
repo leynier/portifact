@@ -19,17 +19,22 @@ import {
   Callout,
   Checkbox,
   CopyField,
+  DetailList,
+  LiveRegion,
   Select,
   type SelectOption,
   Sheet,
   TextArea,
   TextInput,
 } from "@portifact/ui";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ApiError, postJson } from "./api.ts";
+import { count } from "./format.ts";
+import { Link } from "./router.tsx";
 import { ACCESS_LOGOUT, type SignInOutcome, signInAgain, takeResume } from "./sign-in.ts";
 
-type FieldKind = "text" | "textarea" | "select" | "checkbox" | "number";
+/** `date` is a UTC date as the operator tool's `--until` reads it. */
+type FieldKind = "text" | "textarea" | "select" | "checkbox" | "number" | "date";
 
 export interface FieldSpec {
   name: string;
@@ -38,7 +43,14 @@ export interface FieldSpec {
   options?: readonly SelectOption[];
   required?: boolean;
   description?: string;
+  /** The server's limit, with a counter under a text area. */
+  maxLength?: number;
 }
+
+/** The characters of an action's reason, as the contract bounds it (`ADMIN_LIMITS.reasonMax`). */
+const REASON_MAX = 500;
+/** A UTC date or instant, as the contract's `UtcDate` takes it. */
+const UTC_DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
 type Values = Record<string, string | boolean>;
 
@@ -61,6 +73,53 @@ export interface ActionSpec {
   initial?: Values;
   /** Builds the fields the contract expects, when the form's values need reshaping. */
   shape?(values: Values): Record<string, unknown>;
+  /** The section of the page's actions it belongs to, such as "Moderation". */
+  group?: string;
+  /** Why it does not fit the target's current state: the button is off, with this beside it. */
+  unavailable?: string | undefined;
+  /** A page to open after it is done, such as the workspace it created. */
+  next?(values: Values): { to: string; label: string } | null;
+}
+
+type Errors = Record<string, string>;
+
+/** The form's problems, field by field, as the contract would refuse them. */
+export function formErrors(spec: ActionSpec, values: Values, reason: string): Errors {
+  const errors: Errors = {};
+  for (const field of spec.fields) {
+    if (field.kind === "checkbox" || field.kind === "select") continue;
+    const value = values[field.name];
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text === "") {
+      if (field.required) errors[field.name] = `Fill in ${field.label.toLowerCase()}.`;
+    } else if (field.maxLength !== undefined && text.length > field.maxLength) {
+      errors[field.name] = `Use at most ${count(field.maxLength)} characters.`;
+    } else if (field.kind === "date" && !UTC_DATE.test(text)) {
+      errors[field.name] = "Use a UTC date written as YYYY-MM-DD.";
+    } else if (field.kind === "number" && !(Number(text) > 0)) {
+      errors[field.name] = "Use a number above zero.";
+    }
+  }
+  if (reason.trim() === "") errors.reason = "Say why, for the admin log.";
+  else if (reason.trim().length > REASON_MAX) {
+    errors.reason = `Use at most ${count(REASON_MAX)} characters.`;
+  }
+  return errors;
+}
+
+/** The filled fields as the review lists them: label and value, as the form showed them. */
+export function filledFields(spec: ActionSpec, values: Values): { term: string; detail: string }[] {
+  const out: { term: string; detail: string }[] = [];
+  for (const field of spec.fields) {
+    const value = values[field.name];
+    if (field.kind === "checkbox") {
+      if (value === true) out.push({ term: field.label, detail: "Yes" });
+    } else if (typeof value === "string" && value.trim() !== "") {
+      const option = field.options?.find((item) => item.value === value);
+      out.push({ term: field.label, detail: option ? option.label : value.trim() });
+    }
+  }
+  return out;
 }
 
 /** The form's values as the action's fields: empty text and unchecked boxes are left out. */
@@ -145,11 +204,19 @@ type Step =
 export function ActionButton({
   spec,
   onDone,
+  onUpdated,
 }: {
   spec: ActionSpec;
-  onDone?: (() => void) | undefined;
+  /** Reads the page again after a done action; focus comes back once it resolves. */
+  onDone?: (() => Promise<void> | void) | undefined;
+  /** Called once the page shows the action's effect, to announce it. */
+  onUpdated?: (() => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  const [errors, setErrors] = useState<Errors>({});
+  const [checked, setChecked] = useState(0);
+  const opener = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<Values>({});
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -175,6 +242,7 @@ export function ActionButton({
     setConfirm("");
     setState({ step: "form" });
     setError(null);
+    setErrors({});
   };
   const start = () => {
     const attempt = kept.current ?? savedAttempt(spec);
@@ -198,7 +266,17 @@ export function ActionButton({
   };
   const close = () => {
     setOpen(false);
-    if (state.step === "done" && state.result.outcome === "done") onDone?.();
+    if (state.step !== "done" || state.result.outcome !== "done") return;
+    // The page keeps what it shows while it reads again; then focus returns to this button, or
+    // to the actions when the new state turned it off, and the change is announced.
+    void Promise.resolve(onDone?.()).then(() =>
+      setTimeout(() => {
+        const button = opener.current;
+        if (button?.isConnected && !button.disabled) button.focus();
+        else button?.closest<HTMLElement>("[data-action-bar]")?.focus();
+        onUpdated?.();
+      }, 0),
+    );
   };
   const body = () => ({
     action: spec.action,
@@ -235,8 +313,21 @@ export function ActionButton({
     });
   };
 
+  // After a refused submit, focus moves to the first field the form marked, as the design system's
+  // forms do, so its message is read with it.
+  useEffect(() => {
+    if (checked === 0) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [checked]);
+
   const review = async (event: FormEvent) => {
     event.preventDefault();
+    const found = formErrors(spec, values, reason);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      setChecked((n) => n + 1);
+      return;
+    }
     setBusy(true);
     // An attempt whose outcome is unknown stays marked until it gets an answer or is discarded.
     setError((before) => (before?.kind === "unknown" ? before : null));
@@ -300,8 +391,10 @@ export function ActionButton({
     setError((before) => (before?.kind === "login" ? { ...before, signIn: outcome } : before));
   };
 
-  const set = (name: string, value: string | boolean) =>
+  const set = (name: string, value: string | boolean) => {
     setValues((before) => ({ ...before, [name]: value }));
+    setErrors(({ [name]: _gone, ...rest }) => rest);
+  };
   const expected = state.step === "review" ? state.preview.confirm : null;
   const formId = `action-${spec.action}-${spec.label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
 
@@ -333,11 +426,30 @@ export function ActionButton({
       <Button onClick={close}>Close</Button>
     );
 
+  const nextPage =
+    state.step === "done" && state.result.outcome === "done" ? (spec.next?.(values) ?? null) : null;
+  const reasonId = useId();
   return (
     <>
-      <Button intent={spec.danger ? "danger" : "secondary"} onClick={start}>
-        {spec.label}
-      </Button>
+      {spec.unavailable ? (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            ref={opener}
+            intent={spec.danger ? "danger" : "secondary"}
+            disabled
+            aria-describedby={reasonId}
+          >
+            {spec.label}
+          </Button>
+          <span id={reasonId} className="text-sm text-text-muted">
+            {spec.unavailable}
+          </span>
+        </span>
+      ) : (
+        <Button ref={opener} intent={spec.danger ? "danger" : "secondary"} onClick={start}>
+          {spec.label}
+        </Button>
+      )}
       <Sheet
         open={open}
         title={spec.label}
@@ -363,8 +475,9 @@ export function ActionButton({
                 {error.resumed
                   ? "This is the earlier attempt whose outcome is unknown: it may have run."
                   : "The panel did not get a definite answer, so the action may have run."}{" "}
-                Before starting a new attempt, check the admin log for a pending event of this
-                action. Retrying sends this same attempt, which never runs twice.
+                Before starting a new attempt, check the <Link to="/log">admin log</Link> for a
+                pending event of this action. Retrying sends this same attempt, which never runs
+                twice.
               </p>
             </Callout>
           ) : error?.kind === "login" ? (
@@ -379,70 +492,110 @@ export function ActionButton({
             </Callout>
           ) : null}
           {state.step === "form" ? (
-            <form id={formId} onSubmit={review} className="flex flex-col gap-4">
+            <form
+              ref={formRef}
+              id={formId}
+              noValidate
+              onSubmit={review}
+              className="flex flex-col gap-4"
+            >
               <p className="text-sm text-text-muted">{spec.description}</p>
               {spec.fields.map((field) => (
                 <Field
                   key={field.name}
                   field={field}
                   value={values[field.name]}
+                  error={errors[field.name]}
                   onChange={(value) => set(field.name, value)}
                 />
               ))}
-              <TextArea
-                label="Reason"
-                description="Why you are doing this. Kept in the admin log, with any email address masked."
-                compact
-                required
-                maxLength={500}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
+              <Counted value={reason} max={REASON_MAX}>
+                <TextArea
+                  label="Reason (admin log only)"
+                  description="Why you are doing this. Kept in the admin log, with any email address masked, and never sent to anyone."
+                  compact
+                  required
+                  maxLength={REASON_MAX}
+                  value={reason}
+                  error={errors.reason}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    setErrors(({ reason: _gone, ...rest }) => rest);
+                  }}
+                />
+              </Counted>
             </form>
           ) : null}
           {state.step === "review" ? (
             <Review
               label={spec.label}
+              filled={filledFields(spec, values)}
+              reason={reason.trim()}
               preview={state.preview}
               confirm={confirm}
               onConfirm={setConfirm}
               danger={spec.danger === true}
             />
           ) : null}
-          {state.step === "done" ? <Outcome result={state.result} /> : null}
+          {state.step === "done" ? <Outcome result={state.result} next={nextPage} /> : null}
         </div>
       </Sheet>
     </>
   );
 }
 
+/** A text field with its limit, and a counter under it of the characters used. */
+function Counted({ value, max, children }: { value: string; max: number; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      {children}
+      <p className="text-xs text-text-muted tabular-nums">
+        {count(value.length)} of {count(max)} characters
+      </p>
+    </div>
+  );
+}
+
 function Field({
   field,
   value,
+  error,
   onChange,
 }: {
   field: FieldSpec;
   value: string | boolean | undefined;
+  error: string | undefined;
   onChange(value: string | boolean): void;
 }) {
   const text = typeof value === "string" ? value : "";
   switch (field.kind) {
-    case "textarea":
-      return (
+    case "textarea": {
+      const area = (
         <TextArea
           label={field.label}
           description={field.description}
           compact
           required={field.required}
+          maxLength={field.maxLength}
           value={text}
+          error={error}
           onChange={(event) => onChange(event.target.value)}
         />
       );
+      return field.maxLength === undefined ? (
+        area
+      ) : (
+        <Counted value={text} max={field.maxLength}>
+          {area}
+        </Counted>
+      );
+    }
     case "select":
       return (
         <Select
           label={field.label}
           description={field.description}
+          error={error}
           value={text}
           options={field.options ?? []}
           onChange={onChange}
@@ -457,14 +610,30 @@ function Field({
           onChange={(event) => onChange(event.target.checked)}
         />
       );
+    case "date":
+      return (
+        <TextInput
+          label={field.label}
+          description={field.description ?? "A UTC date, written as YYYY-MM-DD."}
+          required={field.required}
+          placeholder="YYYY-MM-DD"
+          autoComplete="off"
+          spellCheck={false}
+          value={text}
+          error={error}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      );
     default:
       return (
         <TextInput
           label={field.label}
           description={field.description}
           required={field.required}
+          maxLength={field.maxLength}
           inputMode={field.kind === "number" ? "numeric" : undefined}
           value={text}
+          error={error}
           onChange={(event) => onChange(event.target.value)}
         />
       );
@@ -473,25 +642,45 @@ function Field({
 
 function Review({
   label,
+  filled,
+  reason,
   preview,
   confirm,
   onConfirm,
   danger,
 }: {
   label: string;
+  filled: { term: string; detail: string }[];
+  reason: string;
   preview: AdminNoticePreview;
   confirm: string;
   onConfirm(value: string): void;
   danger: boolean;
 }) {
+  const text = (value: string) => <span className="break-words whitespace-pre-wrap">{value}</span>;
+  const headingId = useId();
   return (
     <>
-      {preview.target !== null ? (
-        <div className="flex flex-col gap-1 rounded-md border border-border bg-surface p-3">
-          <span className="text-xs text-text-muted">{label} on</span>
-          <code className="break-all font-mono text-sm">{preview.target}</code>
-        </div>
-      ) : null}
+      <section aria-labelledby={headingId} className="flex flex-col gap-2">
+        <h3 id={headingId} className="text-sm font-semibold">
+          What will run
+        </h3>
+        <DetailList
+          items={[
+            { term: "Action", detail: label },
+            ...(preview.target !== null
+              ? [
+                  {
+                    term: "Target",
+                    detail: <code className="break-all font-mono text-sm">{preview.target}</code>,
+                  },
+                ]
+              : []),
+            ...filled.map((item) => ({ term: item.term, detail: text(item.detail) })),
+            { term: "Reason (admin log only)", detail: text(reason) },
+          ]}
+        />
+      </section>
       {preview.notices.length === 0 ? (
         <p className="text-sm text-text-muted">Nobody is emailed by this action.</p>
       ) : (
@@ -594,7 +783,13 @@ function SignInAgain({
   );
 }
 
-function Outcome({ result }: { result: AdminActionResult }) {
+function Outcome({
+  result,
+  next,
+}: {
+  result: AdminActionResult;
+  next: { to: string; label: string } | null;
+}) {
   const done = result.outcome === "done";
   return (
     <>
@@ -605,6 +800,11 @@ function Outcome({ result }: { result: AdminActionResult }) {
         {result.replayed
           ? "This attempt had already run; it was not run again."
           : "The admin log records it with this outcome."}
+        {next ? (
+          <p className="mt-2">
+            <Link to={next.to}>{next.label}</Link>
+          </p>
+        ) : null}
       </Callout>
       {result.output ? (
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border border-border p-3 text-xs">
@@ -615,19 +815,81 @@ function Outcome({ result }: { result: AdminActionResult }) {
   );
 }
 
-/** A row of action buttons, inside a page's "Actions" panel. */
+/** Actions in their groups' order, those that fit the target's state first in each group. */
+export function grouped(specs: ActionSpec[]): { group: string | null; specs: ActionSpec[] }[] {
+  const groups: { group: string | null; specs: ActionSpec[] }[] = [];
+  for (const spec of specs) {
+    const name = spec.group ?? null;
+    let found = groups.find((item) => item.group === name);
+    if (!found) {
+      found = { group: name, specs: [] };
+      groups.push(found);
+    }
+    found.specs.push(spec);
+  }
+  for (const item of groups) {
+    item.specs = [
+      ...item.specs.filter((spec) => !spec.unavailable),
+      ...item.specs.filter((spec) => spec.unavailable),
+    ];
+  }
+  return groups;
+}
+
+function ActionRow({
+  specs,
+  onDone,
+  onUpdated,
+}: {
+  specs: ActionSpec[];
+  onDone?: (() => Promise<void> | void) | undefined;
+  onUpdated(): void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {specs.map((spec) => (
+        <ActionButton
+          key={`${spec.action}:${spec.label}`}
+          spec={spec}
+          onDone={onDone}
+          onUpdated={onUpdated}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The action buttons, inside a page's "Actions" panel: in named groups when the specs have them,
+ * each group's fitting actions first. The polite region says "Updated" once the page shows what a
+ * done action changed.
+ */
 export function ActionBar({
   specs,
   onDone,
 }: {
   specs: ActionSpec[];
-  onDone?: (() => void) | undefined;
+  onDone?: (() => Promise<void> | void) | undefined;
 }) {
+  const [message, setMessage] = useState("");
+  const announce = () => {
+    // A new text each time, so a second "Updated" is announced too.
+    setMessage((before) => (before === "Updated" ? "Updated." : "Updated"));
+  };
+  const groups = grouped(specs);
   return (
-    <div className="flex flex-wrap gap-2">
-      {specs.map((spec) => (
-        <ActionButton key={`${spec.action}:${spec.label}`} spec={spec} onDone={onDone} />
-      ))}
+    <div data-action-bar tabIndex={-1} className="flex flex-col gap-4 focus:outline-none">
+      <LiveRegion message={message} />
+      {groups.map((item) =>
+        item.group === null ? (
+          <ActionRow key="actions" specs={item.specs} onDone={onDone} onUpdated={announce} />
+        ) : (
+          <div key={item.group} className="flex flex-col gap-2">
+            <h3 className="text-sm font-semibold">{item.group}</h3>
+            <ActionRow specs={item.specs} onDone={onDone} onUpdated={announce} />
+          </div>
+        ),
+      )}
     </div>
   );
 }

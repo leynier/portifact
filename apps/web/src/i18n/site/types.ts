@@ -18,6 +18,8 @@ export interface SiteChrome {
    * shown untranslated.
    */
   legalNote: string;
+  /** The text alternative of the image social previews show for every page. */
+  imageAlt: string;
 }
 
 export interface SiteCatalog {
