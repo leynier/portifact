@@ -61,8 +61,14 @@ export const ja = {
   "inbox.rejected": "却下済み",
   "inbox.review": "レビュー依頼",
   "inbox.clear": "すべて既読にする",
-  "inbox.empty": "該当するアクティビティはありません。",
-  "inbox.failed": "アクティビティを更新できませんでした。",
+  "inbox.loading": "アクティビティを読み込んでいます",
+  "inbox.loadFailed": "受信トレイを読み込めませんでした",
+  "inbox.markFailed": "アクティビティを既読にできませんでした",
+  "inbox.emptyAll.title": "まだ何もありません",
+  "inbox.emptyAll.body":
+    "あなたのartifactへのコメント、返信、提案、レビュー依頼がここに表示されます。",
+  "inbox.noMatch": "このフィルターに一致するアクティビティはありません",
+  "inbox.clearFilters": "フィルターを解除",
   "origin.label": "投稿元",
   "origin.mcp": "エージェント (MCP)",
   "origin.api": "API または CLI",
@@ -994,8 +1000,18 @@ export const ja = {
   "editor.saving": "新しいバージョンを公開しています。",
   "editor.saved": "バージョン{number}として保存しました。",
   "editor.saveFailed.title": "ドキュメントを保存できませんでした",
-  "editor.reload": "最新のバージョンを読み込む",
+  "editor.reload": "最新のバージョンを読み込み、テキストを残す",
   "editor.tooLarge": "ドキュメントの上限は5 MBです。",
+  "editor.unsaved.summary": "保存されていないテキスト",
+  "editor.unsaved.hint":
+    "エディターには最新のバージョンが表示されています。あなたのテキストは保存されていません。必要な部分をエディターにコピーし直してください。",
+  "editor.unsaved.copy": "テキストをコピー",
+  "editor.unsaved.copied": "テキストをコピーしました。",
+  "editor.unsaved.discard": "テキストを破棄",
+  "editor.leave.title": "保存せずに移動しますか？",
+  "editor.leave.body": "このドキュメントへの変更は保存されていないため、移動すると失われます。",
+  "editor.leave.confirm": "保存せずに移動",
+  "editor.leave.cancel": "編集を続ける",
 
   "history.title": "{name}の履歴",
   "history.versionsTitle": "保持されているバージョン",
@@ -1296,6 +1312,8 @@ export const ja = {
   "viewer.copyLink": "リンクをコピー",
   "viewer.copied": "リンクをコピーしました。",
   "viewer.copyFailed": "リンクをコピーできませんでした：{url}",
+  "viewer.selectHint": "テキストを選択してコメント",
+  "viewer.selectHint.dismiss": "了解",
   "viewer.manage": "管理",
   "viewer.comments": "コメント",
   "viewer.comments.open":
@@ -1361,6 +1379,8 @@ export const ja = {
   "review.comments.refreshFailed":
     "コメントを更新できませんでした。Portifactはまもなく再試行します。",
   "review.comments.empty": "コメントはまだありません。",
+  "review.comments.emptyStart":
+    "コメントはまだありません。ページ内のテキストを選択してコメントを始めましょう。",
   "review.comments.count":
     "{count, plural, one {#件のコメントスレッド} other {#件のコメントスレッド}}",
   "review.comments.filteredCount":
@@ -1398,8 +1418,6 @@ export const ja = {
   "feedback.layout": "構造",
   "feedback.where": "テキストを選択してコメントや変更の提案をしてください。",
   "feedback.color": "色を選択",
-  "review.tools.page": "ページ",
-  "review.tools.element": "要素",
   "review.tools.where": "テキストまたは対象を選択してください。",
   "review.tools.parent":
     "Shift キーを押しながらクリックするか Enter キーを押すと、親要素を選択できます。",

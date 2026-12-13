@@ -59,7 +59,7 @@ test("a reader suggests moving an element, and the owner's acceptance lists it",
     (window as unknown as { __seen: string[] }).__seen = seen;
     window.addEventListener("message", (event) => seen.push(JSON.stringify(event.data)));
   });
-  await page.getByRole("button", { name: "Select an element" }).click();
+  await page.getByRole("button", { name: "Select element" }).click();
   await frame.locator("#lead").click();
   await expect(page.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Layout", exact: true }).click();
@@ -135,7 +135,7 @@ test("the element toolbar and docked editor fit a phone and keep a private chang
   const frame = await artifactFrame(page, artifactId);
   await expect(page.getByRole("button", { name: "Change tools" })).toBeEnabled();
   await page.setViewportSize({ width: 320, height: 700 });
-  const pick = page.getByRole("button", { name: "Select an element" });
+  const pick = page.getByRole("button", { name: "Select element" });
   await pick.click();
   await frame.locator("#lead").click();
   await page.getByRole("button", { name: "Layout", exact: true }).click();

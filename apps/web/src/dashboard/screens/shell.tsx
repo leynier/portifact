@@ -38,13 +38,13 @@ import {
   UsersRound,
   Webhook,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import symbol from "../../../../../assets/brand/symbol.svg";
 import symbolDark from "../../../../../assets/brand/symbol-dark.svg";
 import wordmark from "../../../../../assets/brand/wordmark.svg";
 import wordmarkDark from "../../../../../assets/brand/wordmark-dark.svg";
 import { loginUrl, reauthUrl, ssoReauthUrl } from "../../auth/query.ts";
-import { AnnounceContext, useDashboard, useFormatDate, useT } from "../context.tsx";
+import { AnnounceContext, useAnnouncer, useDashboard, useFormatDate, useT } from "../context.tsx";
 import { ROLE_LABELS, type Space, spaceCan, useSpace } from "../space.tsx";
 import { useDocumentTitle } from "../use-document-title.ts";
 import { InboxLink } from "./activity.tsx";
@@ -395,7 +395,6 @@ function SpaceMenu({ state }: { state: ReturnType<typeof useSpace> }) {
 }
 
 /**
- * Frame of every dashboard screen/**
  * Frame of every dashboard screen: the space menu, the navigation (Artifacts, Publish, Apps,
  * Usage, Plan, Branding, Members and Service tokens in a workspace, Settings, each only where the
  * role in the space allows it), the signed-in account with its link to the profile and sign out,
@@ -414,14 +413,13 @@ export function Shell() {
     if (account.data === null) leave(loginUrl(here));
   }, [account.data, here, leave]);
 
-  const [announcement, setAnnouncement] = useState("");
-  const announce = useCallback((message: string) => setAnnouncement(message), []);
+  const [announcement, announce] = useAnnouncer();
 
   const signOut = useMutation({
     mutationFn: () => api.signOut(),
-    onMutate: () => announce(t("shell.signingOut")),
+    onMutate: () => announce(t("shell.signingOut"), "info"),
     onSuccess: () => leave("/login"),
-    onError: () => announce(t("shell.signOutFailed")),
+    onError: () => announce(t("shell.signOutFailed"), "error"),
   });
 
   // After a client-side navigation, move focus to the new screen like a page load would.
@@ -623,7 +621,12 @@ export function Shell() {
           <LoadingState label={t("shell.loadingAccount")} skeleton={4} />
         )}
       </AnnounceContext.Provider>
-      <Toast message={announcement} dismissLabel={t("shell.dismiss")} />
+      <Toast
+        message={announcement.message}
+        id={announcement.id}
+        tone={announcement.tone}
+        dismissLabel={t("shell.dismiss")}
+      />
     </AppShell>
   );
 }

@@ -60,8 +60,14 @@ export const ptBR = {
   "inbox.rejected": "Rejeitada",
   "inbox.review": "Pedido de revisão",
   "inbox.clear": "Marcar tudo como lido",
-  "inbox.empty": "Nenhuma atividade encontrada.",
-  "inbox.failed": "Não foi possível atualizar a atividade.",
+  "inbox.loading": "Carregando a atividade",
+  "inbox.loadFailed": "Não foi possível carregar a caixa de entrada",
+  "inbox.markFailed": "Não foi possível marcar a atividade como lida",
+  "inbox.emptyAll.title": "Nada por aqui ainda",
+  "inbox.emptyAll.body":
+    "Comentários, respostas, sugestões e pedidos de revisão nos seus artifacts aparecem aqui.",
+  "inbox.noMatch": "Nenhuma atividade corresponde a estes filtros",
+  "inbox.clearFilters": "Limpar filtros",
   "origin.label": "Origem",
   "origin.mcp": "Agente (MCP)",
   "origin.api": "API ou CLI",
@@ -1003,8 +1009,19 @@ export const ptBR = {
   "editor.saving": "Publicando uma nova versão.",
   "editor.saved": "Salvo como versão {number}.",
   "editor.saveFailed.title": "O documento não foi salvo",
-  "editor.reload": "Carregar a versão mais recente",
+  "editor.reload": "Carregar a versão mais recente e manter seu texto",
   "editor.tooLarge": "Os documentos são limitados a 5 MB.",
+  "editor.unsaved.summary": "Seu texto não salvo",
+  "editor.unsaved.hint":
+    "O editor agora tem a versão mais recente. Seu texto não foi salvo: copie o que precisar de volta para o editor.",
+  "editor.unsaved.copy": "Copiar seu texto",
+  "editor.unsaved.copied": "Seu texto foi copiado.",
+  "editor.unsaved.discard": "Descartar seu texto",
+  "editor.leave.title": "Sair sem salvar?",
+  "editor.leave.body":
+    "Suas alterações neste documento não foram salvas e serão perdidas se você sair.",
+  "editor.leave.confirm": "Sair sem salvar",
+  "editor.leave.cancel": "Continuar editando",
 
   "history.title": "Histórico de {name}",
   "history.versionsTitle": "Versões mantidas",
@@ -1311,6 +1328,8 @@ export const ptBR = {
   "viewer.copyLink": "Copiar link",
   "viewer.copied": "Link copiado.",
   "viewer.copyFailed": "Não foi possível copiar o link: {url}",
+  "viewer.selectHint": "Selecione um texto para comentar",
+  "viewer.selectHint.dismiss": "Entendi",
   "viewer.manage": "Gerenciar",
   "viewer.comments": "Comentários",
   "viewer.comments.open":
@@ -1375,6 +1394,8 @@ export const ptBR = {
   "review.comments.refreshFailed":
     "Não foi possível atualizar os comentários. O Portifact tenta de novo em instantes.",
   "review.comments.empty": "Nenhum comentário ainda.",
+  "review.comments.emptyStart":
+    "Nenhum comentário ainda. Selecione um texto na página para começar um.",
   "review.comments.count":
     "{count, plural, one {# conversa de comentários} other {# conversas de comentários}}",
   "review.comments.filteredCount":
@@ -1412,15 +1433,13 @@ export const ptBR = {
   "feedback.layout": "Estrutura",
   "feedback.where": "Selecione texto para comentar ou sugerir uma alteração.",
   "feedback.color": "Escolher cor",
-  "review.tools.page": "Página",
-  "review.tools.element": "Elemento",
   "review.tools.where": "Selecione um texto ou escolha onde comentar.",
   "review.tools.parent":
     "Mantenha Shift pressionado ao clicar ou pressionar Enter para selecionar o elemento pai.",
   "review.tools.previous": "Conversa anterior",
   "review.tools.next": "Próxima conversa",
   "review.general": "Comentar a página",
-  "review.pick": "Selecionar um elemento",
+  "review.pick": "Selecionar elemento",
   "review.pick.hint":
     "Clique em um elemento para comentá-lo, ou chegue até ele com Tab e pressione Enter. Escape cancela.",
   "review.pick.started":

@@ -119,7 +119,12 @@ export interface ThreadCardProps {
   issueChoices?: IntegrationChoiceList | undefined;
   /** The artifact's name, for the issue's title and body. */
   artifactName?: string | undefined;
+  /** Called once the thread is deleted, before it leaves the list, to place focus after it. */
+  onDeleted?(id: string): void;
 }
+
+/** The ID of a thread's card, which takes focus (it has `tabIndex` -1). */
+export const threadArticleId = (threadId: string) => `thread-${threadId}`;
 
 /** Controls inside a card that keep their own clicks: the card only selects on the rest. */
 const OWN_CLICKS = "a, button, input, textarea, select, summary, label, form, [role='menu']";
@@ -138,6 +143,7 @@ export function ThreadCard({
   register,
   issueChoices,
   artifactName = "",
+  onDeleted,
 }: ThreadCardProps) {
   const t = useT();
   const announce = useAnnounce();
@@ -177,6 +183,7 @@ export function ThreadCard({
     mutationFn: () => api.deleteThread(artifactId, thread.id),
     onSuccess: () => {
       setConfirmingDelete(false);
+      onDeleted?.(thread.id);
       dropThread(queryClient, artifactId, thread.id);
       announce(t("review.thread.deletedDone", { number }));
     },
@@ -255,6 +262,7 @@ export function ThreadCard({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: clicking the card is a pointer shortcut; "Show in the artifact" is the keyboard path. */}
       <article
         ref={ref}
+        id={threadArticleId(thread.id)}
         tabIndex={-1}
         aria-labelledby={titleId}
         aria-current={selection === "primary" ? "true" : undefined}
@@ -471,6 +479,7 @@ export function ThreadCard({
         confirmLabel={t("review.thread.confirmDelete.confirm")}
         cancelLabel={t("review.thread.confirmDelete.cancel")}
         confirmIcon={<Trash2 className="size-4" />}
+        tone="danger"
         busy={remove.isPending}
         onConfirm={() => remove.mutate()}
         onCancel={() => setConfirmingDelete(false)}

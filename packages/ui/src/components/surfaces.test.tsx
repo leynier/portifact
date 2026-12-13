@@ -147,6 +147,54 @@ describe("Toast", () => {
     expect(screen.getByRole("status").textContent).toBe("Artifact archived");
   });
 
+  it("shows the same text again for a new announcement, as a new node in the live region", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <Toast message="Link copied" id={1} dismissLabel="Dismiss" durationMs={1000} />,
+    );
+    const first = screen.getByRole("status").firstElementChild;
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+
+    rerender(<Toast message="Link copied" id={1} dismissLabel="Dismiss" durationMs={1000} />);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+
+    rerender(<Toast message="Link copied" id={2} dismissLabel="Dismiss" durationMs={1000} />);
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Link copied");
+    // Screen readers announce an added node, so the repeated text is read again.
+    expect(screen.getByRole("status").firstElementChild).not.toBe(first);
+  });
+
+  it("restarts the timer when the same text is announced again while shown", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <Toast message="Link copied" id={1} dismissLabel="Dismiss" durationMs={1000} />,
+    );
+    act(() => vi.advanceTimersByTime(800));
+    rerender(<Toast message="Link copied" id={2} dismissLabel="Dismiss" durationMs={1000} />);
+    act(() => vi.advanceTimersByTime(800));
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("draws an icon for its tone: a check for results, information for progress, an alert for failures", () => {
+    const { container, rerender } = render(<Toast message="Saved" dismissLabel="Dismiss" />);
+    expect(container.querySelector("svg[data-tone]")?.getAttribute("data-tone")).toBe("success");
+    expect(container.querySelector("svg[data-tone]")?.getAttribute("class")).toContain(
+      "lucide-circle-check",
+    );
+    rerender(<Toast message="Signing out" tone="info" id={2} dismissLabel="Dismiss" />);
+    expect(container.querySelector("svg[data-tone]")?.getAttribute("class")).toContain(
+      "lucide-info",
+    );
+    rerender(<Toast message="Could not copy" tone="error" id={3} dismissLabel="Dismiss" />);
+    expect(container.querySelector("svg[data-tone]")?.getAttribute("class")).toContain(
+      "lucide-circle-alert",
+    );
+  });
+
   it("passes the accessibility check while shown", async () => {
     const { container } = render(<Toast message="Artifact archived" dismissLabel="Dismiss" />);
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();

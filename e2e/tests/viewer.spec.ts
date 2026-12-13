@@ -75,7 +75,7 @@ for (const artifact of ARTIFACTS) {
     if (!engine.reviewWorks) {
       // The browser drops the frame's review cookie: general comments and the review tab remain.
       await expect(page.getByText("Review tools are not available in this browser")).toBeVisible();
-      await sidebar.getByRole("button", { name: "Comment on the page" }).click();
+      await sidebar.getByRole("button", { name: "Comment on page" }).click();
       await sidebar.getByRole("textbox", { name: "Comment" }).fill("General note");
       await sidebar.getByRole("button", { name: "Post comment" }).click();
       await expect(sidebar.getByText("1 comment thread")).toBeVisible();
@@ -491,7 +491,7 @@ test("an anonymous visitor of a public artifact reads it in the viewer and is as
   await expect(
     page.getByRole("banner").getByRole("link", { name: "Your artifacts" }),
   ).toBeVisible();
-  await expect(sidebar.getByRole("button", { name: "Comment on the page" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Comment on page" })).toBeVisible();
 });
 
 test("a protected artifact opens in the viewer once the reader signed in, on the page of the link", async ({

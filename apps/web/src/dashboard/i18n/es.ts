@@ -60,8 +60,14 @@ export const es = {
   "inbox.rejected": "Rechazada",
   "inbox.review": "Solicitud de revisión",
   "inbox.clear": "Marcar todo como leído",
-  "inbox.empty": "No hay actividad con estos filtros.",
-  "inbox.failed": "No se pudo actualizar la actividad.",
+  "inbox.loading": "Cargando la actividad",
+  "inbox.loadFailed": "No se pudo cargar la bandeja de entrada",
+  "inbox.markFailed": "No se pudo marcar la actividad como leída",
+  "inbox.emptyAll.title": "Todavía no hay nada aquí",
+  "inbox.emptyAll.body":
+    "Aquí aparecen los comentarios, respuestas, sugerencias y solicitudes de revisión de tus artifacts.",
+  "inbox.noMatch": "Ninguna actividad coincide con estos filtros",
+  "inbox.clearFilters": "Borrar filtros",
   "origin.label": "Origen",
   "origin.mcp": "Agente (MCP)",
   "origin.api": "API o CLI",
@@ -1015,8 +1021,18 @@ export const es = {
   "editor.saving": "Publicando una versión nueva.",
   "editor.saved": "Guardado como versión {number}.",
   "editor.saveFailed.title": "No se guardó el documento",
-  "editor.reload": "Cargar la versión más reciente",
+  "editor.reload": "Cargar la versión más reciente y conservar tu texto",
   "editor.tooLarge": "Los documentos tienen un límite de 5 MB.",
+  "editor.unsaved.summary": "Tu texto sin guardar",
+  "editor.unsaved.hint":
+    "El editor tiene ahora la versión más reciente. Tu texto no se guardó: copia lo que necesites de vuelta al editor.",
+  "editor.unsaved.copy": "Copiar tu texto",
+  "editor.unsaved.copied": "Se copió tu texto.",
+  "editor.unsaved.discard": "Descartar tu texto",
+  "editor.leave.title": "¿Salir sin guardar?",
+  "editor.leave.body": "Tus cambios en este documento no están guardados y se pierden si sales.",
+  "editor.leave.confirm": "Salir sin guardar",
+  "editor.leave.cancel": "Seguir editando",
 
   "history.title": "Historial de {name}",
   "history.versionsTitle": "Versiones guardadas",
@@ -1329,6 +1345,8 @@ export const es = {
   "viewer.copyLink": "Copiar enlace",
   "viewer.copied": "Enlace copiado.",
   "viewer.copyFailed": "No se pudo copiar el enlace: {url}",
+  "viewer.selectHint": "Selecciona texto para comentar",
+  "viewer.selectHint.dismiss": "Entendido",
   "viewer.manage": "Administrar",
   "viewer.comments": "Comentarios",
   "viewer.comments.open": "{count, plural, one {(# hilo abierto)} other {(# hilos abiertos)}}",
@@ -1392,6 +1410,8 @@ export const es = {
   "review.comments.refreshFailed":
     "No se pudieron actualizar los comentarios. Portifact lo intentará de nuevo en breve.",
   "review.comments.empty": "Todavía no hay comentarios.",
+  "review.comments.emptyStart":
+    "Todavía no hay comentarios. Selecciona texto en la página para empezar uno.",
   "review.comments.count":
     "{count, plural, one {# hilo de comentarios} other {# hilos de comentarios}}",
   "review.comments.filteredCount":
@@ -1429,15 +1449,13 @@ export const es = {
   "feedback.layout": "Estructura",
   "feedback.where": "Selecciona texto para comentar o proponer un cambio.",
   "feedback.color": "Elegir color",
-  "review.tools.page": "Página",
-  "review.tools.element": "Elemento",
   "review.tools.where": "Selecciona texto o elige dónde comentar.",
   "review.tools.parent":
     "Mantén pulsada Mayús al hacer clic o pulsar Intro para seleccionar el elemento padre.",
   "review.tools.previous": "Hilo anterior",
   "review.tools.next": "Hilo siguiente",
-  "review.general": "Comentar sobre la página",
-  "review.pick": "Seleccionar un elemento",
+  "review.general": "Comentar la página",
+  "review.pick": "Seleccionar elemento",
   "review.pick.hint":
     "Haz clic en un elemento para comentarlo, o llega a él con Tab y presiona Enter. Escape cancela.",
   "review.pick.started":
