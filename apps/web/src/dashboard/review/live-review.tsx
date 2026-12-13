@@ -147,12 +147,18 @@ export function LiveControl({ live }: { live: Live }) {
       <Button
         intent="ghost"
         size="sm"
-        aria-label={t("live.title")}
         aria-haspopup="dialog"
         icon={<Users className="size-4" />}
         onClick={() => setOpen(true)}
       >
-        {presence?.count ?? t("live.title")}
+        {presence ? (
+          <>
+            <span className="sr-only">{t("live.title")} </span>
+            {presence.count}
+          </>
+        ) : (
+          t("live.title")
+        )}
       </Button>
       <Dialog
         open={open}

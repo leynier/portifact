@@ -1443,7 +1443,7 @@ describe("review states", () => {
         count: 2,
         people: [{ name: "Grace", typing: true }],
       });
-      fireEvent.click(await screen.findByRole("button", { name: "Live review" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Live review 2" }));
       const dialog = screen.getByRole("dialog", { name: "Live review" });
       expect(within(dialog).getByText("Grace")).toBeTruthy();
       expect(within(dialog).getByText("Typing…")).toBeTruthy();

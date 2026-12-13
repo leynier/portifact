@@ -13,7 +13,7 @@ test("a same-origin live signal refreshes a comment without waiting for the poll
   });
   await signIn(context, owner);
   await openReview(page, artifactId, "Live review plan");
-  await expect(page.getByRole("button", { name: "Live review", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Live review 1", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Comment on the page" })).toBeVisible();
   const status = await page.evaluate(
     async ({ artifactId, versionId }) => {
