@@ -8,6 +8,11 @@ export const ARTIFACT_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 export const ArtifactId = z.string().regex(/^[a-z2-7]{10}$/, "Invalid artifact id");
 export type ArtifactId = z.infer<typeof ArtifactId>;
 
+/** An artifact ID as an MCP tool's input, with the one description every tool shares. */
+export const ArtifactIdArg = ArtifactId.describe(
+  "The artifact ID: 10 characters (a-z, 2-7), as list_artifacts returns it or as the subdomain of https://<id>.portifact.dev/ (a custom domain does not contain it).",
+);
+
 export const ArtifactType = z.enum(["site", "markdown", "text"]);
 export type ArtifactType = z.infer<typeof ArtifactType>;
 

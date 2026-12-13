@@ -3,7 +3,7 @@
 // opened an artifact, one entry per visitor and 30-minute window, kept for the owner plan's
 // `accessLogRetentionDays` (30 days on free).
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 import { ACCESS_LOG } from "./limits.ts";
 
 const cursor = z.string().max(200);
@@ -42,7 +42,7 @@ export type AccessLogView = z.infer<typeof AccessLogView>;
 
 /** Input of the MCP tool get_access_logs; the owner comes from the token. */
 export const GetAccessLogsInput = z.object({
-  artifactId: ArtifactId.describe("The artifact ID, as list_artifacts or get_artifact return it."),
+  artifactId: ArtifactIdArg,
   since: z.iso
     .datetime()
     .optional()

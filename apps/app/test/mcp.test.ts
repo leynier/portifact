@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { LIMITS } from "@portifact/contracts";
+import { ArtifactRef, LIMITS } from "@portifact/contracts";
 import { regionsFromEnv } from "@portifact/db";
 import { commitPublish, hashRequest, preparePublish } from "@portifact/services";
 import { describe, expect, it } from "vitest";
@@ -7,8 +7,9 @@ import { ATTACHMENT_TOOL_SCOPES } from "../src/mcp/attachment-tools.ts";
 import { CHANGE_TOOL_SCOPES } from "../src/mcp/change-tools.ts";
 import { DATA_TOOL_SCOPES } from "../src/mcp/data-tools.ts";
 import { publishInline } from "../src/mcp/inline.ts";
+import { expirySentence, moreSentence } from "../src/mcp/phrases.ts";
 import { MAX_REQUEST_BYTES, requiredScopes } from "../src/mcp/routes.ts";
-import { TOOL_SCOPES } from "../src/mcp/tools.ts";
+import { answeringTool, TOOL_SCOPES } from "../src/mcp/tools.ts";
 import { authorizeWithPkce, exchangeCode, registerMcpClient, type TokenResponse } from "./flows.ts";
 import { createHarness, ORIGIN } from "./harness.ts";
 import {
@@ -54,7 +55,7 @@ const TOOLS = [
     "get_custom_domain",
     "remove_custom_domain",
   ],
-  ...["prepare_upload", "get_upload_status", "commit_upload", "read_artifact"],
+  ...["prepare_upload", "get_upload_status", "commit_upload", "cancel_upload", "read_artifact"],
   ...["list_workspaces", "list_groups", "transfer_artifact"],
   ...[
     "create_annotation",
@@ -825,5 +826,121 @@ describe("lifecycle tools", () => {
     const result = await callTool(client, "get_artifact", { artifactId: "../etc" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toMatch(/artifactId/);
+  });
+
+  it("answers invalid arguments with the standard error body, naming the first problem", async () => {
+    const h = createHarness();
+    const client = await connect(h, await mcpToken(h, "badargs-shape@example.test"));
+    const wrongType = await callTool(client, "get_artifact", { artifactId: 42 });
+    expect(errorOf(wrongType)).toEqual({
+      code: "invalid_input",
+      message: expect.stringMatching(/^artifactId: .+\. Check the tool's input schema\.$/),
+    });
+    expect(wrongType.content[0]?.text).toMatch(/^Error invalid_input: artifactId: /);
+    // A nested problem names its whole path; a missing argument names itself.
+    const nested = errorOf(
+      await callTool(client, "commit_upload", {
+        uploadId: "upl_x",
+        parts: [{ sha256: "x", partNumber: 1, etag: "e" }],
+      }),
+    );
+    expect(nested.message).toMatch(/^parts\.0\.sha256: /);
+    const missing = errorOf(await callTool(client, "publish_document", { name: "x" }));
+    expect(missing).toMatchObject({ code: "invalid_input" });
+    expect(missing.message).toMatch(/^(type|content): /);
+  });
+
+  it("answers an unexpected failure without its details", async () => {
+    const error = new Error("D1_ERROR: secret table detail");
+    const tool = answeringTool(ArtifactRef, (async () => {
+      throw error;
+    }) as never);
+    const result = (await (tool as unknown as (a: unknown, c: unknown) => Promise<ToolResult>)(
+      { artifactId: "abcdefghij" },
+      {},
+    )) as ToolResult;
+    expect(errorOf(result).code).toBe("capacity_unavailable");
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
+  it("says who can open an artifact and when it expires, never a raw null", async () => {
+    const h = createHarness();
+    const client = await connect(h, await mcpToken(h, "phrases@example.test"));
+    const created = await callTool(client, "publish_document", {
+      type: "text",
+      name: "Phrased",
+      content: "one",
+    });
+    const first = body<Committed & { accessMode: string; created: boolean }>(created);
+    expect(first).toMatchObject({ accessMode: "restricted", created: true });
+    // The summary line, before the JSON copy of the body.
+    const text = (created.content[0]?.text ?? "").split("\n\n")[0] ?? "";
+    expect(text).toContain(`Created artifact ${first.artifactId} at ${first.url} (private: `);
+    expect(text).toContain(`It expires ${first.expiresAt}.`);
+    expect(text).toContain("Tell the user who can open it");
+    expect(text).not.toContain("null");
+    const updated = await callTool(client, "publish_document", {
+      type: "text",
+      name: "Phrased",
+      content: "two",
+      artifactId: first.artifactId,
+      baseVersionId: first.versionId,
+    });
+    expect(body(updated)).toMatchObject({ accessMode: "restricted", created: false });
+    expect(updated.content[0]?.text).toContain(
+      `Published version 2 of ${first.artifactId} at ${first.url}; access unchanged (private: `,
+    );
+    // An archived artifact says nothing about expiry.
+    await callTool(client, "archive_artifact", { artifactId: first.artifactId });
+    const archived = await callTool(client, "get_artifact", { artifactId: first.artifactId });
+    const summary = (archived.content[0]?.text ?? "").split("\n\n")[0];
+    expect(summary).toContain("is archived, private: ");
+    expect(summary).not.toMatch(/expires|null/);
+  });
+
+  it("says a pinned artifact has no expiry and suggests the same key for a keyed update", async () => {
+    const h = createHarness();
+    const client = await connect(h, await mcpToken(h, "phrases-pin@example.test"));
+    const keyed = await callTool(client, "publish_document", {
+      type: "text",
+      name: "Keyed",
+      content: "one",
+      key: "notes/main",
+    });
+    expect(keyed.content[0]?.text).toContain(
+      'call publish_document with the same key "notes/main"',
+    );
+    expect(expirySentence({ expiresAt: null })).toBe(" It is pinned, with no expiry.");
+    expect(expirySentence({ expiresAt: null, pinned: true, state: "active" })).toBe(
+      " It is pinned, with no expiry.",
+    );
+    expect(expirySentence({ expiresAt: null, pinned: false, state: "active" })).toBe("");
+    expect(expirySentence({ expiresAt: "2026-01-01T00:00:00.000Z", state: "archived" })).toBe("");
+    expect(moreSentence("x_tool", "cursor", null)).toBe("");
+    expect(moreSentence("x_tool", "offset", 5)).toBe(" More: call x_tool with offset 5.");
+    expect(moreSentence("x_tool", "cursor", "c", "the same filters")).toBe(
+      ' More: call x_tool with cursor "c" and the same filters.',
+    );
+  });
+
+  it("refuses an update without baseVersionId as invalid input, naming what to pass", async () => {
+    const h = createHarness();
+    const client = await connect(h, await mcpToken(h, "nobase@example.test"));
+    const first = body<Committed>(
+      await callTool(client, "publish_document", { type: "text", name: "B", content: "b" }),
+    );
+    const refused = errorOf(
+      await callTool(client, "publish_document", {
+        type: "text",
+        name: "B",
+        content: "b2",
+        artifactId: first.artifactId,
+      }),
+    );
+    expect(refused).toEqual({
+      code: "invalid_input",
+      message:
+        "baseVersionId is required to update an artifact: pass its currentVersionId from get_artifact, or publish with key instead.",
+    });
   });
 });

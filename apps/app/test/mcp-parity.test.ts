@@ -419,6 +419,19 @@ describe("API and MCP parity", () => {
         }),
       ),
     ).toEqual(await publishThroughApi(b, owner, "v2", stale));
+    // An update without a base is refused as invalid input alike, naming what to pass.
+    const noBase = fromTool(
+      await b.tool("publish_document", {
+        type: "markdown",
+        name: "Doc",
+        content: "v2",
+        artifactId: mine.artifactId,
+      }),
+    );
+    expect(noBase).toEqual(
+      await publishThroughApi(b, owner, "v2", { artifactId: mine.artifactId }),
+    );
+    expect(noBase.body).toMatchObject({ error: { code: "invalid_input" } });
 
     await b.apiCall(`/api/v1/artifacts/${mine.artifactId}/archive`, { method: "POST" });
     const onArchived = { artifactId: mine.artifactId, baseVersionId: mine.versionId };
@@ -2900,6 +2913,47 @@ describe("API and MCP parity for uploads", () => {
     expect((await b.tool("prepare_upload", manifest)).isError).toBe(true);
   });
 
+  it("cancels an upload like DELETE /api/v1/publishes/:uploadId, idempotently", async () => {
+    const b = await both("parity-upload-cancel@example.test");
+    const other = await both("parity-upload-cancel-other@example.test");
+    const prepare = async (who: Both, content: string) =>
+      (
+        fromTool(
+          await who.tool("prepare_upload", {
+            ...(await docManifest(content)),
+            idempotencyKey: crypto.randomUUID(),
+          }),
+        ).body as { uploadId: string }
+      ).uploadId;
+    const viaApi = await prepare(b, "# Api");
+    const viaMcp = await prepare(b, "# Mcp");
+    const deleted = await b.apiCall(`/api/v1/publishes/${viaApi}`, { method: "DELETE" });
+    expect(deleted.status).toBe(204);
+    const cancelled = await b.tool("cancel_upload", { uploadId: viaMcp });
+    expect(fromTool(cancelled)).toEqual({ ok: true, body: { uploadId: viaMcp, open: false } });
+    expect(cancelled.content[0]?.text).toContain(`Upload ${viaMcp} is no longer open`);
+    // Both are closed alike, and cancelling again changes nothing at both.
+    const closedApi = await fromApi(await b.apiCall(`/api/v1/publishes/${viaApi}`));
+    expect(closedApi.ok).toBe(false);
+    const closedMcp = fromTool(await b.tool("get_upload_status", { uploadId: viaMcp }));
+    expect(closedMcp.ok).toBe(false);
+    expect((closedMcp.body as { error: { code: string } }).error.code).toBe(
+      (closedApi.body as { error: { code: string } }).error.code,
+    );
+    expect((await b.apiCall(`/api/v1/publishes/${viaApi}`, { method: "DELETE" })).status).toBe(204);
+    expect(fromTool(await b.tool("cancel_upload", { uploadId: viaMcp })).ok).toBe(true);
+    // The released slot takes a new upload at once (at most two open per account).
+    await prepare(b, "# Again 1");
+    await prepare(b, "# Again 2");
+    // Someone else's upload looks missing at both.
+    const theirs = await prepare(other, "# Theirs");
+    const missing = await fromApi(
+      await b.apiCall(`/api/v1/publishes/${theirs}`, { method: "DELETE" }),
+    );
+    expect(missing.body).toMatchObject({ error: { code: "not_found" } });
+    expect(fromTool(await b.tool("cancel_upload", { uploadId: theirs }))).toEqual(missing);
+  });
+
   it("needs artifacts:write for every upload tool at both", async () => {
     const b = await both("parity-upload-scope@example.test");
     const reader = await mcpToken(b.h, "parity-upload-scope@example.test", "artifacts:read");
@@ -2907,6 +2961,7 @@ describe("API and MCP parity for uploads", () => {
       ["prepare_upload", { ...(await docManifest("x")), idempotencyKey: "scope-check-1" }],
       ["get_upload_status", { uploadId: "upl_x" }],
       ["commit_upload", { uploadId: "upl_x" }],
+      ["cancel_upload", { uploadId: "upl_x" }],
     ] as const) {
       const denied = await rawCall(b.h, reader, tool, args);
       expect(denied.status, tool).toBe(403);

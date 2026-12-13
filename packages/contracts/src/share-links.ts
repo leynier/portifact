@@ -4,7 +4,7 @@
 // tools create_share_link, list_share_links and revoke_share_link and `portifact share`; a
 // visitor opens one through the entry page `app.portifact.com/s#<token>`.
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 import { OpaqueToken } from "./read.ts";
 
 /** Safety caps and lifetimes of share links; not plan values. */
@@ -152,9 +152,7 @@ export const ShareClaims = z
   .strict();
 export type ShareClaims = z.infer<typeof ShareClaims>;
 
-const artifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it.",
-);
+const artifactId = ArtifactIdArg;
 
 /** Input of the MCP tool create_share_link. */
 export const CreateShareLinkInput = z.object({

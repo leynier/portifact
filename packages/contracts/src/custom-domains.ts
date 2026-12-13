@@ -6,7 +6,7 @@
 // verify_custom_domain, list_custom_domains, get_custom_domain and remove_custom_domain, and
 // `portifact domains`.
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactId, ArtifactIdArg } from "./core.ts";
 
 /** Lifetimes and safety values of custom domains; not plan values (the count is `customDomains`). */
 export const CUSTOM_DOMAINS = {
@@ -133,9 +133,7 @@ export type CustomDomainRemoved = z.infer<typeof CustomDomainRemoved>;
 /** Query of `GET /api/v1/domains`. */
 export const CustomDomainListQuery = z.strictObject({ artifactId: ArtifactId.optional() });
 
-const artifactId = ArtifactId.describe(
-  "The artifact ID, as list_artifacts or get_artifact return it.",
-);
+const artifactId = ArtifactIdArg;
 const hostname = HostnameInput.describe(
   "The hostname, for example docs.example.com: a subdomain the user controls, never an apex domain or a wildcard.",
 );

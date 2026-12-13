@@ -3,7 +3,7 @@
 // session only, and the issues the owner side creates from comment threads, which the jobs
 // Worker sends. Credentials never appear in any of these shapes after they are pasted.
 import { z } from "zod";
-import { ArtifactId } from "./core.ts";
+import { ArtifactIdArg } from "./core.ts";
 
 /** The services a connection can reach. Each has one fixed API host (decision 0018). */
 export const INTEGRATION_SERVICES = ["github", "linear", "jira"] as const;
@@ -449,7 +449,7 @@ export type ListIntegrationsInput = z.infer<typeof ListIntegrationsInput>;
 
 /** Input of the MCP `create_issue_from_thread` tool. */
 export const CreateIssueFromThreadInput = z.object({
-  artifactId: ArtifactId,
+  artifactId: ArtifactIdArg,
   threadId: z.string().min(1).max(200).describe("The thread's ID, as list_annotations returns it."),
   connectionId: IntegrationConnectionId.describe("A connection from list_integrations."),
   target: z
@@ -469,7 +469,9 @@ export const CreateIssueFromThreadInput = z.object({
     .min(8)
     .max(128)
     .optional()
-    .describe("Send the same key when retrying, so a retry never creates a second issue."),
+    .describe(
+      "A unique key such as a UUID; send the same key when retrying, so a retry never creates a second issue.",
+    ),
 });
 export type CreateIssueFromThreadInput = z.infer<typeof CreateIssueFromThreadInput>;
 
