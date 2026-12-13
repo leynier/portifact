@@ -9,7 +9,12 @@
 // The page is read with `annotation_threads_owner_state_updated_idx` (owner, state, updated_at,
 // id), joined to each thread's artifact by its primary key, so a page reads the owner's open
 // threads in order until it is full and never sorts them all.
-import { type FeedbackArtifact, isServiceTokenId, isWorkspaceId } from "@portifact/contracts";
+import {
+  type ActivityPage,
+  type FeedbackArtifact,
+  isServiceTokenId,
+  isWorkspaceId,
+} from "@portifact/contracts";
 import { type RegionalDb, schema } from "@portifact/db";
 import type { AnnotationRole } from "@portifact/domain";
 import {
@@ -80,7 +85,7 @@ function effectiveStateSql(now: number): SQL {
 }
 
 /** Conditions every listed thread meets, whatever the page. */
-function visibleThreads(caller: Caller, input: FeedbackInput): SQL {
+function visibleThreads(caller: Caller, input: FeedbackInput, activity = false): SQL {
   const { reach } = caller;
   const owner = input.actor.ownerId;
   const pairs = reach.readable.map(
@@ -92,11 +97,16 @@ function visibleThreads(caller: Caller, input: FeedbackInput): SQL {
       : sql`(${effectiveStateSql(input.now)}, ${t.annotations}) in (values ${sql.join(pairs, sql`, `)})`;
   return and(
     eq(th.ownerId, owner),
-    eq(th.state, "open"),
+    activity ? undefined : eq(th.state, "open"),
     eq(t.ownerId, owner),
     // Visitors see only the current version's threads; the listing is the current version's for
     // everyone, like the per-artifact list's default.
-    eq(th.versionId, t.currentVersionId),
+    activity && reach.role === "owner"
+      ? or(
+          eq(th.versionId, t.currentVersionId),
+          inArray(th.suggestionState, ["accepted", "rejected"]),
+        )
+      : eq(th.versionId, t.currentVersionId),
     readable,
     accessCondition(caller),
     scopeCondition(caller),
@@ -172,42 +182,14 @@ export async function listOpenFeedback(
   db: RegionalDb,
   input: FeedbackInput,
 ): Promise<Result<FeedbackResult>> {
-  const owner = input.actor.ownerId;
-  const entitlements = await ownerEntitlements(db.global, owner, input.now);
-  if (isWorkspaceId(owner)) {
-    const gate = requireFeature(entitlements, "workspaces");
-    if (!gate.ok) return gate;
-  }
   const after = input.cursor === undefined ? undefined : decodeFeedbackCursor(input.cursor);
   if (input.cursor !== undefined && !after) return fail("invalid_input", "Invalid cursor.");
-  const userId = input.actor.userId;
-  if (isServiceTokenId(userId)) return ok({ role: "participant", items: [], nextCursor: null });
-
-  const verifiedEmail = await verifiedEmailOf(db, userId);
-  const verifiedEmails = verifiedEmail === null ? [] : [verifiedEmail];
-  const domains = await policyDomains(db.global, {
-    mode: "domain",
-    ownerId: owner,
-    actor: input.actor,
-    verifiedEmails,
-    entitlements,
-  });
-  // The caller's groups in the workspace (one global read), which grant only while the plan
-  // includes `workspaces`, like on each artifact (`viewerGroups`).
-  const groupsAvailable = requireFeature(entitlements, "workspaces").ok;
-  const groupIds =
-    isWorkspaceId(owner) && groupsAvailable && !actsForOwner(input.actor, owner)
-      ? [...(await viewerGroupIds(db.global, owner, userId))]
-      : [];
-  const caller: Caller = {
-    userId,
-    verifiedEmail,
-    reach: feedbackReach(input.actor, { userId, verifiedEmails }, domains, {
-      featureAvailable: groupsAvailable,
-      ids: groupIds,
-    }),
-    ownerSide: await ownerSide(db.global, owner),
-  };
+  if (isServiceTokenId(input.actor.userId))
+    return ok({ role: "participant", items: [], nextCursor: null });
+  const authorized = await feedbackCaller(db, input);
+  if (!authorized.ok) return authorized;
+  const caller = authorized.value;
+  const userId = caller.userId;
   const visible = visibleThreads(caller, input);
 
   const rows = await db
@@ -283,4 +265,128 @@ export async function listOpenFeedback(
         ? encodeFeedbackCursor({ updatedAt: last.thread.updatedAt, threadId: last.thread.id })
         : null,
   });
+}
+
+async function feedbackCaller(db: RegionalDb, input: FeedbackInput): Promise<Result<Caller>> {
+  const owner = input.actor.ownerId;
+  const entitlements = await ownerEntitlements(db.global, owner, input.now);
+  if (isWorkspaceId(owner)) {
+    const gate = requireFeature(entitlements, "workspaces");
+    if (!gate.ok) return gate;
+  }
+  const userId = input.actor.userId;
+
+  const verifiedEmail = await verifiedEmailOf(db, userId);
+  const verifiedEmails = verifiedEmail === null ? [] : [verifiedEmail];
+  const domains = await policyDomains(db.global, {
+    mode: "domain",
+    ownerId: owner,
+    actor: input.actor,
+    verifiedEmails,
+    entitlements,
+  });
+  // The caller's groups in the workspace (one global read), which grant only while the plan
+  // includes `workspaces`, like on each artifact (`viewerGroups`).
+  const groupsAvailable = requireFeature(entitlements, "workspaces").ok;
+  const groupIds =
+    isWorkspaceId(owner) && groupsAvailable && !actsForOwner(input.actor, owner)
+      ? [...(await viewerGroupIds(db.global, owner, userId))]
+      : [];
+  const caller: Caller = {
+    userId,
+    verifiedEmail,
+    reach: feedbackReach(input.actor, { userId, verifiedEmails }, domains, {
+      featureAvailable: groupsAvailable,
+      ids: groupIds,
+    }),
+    ownerSide: await ownerSide(db.global, owner),
+  };
+  return ok(caller);
+}
+
+/** Only the latest activity per thread/request. Recheck live access on every refresh. */
+export async function readActivity(
+  db: RegionalDb,
+  actor: Actor,
+  now: number,
+): Promise<Result<ActivityPage>> {
+  const input = { actor, now, limit: 50 };
+  const access = await feedbackCaller(db, input);
+  if (!access.ok) return access;
+  const caller = access.value;
+  const seen = schema.inboxReads;
+  const [read] = await db.global
+    .select({ at: seen.readAt })
+    .from(seen)
+    .where(and(eq(seen.userId, actor.userId), eq(seen.spaceId, actor.ownerId)))
+    .limit(1);
+  const threads = await db
+    .select({
+      artifactId: t.id,
+      name: t.name,
+      threadId: th.id,
+      path: th.path,
+      at: th.updatedAt,
+      state: th.suggestionState,
+      count: th.messageCount,
+    })
+    .from(th)
+    .innerJoin(t, eq(t.id, th.artifactId))
+    .where(
+      and(
+        visibleThreads(caller, input, true),
+        eq(t.state, "active"),
+        sql`${effectiveStateSql(now)} = 'active'`,
+      ),
+    )
+    .orderBy(desc(th.updatedAt), desc(th.id))
+    .limit(50);
+  const items: ActivityPage["items"] = threads.map(({ state, count, ...item }) => ({
+    ...item,
+    kind:
+      state === "accepted" || state === "rejected" || state === "pending"
+        ? state
+        : count > 1
+          ? "reply"
+          : "comment",
+  }));
+  const request = schema.reviewRequests;
+  const reviewer = schema.reviewReviewers;
+  if (caller.verifiedEmail) {
+    const requests = await db
+      .select({ artifactId: t.id, name: t.name, at: request.updatedAt })
+      .from(reviewer)
+      .innerJoin(request, eq(request.id, reviewer.requestId))
+      .innerJoin(t, eq(t.id, request.artifactId))
+      .where(
+        and(
+          eq(reviewer.email, caller.verifiedEmail),
+          sql`${reviewer.droppedAt} is null and ${request.cancelledAt} is null`,
+          eq(t.ownerId, actor.ownerId),
+          eq(request.versionId, t.currentVersionId),
+          sql`${effectiveStateSql(now)} = 'active'`,
+          notHeldSql(),
+          accessCondition(caller),
+        ),
+      )
+      .orderBy(desc(request.updatedAt))
+      .limit(50);
+    for (const entry of requests) items.push({ ...entry, kind: "review" });
+  }
+  return ok({
+    asOf: now,
+    readAt: read?.at ?? 0,
+    items: items.sort((a, b) => b.at - a.at).slice(0, 50),
+  });
+}
+
+export async function markActivityRead(db: RegionalDb, actor: Actor, readAt: number) {
+  const table = schema.inboxReads;
+  await db.global
+    .insert(table)
+    .values({ userId: actor.userId, spaceId: actor.ownerId, readAt })
+    .onConflictDoUpdate({
+      target: [table.userId, table.spaceId],
+      set: { readAt: sql`max(${table.readAt},${readAt})` },
+    });
 }

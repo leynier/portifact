@@ -160,6 +160,7 @@ describe("viewer page", () => {
       expect(policy).toContain("img-src 'self' https://k7d2qm4xab.portifact.dev;");
       expect(policy).toBe(
         (await dashboardCsp(env))
+          .replace("connect-src 'self'", `connect-src 'self' wss://${new URL(env.APP_ORIGIN).host}`)
           .replace("img-src 'self'", "img-src 'self' https://k7d2qm4xab.portifact.dev")
           .replace(
             "frame-src https://*.portifact.dev",

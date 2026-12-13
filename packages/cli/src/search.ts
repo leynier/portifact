@@ -2,7 +2,7 @@
 // space or a workspace, as GET /api/v1/search answers it (premium plan T8, decision 0012). Admins
 // and editors only, on a plan with content search: otherwise the API answers forbidden or
 // plan_required. Snippets are text from the artifacts, printed as plain text.
-import { SearchResults, type SearchSnippet } from "@portifact/contracts";
+import { type SearchMode, SearchResults, type SearchSnippet } from "@portifact/contracts";
 import { plain } from "./annotations.ts";
 import { callApi } from "./api.ts";
 import { type OutputOptions, openSession, writeJson } from "./commands.ts";
@@ -11,6 +11,7 @@ import type { Io, Runtime } from "./runtime.ts";
 import { chosenWorkspace, workspaceQuery } from "./workspaces.ts";
 
 export interface SearchOptions extends OutputOptions {
+  mode?: SearchMode | "related" | undefined;
   workspace?: string | undefined;
   limit?: number | undefined;
   cursor?: string | undefined;
@@ -42,13 +43,15 @@ export async function search(
   options: SearchOptions,
 ): Promise<void> {
   const session = await openSession(io, runtime);
-  const params = new URLSearchParams({ q: query });
+  const related = options.mode === "related";
+  const params = new URLSearchParams(related ? { artifactId: query } : { q: query });
+  if (options.mode && !related) params.set("mode", options.mode);
   if (options.limit !== undefined) params.set("limit", String(options.limit));
   if (options.cursor !== undefined) params.set("cursor", options.cursor);
   const workspace = await chosenWorkspace(session, options.workspace);
   const page = await callApi(session, {
     method: "GET",
-    path: `/search${workspaceQuery(workspace, params)}`,
+    path: `/${related ? "related" : "search"}${workspaceQuery(workspace, params)}`,
     schema: SearchResults,
   });
   if (options.json) {
@@ -57,7 +60,9 @@ export async function search(
   }
   if (workspace !== undefined) io.stdout(`Workspace: ${workspace}\n`);
   if (page.items.length === 0) {
-    io.stdout(`${messages.searchNoMatch}\n`);
+    io.stdout(
+      `${options.mode && options.mode !== "text" ? messages.semanticNoMatch : messages.searchNoMatch}\n`,
+    );
     return;
   }
   for (const item of page.items) {
@@ -65,8 +70,10 @@ export async function search(
     io.stdout(`${item.artifact.id}  ${plain(item.artifact.name)}  ${plain(item.path)}${partial}\n`);
     io.stdout(`  ${markedSnippet(item.snippet)}\n`);
   }
-  if (page.nextCursor !== null) {
-    const flags = workspace ? ` --workspace ${workspace}` : "";
+  if (page.nextCursor !== null && !related) {
+    const flags =
+      (workspace ? ` --workspace ${workspace}` : "") +
+      (options.mode ? ` --mode ${options.mode}` : "");
     io.stderr(`${messages.searchMore(page.nextCursor, flags)}\n`);
   }
 }

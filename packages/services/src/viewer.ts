@@ -2,7 +2,7 @@
 // bar shows about an artifact and who is looking. Signed-in visitors pass the same access check
 // as reading the artifact; anonymous visitors see only public artifacts that are servable, so a
 // protected, unavailable or missing artifact gives the same answer until they sign in.
-import type { AccessMode, ViewerRole } from "@portifact/contracts";
+import { type AccessMode, isWorkspaceId, type ViewerRole } from "@portifact/contracts";
 import { bothSides, type RegionalDb, schema } from "@portifact/db";
 import {
   actsForOwner,
@@ -147,4 +147,30 @@ export async function getViewerArtifact(
       ? await activeCustomHost(db, input.artifactId, input.customDomains)
       : null,
   });
+}
+
+/** Presence is a separate, short-lived admission, never part of the public viewer response. */
+export async function reviewMembership(
+  db: RegionalDb,
+  artifactId: string,
+  userId: string | null,
+  share: boolean,
+) {
+  if (!userId) return null;
+  const [row] = await db
+    .select({ owner: schema.artifacts.ownerId })
+    .from(schema.artifacts)
+    .where(eq(schema.artifacts.id, artifactId))
+    .limit(1);
+  if (!row || !isWorkspaceId(row.owner)) return null;
+  const actor = await actorOn(db.global, userId, row.owner);
+  if (!actor.ok || !actor.value) return null;
+  if (!share) return { workspace: row.owner, name: null };
+  const [user] = await db.global
+    .select({ name: schema.users.name })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId))
+    .limit(1);
+  const name = user?.name.trim().slice(0, 80);
+  return { workspace: row.owner, name: name && !name.includes("@") ? name : null };
 }

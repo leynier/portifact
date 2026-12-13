@@ -251,6 +251,7 @@ describe("session cookie", () => {
 
 describe("the viewer page's policy", () => {
   const env = {
+    APP_ORIGIN: ORIGIN,
     R2_ACCOUNT_ID: "account",
     R2_BUCKET_EU: undefined,
     CONTENT_DOMAIN: "portifact.dev",
@@ -259,6 +260,7 @@ describe("the viewer page's policy", () => {
   it("frames only the artifact's origin while suggestions are off", async () => {
     const policy = await viewerCsp(env, "k7d2qm4xab");
     expect(policy).toContain(`frame-src ${ARTIFACT_ORIGIN} `);
+    expect(policy).toContain(`connect-src 'self' wss://${new URL(env.APP_ORIGIN).host} `);
     expect(policy).not.toContain("preview.portifact.dev");
   });
 

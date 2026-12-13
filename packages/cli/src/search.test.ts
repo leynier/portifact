@@ -35,6 +35,18 @@ function results(artifact: FakeArtifact, nextCursor: string | null = null): Sear
 }
 
 describe("portifact search", () => {
+  it("asks explicitly for hybrid or related results and rejects unknown modes", async () => {
+    h.signIn();
+    const artifact = server.api.seed();
+    server.api.search.set("personal", results(artifact));
+    expect((await h.invoke("search", "budget", "--mode", "hybrid")).code).toBe(0);
+    expect((await h.invoke("related", artifact.id)).code).toBe(0);
+    expect((await h.invoke("search", "budget", "--mode", "guess")).code).not.toBe(0);
+    expect(server.api.searchQueries).toEqual([
+      "?q=budget&mode=hybrid",
+      `?artifactId=${artifact.id}`,
+    ]);
+  });
   it("prints each artifact with its file and the snippet, highlights marked", async () => {
     h.signIn();
     const artifact = server.api.seed();

@@ -53,8 +53,12 @@ export const SEARCH_LIMITS = {
 /** A search query as typed: plain words; quotes and operators are ordinary characters. */
 export const SearchText = z.string().trim().min(1).max(SEARCH_LIMITS.queryChars);
 
+export const SearchMode = z.enum(["text", "semantic", "hybrid"]);
+export type SearchMode = z.infer<typeof SearchMode>;
+
 /** Query of GET /api/v1/search; `workspace` is read like on GET /api/v1/artifacts. */
 export const SearchQuery = ListQuery.extend({
+  mode: SearchMode.optional(),
   q: SearchText,
   limit: z.coerce
     .number()
@@ -104,3 +108,19 @@ export const SearchIndexPayload = z.strictObject({
   from: z.int().min(1).optional(),
 });
 export type SearchIndexPayload = z.infer<typeof SearchIndexPayload>;
+
+/** Owner consent is managed by a human in the dashboard, never by a connected app. */
+export const SemanticPreference = z.object({
+  enabled: z.boolean(),
+  available: z.boolean(),
+  canManage: z.boolean(),
+});
+export type SemanticPreference = z.infer<typeof SemanticPreference>;
+export const ChangeSemanticPreference = z.strictObject({ enabled: z.boolean() });
+export const SEMANTIC_LIMITS = {
+  candidates: 40,
+  entryBytes: 64 * KIB,
+  excerptBytes: 1024,
+  actorPerMinute: 8,
+  ownerPerDay: 50,
+} as const;

@@ -46,6 +46,7 @@ import { loginUrl, reauthUrl, ssoReauthUrl } from "../../auth/query.ts";
 import { AnnounceContext, useDashboard, useFormatDate, useT } from "../context.tsx";
 import { ROLE_LABELS, type Space, spaceCan, useSpace } from "../space.tsx";
 import { useDocumentTitle } from "../use-document-title.ts";
+import { Activity } from "./activity.tsx";
 import { integrationChoicesQuery } from "./integrations.tsx";
 import { INCOMING_QUERY, useIncomingInvitations } from "./invitations.tsx";
 import { LanguageChoice, useAccountLocale } from "./language.tsx";
@@ -580,6 +581,9 @@ export function Shell() {
       switcher={<SpaceMenu state={spaceState} />}
       account={
         <div className="flex flex-col gap-3">
+          {account.data && space && !(space.kind === "workspace" && space.blocked) ? (
+            <Activity key={space.slug ?? "personal"} workspace={space.slug} />
+          ) : null}
           <QuickPreferences />
           {account.data ? (
             <SidebarAccount

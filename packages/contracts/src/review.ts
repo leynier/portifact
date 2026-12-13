@@ -132,3 +132,19 @@ export const ViewerInfo = z.object({
   attachments: z.boolean().optional(),
 });
 export type ViewerInfo = z.infer<typeof ViewerInfo>;
+
+/** Bounded live viewer protocol. A signal never contains a thread, target or version ID. */
+export const LIVE_REVIEW = { seats: 48, perUser: 4, names: 12, ttlMs: 60_000 } as const;
+export const LiveReviewEvent = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("refresh") }),
+  z.object({ kind: z.literal("publication") }),
+  z.object({
+    kind: z.literal("presence"),
+    count: z.number().int().min(1).max(LIVE_REVIEW.seats),
+    member: z.boolean(),
+    people: z
+      .array(z.object({ name: z.string().min(1).max(80), typing: z.boolean() }))
+      .max(LIVE_REVIEW.names),
+  }),
+]);
+export type LiveReviewEvent = z.infer<typeof LiveReviewEvent>;

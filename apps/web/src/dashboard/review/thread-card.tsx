@@ -283,7 +283,13 @@ export function ThreadCard({
           </h3>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             {/* The state, for screen readers; the check, the dashed border and Reopen show it. */}
-            {resolved ? <span className="sr-only">{t("review.thread.resolved")}</span> : null}
+            {resolved && thread.resolvedOnVersion ? (
+              <Badge emphasis="quiet">
+                {t("review.thread.resolved")} · v{thread.resolvedOnVersion}
+              </Badge>
+            ) : resolved ? (
+              <span className="sr-only">{t("review.thread.resolved")}</span>
+            ) : null}
             <TargetSummary
               target={thread.target}
               region={thread.region}
@@ -677,7 +683,7 @@ function ReplyForm({
       {reply.isError && !humanRefusal(reply.error) ? <ActionError error={reply.error} /> : null}
       <form.AppForm>
         <form.Form label={t("review.reply.label", { number })}>
-          <div className="flex flex-col gap-2">
+          <div data-live-comment className="flex flex-col gap-2">
             <form.AppField name="body">
               {(field) => (
                 <field.TextAreaField

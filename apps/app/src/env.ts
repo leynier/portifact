@@ -9,6 +9,14 @@ import type { DomainEnv } from "@portifact/services";
  */
 export interface Env extends DomainEnv {
   ASSETS: Fetcher;
+  REVIEW_ROOMS?: DurableObjectNamespace;
+  /** Optional Workers AI binding. Called only after explicit consent in the default region. */
+  AI?: {
+    run(
+      model: "@cf/baai/bge-m3",
+      input: { text: string[]; truncate_inputs: true },
+    ): Promise<unknown>;
+  };
   DB: D1Database;
   /** The access log database (`portifact-access`); the app only reads it, for the owner. */
   ACCESS_DB: D1Database;

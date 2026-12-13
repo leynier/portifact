@@ -64,8 +64,7 @@ import {
   listVersions,
   rollbackArtifact,
 } from "../src/versions.ts";
-import { getViewerArtifact } from "../src/viewer.ts";
-import { singleRegion } from "../src/workspaces.ts";
+import { getViewerArtifact, reviewMembership } from "../src/viewer.ts";
 import {
   DAY,
   db,
@@ -590,6 +589,27 @@ describe("'the owner' means an admin or editor of the owner", () => {
     expect((await role(t.editor.id)).value?.role).toBe("owner");
     expect((await role(t.member.id)).value?.role).toBe("reader");
     expect((await role(t.outsider.id)).ok).toBe(false);
+  });
+
+  it("shows opted-in workspace names only for a current membership and never substitutes email", async () => {
+    const t = await team();
+    const { artifactId } = await publishAs(t.editor.id, t.id);
+    const presence = (id: string | null, share = true) =>
+      reviewMembership(db(), artifactId, id, share);
+    await db().update(schema.users).set({ name: "García" }).where(eq(schema.users.id, t.member.id));
+    expect(await presence(t.member.id)).toEqual({ workspace: t.id, name: "García" });
+    expect(await presence(t.member.id, false)).toEqual({ workspace: t.id, name: null });
+    expect(await presence(t.outsider.id)).toBeNull();
+    expect(await presence(null)).toBeNull();
+    await db()
+      .update(schema.users)
+      .set({ name: t.member.email })
+      .where(eq(schema.users.id, t.member.id));
+    expect(await presence(t.member.id)).toEqual({ workspace: t.id, name: null });
+    await db()
+      .delete(schema.workspaceMembers)
+      .where(eq(schema.workspaceMembers.userId, t.member.id));
+    expect(await presence(t.member.id)).toBeNull();
   });
 
   it("shows readers the threads of every admin and editor in the `owner` visibility", async () => {

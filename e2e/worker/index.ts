@@ -19,6 +19,7 @@ import { workerDeps } from "../../apps/app/src/auth/deps.ts";
 
 // The documents objects of artifact data (decision 0026): hosted here, as `portifact-data` hosts
 // them in production, so the page's data routes reach real objects on the stack's storage.
+export { ReviewRoom } from "../../apps/app/src/live-review.ts";
 export { ArtifactDocuments } from "../../apps/data/src/documents.ts";
 
 import type { EmailSender } from "../../apps/app/src/auth/email.ts";

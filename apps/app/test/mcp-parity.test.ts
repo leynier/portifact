@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLI_CLIENT_ID } from "../src/auth/config.ts";
 import { TOOL_SCOPES } from "../src/mcp/tools.ts";
 import { pastHumanCheck } from "./api-client.ts";
-import { createHarness, type Harness } from "./harness.ts";
+import { createHarness, type Harness, ORIGIN } from "./harness.ts";
 import {
   ALL_SCOPES,
   api,
@@ -1593,7 +1593,7 @@ describe("API and MCP parity for annotations", () => {
     const thread = (t: Thread & Record<string, unknown>) => ({
       ...t,
       id: name(t.id),
-      messages: t.messages.map((m) => ({ ...m, id: name(m.id) })),
+      messages: t.messages.map((m) => ({ ...m, postedVia: undefined, id: name(m.id) })),
     });
     const value = body as Record<string, unknown>;
     if ("threadId" in value) {
@@ -1742,6 +1742,8 @@ describe("API and MCP parity for annotations", () => {
       }),
     );
     expect(replyMcp.ok).toBe(true);
+    expect(replyMcp.body).toMatchObject({ messages: [{ postedVia: "mcp" }, { postedVia: "mcp" }] });
+    expect(replyApi.body).toMatchObject({ messages: [{ postedVia: "api" }, { postedVia: "api" }] });
     expect(withoutThreadIds(replyMcp.body)).toEqual(withoutThreadIds(replyApi.body));
 
     nextMinute();
@@ -3433,6 +3435,79 @@ describe("API and MCP parity for approval reviews", () => {
 });
 
 describe("API and MCP parity for content search", () => {
+  it("enables semantic search only by same-origin owner action, then shares results with authorized apps", async () => {
+    const email = "yes-ai@example.test";
+    const run = vi.fn(async (_model: string, input: { text: string[] }) => ({
+      data: input.text.map(() => [1, 0]),
+    }));
+    const b = await both(email, undefined, { env: { AI: { run } } });
+    const cookie = await b.h.signIn(email);
+    const path = "/api/v1/semantic-search";
+    const patch = (enabled: boolean, origin = ORIGIN) =>
+      b.h.request(path, {
+        method: "PATCH",
+        headers: {
+          cookie,
+          origin,
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ enabled }),
+      });
+    expect(
+      (
+        await b.apiCall(path, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled: true }),
+        })
+      ).ok,
+    ).toBe(false);
+    expect((await patch(true, "https://example.org")).status).toBe(403);
+    expect((await patch(true)).status).toBe(200);
+    expect(
+      await (
+        await b.h.request(path, { headers: { cookie, "sec-fetch-site": "same-origin" } })
+      ).json(),
+    ).toEqual({ available: true, enabled: true, canManage: true });
+    const one = fromTool(
+      await b.tool("publish_document", { type: "markdown", name: "Roadmap", content: "# Future" }),
+    );
+    const id = (one.body as { artifactId: string }).artifactId;
+    await b.tool("publish_document", {
+      type: "markdown",
+      name: "Roadmap 2",
+      content: "# Future 2",
+    });
+    expect(run).not.toHaveBeenCalled();
+    const related = fromTool(await b.tool("list_related_artifacts", { artifactId: id }));
+    expect(related).toEqual(await fromApi(await b.apiCall(`/api/v1/related?artifactId=${id}`)));
+    expect(related).toMatchObject({
+      ok: true,
+      body: { items: [{ artifact: { name: "Roadmap 2" } }] },
+    });
+    const result = fromTool(await b.tool("search_content", { query: "plan", mode: "hybrid" }));
+    expect(result).toEqual(await fromApi(await b.apiCall("/api/v1/search?q=plan&mode=hybrid")));
+    expect(result.ok).toBe(true);
+    expect((await patch(false)).status).toBe(200);
+    expect((await b.apiCall("/api/v1/search?q=plan&mode=hybrid")).status).toBe(403);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it("refuses semantic processing without consent on every interface", async () => {
+    const b = await both("no-ai@example.test");
+    const artifactId = "k7d2qm4xab";
+    const related = fromTool(await b.tool("list_related_artifacts", { artifactId }));
+    expect(related).toEqual(
+      await fromApi(await b.apiCall(`/api/v1/related?artifactId=${artifactId}`)),
+    );
+    expect(related).toMatchObject({ ok: false, body: { error: { code: "forbidden" } } });
+    for (const mode of ["hybrid", "semantic"]) {
+      const result = fromTool(await b.tool("search_content", { query: "plan", mode }));
+      expect(result).toEqual(await fromApi(await b.apiCall(`/api/v1/search?q=plan&mode=${mode}`)));
+      expect(result).toMatchObject({ ok: false, body: { error: { code: "forbidden" } } });
+    }
+  });
   const db = () => regionsFromEnv(env).get("default").db;
 
   /** Runs the search jobs the commits wrote, as the jobs Worker would. */

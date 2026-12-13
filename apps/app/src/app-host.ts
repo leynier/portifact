@@ -50,6 +50,7 @@ import {
 } from "./auth/resource.ts";
 import { authRoutes } from "./auth/routes.ts";
 import type { Env } from "./env.ts";
+import { notifyReview, reviewMutation } from "./live-review.ts";
 import { mcpRoutes } from "./mcp/routes.ts";
 import { readRoutes } from "./read.ts";
 import { artifactDb } from "./regions.ts";
@@ -242,6 +243,7 @@ function withAttachmentImages(env: Pick<Env, "ATTACHMENTS_ENABLED">, policy: str
 export async function viewerCsp(
   env: Pick<
     Env,
+    | "APP_ORIGIN"
     | "R2_ACCOUNT_ID"
     | "R2_BUCKET_EU"
     | "CONTENT_DOMAIN"
@@ -259,7 +261,11 @@ export async function viewerCsp(
     env.CONTENT_DOMAIN,
     frameOrigin,
   ).replace("img-src 'self'", `img-src 'self' ${frameOrigin}`);
-  const policy = withAttachmentImages(env, branded);
+  // Some browsers do not include wss in 'self'. Permit just this app's socket origin.
+  const policy = withAttachmentImages(env, branded).replace(
+    "connect-src 'self'",
+    `connect-src 'self' wss://${new URL(env.APP_ORIGIN).host}`,
+  );
   // While edit suggestions are on, the viewer also frames their built previews (decision 0027,
   // "Previews"), always with an empty sandbox; the reserved preview host only, never an artifact.
   if (!suggestionsEnabled(env)) return policy;
@@ -400,6 +406,11 @@ export function createAppHost(depsFor: (env: Env) => AuthDeps) {
 
   app.use("*", async (c, next) => {
     await next();
+    if (c.res.status === 101) return;
+    if (c.res.ok && ["POST", "PUT", "DELETE", "PATCH"].includes(c.req.method)) {
+      const event = reviewMutation(c.req.path);
+      if (event) await notifyReview(c.env, event.id, event.kind);
+    }
     // Responses from assets and redirects have immutable headers; copy before setting.
     c.res = new Response(c.res.body, c.res);
     c.res.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");

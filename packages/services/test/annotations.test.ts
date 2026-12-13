@@ -920,6 +920,7 @@ describe("moderation and resolution", () => {
     expect(resolved.ok && resolved.value).toMatchObject({
       state: "resolved",
       resolvedAt: new Date(NOW + 9).toISOString(),
+      resolvedOnVersion: 1,
       revision: 2,
     });
     const repeat = await set(w.reader, "resolved");

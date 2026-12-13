@@ -8,7 +8,12 @@ import { decodeFeedbackCursor, encodeFeedbackCursor } from "@portifact/domain";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { listAnnotations } from "../src/annotations.ts";
-import { type FeedbackInput, listOpenFeedback } from "../src/feedback.ts";
+import {
+  type FeedbackInput,
+  listOpenFeedback,
+  markActivityRead,
+  readActivity,
+} from "../src/feedback.ts";
 import { resolveOwnerScope } from "../src/workspaces.ts";
 import { DAY, db, grantPlan, MINUTE, NOW, value } from "./fixtures.ts";
 
@@ -532,4 +537,28 @@ describe("cursors", () => {
     }
     expect(rest).toEqual([newestFirst[2], newestFirst[4], newestFirst[5]]);
   });
+});
+
+it("keeps the personal inbox separate, rechecks visibility, and never regresses its read marker", async () => {
+  const owner = await person();
+  const other = await person();
+  const actor = await actorFor(owner.id);
+  const art = await artifact({ ownerId: owner.id });
+  const old = await thread(art, owner.id, [owner.id], { versionId: art.old });
+  const latest = await thread(art, owner.id, [owner.id, other.id]);
+  const inbox = () => readActivity(db(), actor, NOW).then(value);
+  expect((await inbox()).items.map((x) => [x.threadId, x.kind])).toEqual([[latest, "reply"]]);
+  expect((await inbox()).items.map((x) => x.threadId)).not.toContain(old);
+  await markActivityRead(db(), actor, NOW);
+  await markActivityRead(db(), actor, NOW - MINUTE);
+  expect((await inbox()).readAt).toBe(NOW);
+  expect(value(await readActivity(db(), await actorFor(other.id), NOW))).toMatchObject({
+    items: [],
+    readAt: 0,
+  });
+  await db()
+    .update(schema.artifacts)
+    .set({ state: "archived", archivedAt: NOW })
+    .where(eq(schema.artifacts.id, art.id));
+  expect((await inbox()).items).toEqual([]);
 });

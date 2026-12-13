@@ -18,6 +18,7 @@ import { ApiFailure } from "../api.ts";
 import { useAnnounce, useDashboard, useFormatDate, useT } from "../context.tsx";
 import { useOwnerPolicy } from "../space.tsx";
 import { errorMessage } from "./artifact-list.tsx";
+import { ShareQr } from "./share-qr.tsx";
 
 export const shareLinksQuery = (artifactId: string) =>
   ["artifact", artifactId, "share-links"] as const;
@@ -137,6 +138,7 @@ function CreatedLink({ created, onDone }: { created: ShareLinkCreated; onDone():
       <CopyField
         label={t("shareLinks.created.label")}
         value={created.url}
+        actions={<ShareQr url={created.url} />}
         copyLabel={t("shareLinks.created.copy")}
         copiedLabel={t("copy.copied")}
         onCopied={() => announce(t("copy.done"))}

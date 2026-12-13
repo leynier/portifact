@@ -128,6 +128,7 @@ export async function threadViews(
     const attached = visible ? files.get(message.id) : undefined;
     byThread.get(message.threadId)?.push({
       id: message.id,
+      ...(visible && message.postedVia ? { postedVia: message.postedVia } : {}),
       author: authors.get(message.authorId) ?? null,
       own: message.authorId === viewerId,
       state: message.state,
@@ -153,6 +154,9 @@ export async function threadViews(
     revision: thread.revision,
     createdAt: iso(thread.createdAt),
     updatedAt: iso(thread.updatedAt),
+    ...(thread.resolvedAt && thread.resolvedOnVersion
+      ? { resolvedOnVersion: thread.resolvedOnVersion }
+      : {}),
     resolvedAt: thread.resolvedAt === null ? null : iso(thread.resolvedAt),
     messages: byThread.get(thread.id) as AnnotationMessageView[],
     ...(issues.has(thread.id)

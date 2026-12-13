@@ -1544,6 +1544,7 @@ export const annotationThreads = sqliteTable(
     changeSeq: integer("change_seq").notNull().default(0),
     resolvedAt: timestamp("resolved_at"),
     resolvedBy: text("resolved_by"),
+    resolvedOnVersion: integer("resolved_on_version"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at").notNull(),
     // Edit suggestions (decision 0027), added with `alter table add column`, so their rules are
@@ -1633,6 +1634,8 @@ export const annotationMessages = sqliteTable(
     revision: integer("revision").notNull().default(1),
     editedAt: timestamp("edited_at"),
     createdAt: createdAt(),
+    /** The adapter that posted the message. Old messages have no verified source. */
+    postedVia: text("posted_via", { enum: ["web", "api", "mcp"] }),
   },
   (t) => [
     index("annotation_messages_thread_created_idx").on(t.threadId, t.createdAt),
@@ -3636,4 +3639,64 @@ export const adminEvents = sqliteTable(
       sql`${t.outcome} is null or ${t.outcome} in (${sqlList(ADMIN_EVENT_OUTCOMES)})`,
     ),
   ],
+);
+
+/** Voluntary public directory. A listing never follows a version, lifecycle, policy or owner change. */
+export const galleryListings = sqliteTable(
+  "gallery_listings",
+  {
+    artifactId: text("artifact_id")
+      .primaryKey()
+      .references(() => artifacts.id, { onDelete: "cascade" }),
+    ownerId: text("owner_id").notNull(),
+    versionId: text("version_id")
+      .notNull()
+      .references(() => versions.id, { onDelete: "cascade" }),
+    policyGeneration: integer("policy_generation").notNull(),
+    lifecycleGeneration: integer("lifecycle_generation").notNull(),
+    category: text("category", {
+      enum: ["design", "engineering", "research", "education", "other"],
+    }).notNull(),
+    byline: text("byline").notNull(),
+    profileId: text("profile_id").notNull(),
+    listedAt: timestamp("listed_at").notNull(),
+    opens: integer("opens").notNull().default(0),
+  },
+  (t) => [
+    index("gallery_owner_idx").on(t.ownerId, t.byline),
+    index("gallery_recent_idx").on(t.listedAt, t.artifactId),
+    index("gallery_popular_idx").on(t.opens, t.listedAt, t.artifactId),
+    index("gallery_profile_idx").on(t.profileId, t.listedAt),
+    index("gallery_version_idx").on(t.versionId),
+  ],
+);
+
+// Explicit consent for on-demand semantic search. Global, like membership. No text or vectors.
+export const semanticConsent = sqliteTable(
+  "semantic_consent",
+  {
+    ownerId: text("owner_id").primaryKey(),
+    personalId: text("personal_id").references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "semantic_owner",
+      sql`(${t.personalId} is not null and ${t.personalId} = ${t.ownerId} and ${t.workspaceId} is null) or (${t.workspaceId} is not null and ${t.workspaceId} = ${t.ownerId} and ${t.personalId} is null)`,
+    ),
+  ],
+);
+
+/** The server clock at which a viewer last cleared activity, never document data. */
+export const inboxReads = sqliteTable(
+  "inbox_reads",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    spaceId: text("space_id").notNull(),
+    readAt: timestamp("read_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.spaceId] })],
 );

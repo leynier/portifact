@@ -95,6 +95,62 @@ describe("artifact delivery", () => {
     });
   });
 
+  it("gives unfurlers only escaped public metadata, the voluntary alias and a safe cover", async () => {
+    await seed({ name: 'Research & "</title><script>bad</script>' });
+    const db = regionsFromEnv(env).get("default").db;
+    const headers = { "User-Agent": "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)" };
+    const generic = await get("/?private=hidden", { headers });
+    expect(generic.headers.get("cache-control")).toContain("no-store");
+    expect(generic.headers.get("vary")).toContain("User-Agent");
+    const text = await generic.text();
+    expect(text).toContain('property="og:title" content="Research &amp; &quot;&lt;/title&gt;');
+    expect(text).toContain('property="og:image" content="https://portifact.com/brand/symbol.png"');
+    expect(text).not.toMatch(/<script>|u_owner|private=hidden/);
+    await db.insert(schema.galleryListings).values({
+      artifactId: ID,
+      versionId: "v1",
+      profileId: crypto.randomUUID(),
+      byline: "Design team",
+      ownerId: "u_owner",
+      lifecycleGeneration: 1,
+      policyGeneration: 1,
+      category: "design",
+      listedAt: NOW,
+    });
+    await db.insert(schema.versionFiles).values({
+      versionId: "v1",
+      kind: "published",
+      path: "portifact-preview.png",
+      ownerId: "u_owner",
+      sha256: sha("a"),
+      size: 13,
+      contentType: "image/png",
+    });
+    const card = await (await get("/", { headers })).text();
+    expect(card).toContain("Design team");
+    expect(card).toContain(`${ORIGIN}/portifact-preview.png`);
+    expect(await (await get("/", { headers, method: "HEAD" })).text()).toBe("");
+    expect(await (await get("/data.txt", { headers })).text()).toBe(files["data.txt"].body);
+    expect(
+      await (await get("/", { headers: { ...headers, "Sec-Fetch-Dest": "empty" } })).text(),
+    ).toBe("<h1>Plan</h1>");
+  });
+
+  it("never distinguishes private, unavailable and unknown artifacts in link previews", async () => {
+    const init = { headers: { "User-Agent": "WhatsApp/2.0", Cookie: "__Host-pf_read=ignored" } };
+    const missing = await (await get("/", init, "https://aaaaaaaaaa.portifact.dev")).text();
+    expect(missing).toContain('property="og:title" content="Portifact"');
+    expect(missing).not.toContain("og:url");
+    for (const override of [
+      { accessMode: "restricted" },
+      { state: "suspended" },
+      { expiresAt: NOW - 1 },
+    ] as const) {
+      await seed(override);
+      expect(await (await get("/", init)).text()).toBe(missing);
+    }
+  });
+
   it("serves files and directory indexes", async () => {
     expect(await (await get("/assets/app.js")).text()).toBe("console.log('hi')");
     expect(await (await get("/docs/")).text()).toBe("<h1>Docs</h1>");

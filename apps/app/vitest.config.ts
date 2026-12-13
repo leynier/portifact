@@ -25,6 +25,8 @@ export default defineConfig(async () => {
         },
       },
       cloudflareTest({
+        // Never start a remote binding session for Workers AI during tests.
+        remoteBindings: false,
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
           // The second region (decision 0005): its own control and access log databases and its
