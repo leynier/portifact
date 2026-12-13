@@ -485,7 +485,7 @@ function RowActions({ artifact }: { artifact: ArtifactListItem }) {
     );
   };
   return (
-    <span className={`flex justify-end gap-1 ${rowControlClasses}`}>
+    <span className={`flex justify-end gap-0.5 ${rowControlClasses}`}>
       {servable ? (
         <>
           <IconLink
@@ -494,11 +494,13 @@ function RowActions({ artifact }: { artifact: ArtifactListItem }) {
             rel="noopener noreferrer"
             label={t("list.openLabel", { name: artifact.name })}
             icon={<ExternalLink className="size-4" />}
+            size="xs"
             align="end"
           />
           <IconButton
             label={t("list.copyLabel", { name: artifact.name })}
             icon={<Link2 className="size-4" />}
+            size="xs"
             align="end"
             onClick={copy}
           />
@@ -507,6 +509,7 @@ function RowActions({ artifact }: { artifact: ArtifactListItem }) {
             href={`/view/${encodeURIComponent(artifact.id)}`}
             label={t("list.reviewLabel", { name: artifact.name })}
             icon={<MessageSquareText className="size-4" />}
+            size="xs"
             align="end"
           />
         </>
