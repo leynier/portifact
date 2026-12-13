@@ -24,19 +24,22 @@ import {
   suggestionsEnabled,
   viewerFrameOrigin,
 } from "@portifact/domain";
+import { ownOriginHandshake } from "@portifact/domain/artifact-data";
 import {
   brandLogoUrl,
   customDomainsServing,
   getViewerArtifact,
   type IssuedReviewHandoff,
   issueReviewHandoff,
+  reviewMembership,
 } from "@portifact/services";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { authUrls } from "../auth/config.ts";
 import { checkLimits, REVIEW_START_LIMIT, VIEWER_LOOKUP_LIMIT } from "../auth/limits.ts";
 import type { Env } from "../env.ts";
-import { artifactDb } from "../regions.ts";
+import { roomFor } from "../live-review.ts";
+import { artifactDb, artifactRegion } from "../regions.ts";
 import { fromAppOrigin, hasSessionCookie } from "./access.ts";
 import type { AccountSessionLookup } from "./account.ts";
 
@@ -92,6 +95,49 @@ export function reviewRoutes(deps: ReviewDeps) {
         sessionSeconds: REVIEW_SESSION.tabSessionTtlSeconds,
       }),
     );
+  });
+
+  // The app derives membership and identity on every short lease. No client-supplied names.
+  routes.get("/api/v1/artifacts/:artifactId/viewer/live", async (c) => {
+    const headers = c.req.raw.headers;
+    const id = c.req.param("artifactId");
+    if (!c.env.REVIEW_ROOMS || !ArtifactId.safeParse(id).success) return c.notFound();
+    const origin = authUrls(c.env.APP_ORIGIN).origin;
+    if (
+      headers.has("authorization") ||
+      headers.get("origin") !== origin ||
+      // Chromium omits all fetch metadata on WebSocket handshakes (decision 0026).
+      (headers.get("sec-fetch-site") !== "same-origin" &&
+        !ownOriginHandshake(c.req.method, headers, origin)) ||
+      headers.get("upgrade")?.toLowerCase() !== "websocket"
+    )
+      return error(c, "forbidden", "Live review requires the viewer.");
+    const now = deps.now();
+    const key = `review-live:ip:${headers.get("cf-connecting-ip") ?? "unknown"}`;
+    const limit = await checkLimits(c.env.DB, [{ key, limit: VIEWER_LOOKUP_LIMIT }], now);
+    if (!limit.ok) return error(c, "rate_limited", "Too many live connections.");
+    const user = hasSessionCookie(headers.get("cookie"))
+      ? ((await deps.viewer(c.env)(c.req.raw)) ?? null)
+      : null;
+    const { db, region } = await artifactRegion(c.env, id);
+    const access = await getViewerArtifact(db, {
+      artifactId: id,
+      userId: user,
+      now,
+      customDomains: false,
+    });
+    if (!access.ok) return error(c, access.code, access.message);
+    const member = await reviewMembership(db, id, user, c.req.query("share") === "yes");
+    const guest = { user, workspace: member?.workspace ?? null, name: member?.name ?? null };
+    return roomFor(c.env.REVIEW_ROOMS, id, region).fetch("https://room/join", {
+      headers: {
+        Upgrade: "websocket",
+        "X-Guest": JSON.stringify(guest).replace(
+          /[^ -~]/g,
+          (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+        ),
+      },
+    });
   });
 
   // What the viewer with the Portifact bar shows about the artifact. A dashboard helper with no

@@ -103,7 +103,13 @@
   // The documents objects of artifact data (decision 0026), hosted by this Worker itself
   // (worker/index.ts re-exports the class) instead of `portifact-data`.
   "durable_objects": {
-    "bindings": [{ "name": "ARTIFACT_DOCUMENTS", "class_name": "ArtifactDocuments" }]
+    "bindings": [
+      { "name": "REVIEW_ROOMS", "class_name": "ReviewRoom" },
+      { "name": "ARTIFACT_DOCUMENTS", "class_name": "ArtifactDocuments" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ArtifactDocuments"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ArtifactDocuments"] },
+    { "tag": "v2", "new_sqlite_classes": ["ReviewRoom"] }
+  ]
 }

@@ -30,6 +30,8 @@ export interface SitePage {
 }
 
 export const SITE_PAGES: readonly SitePage[] = [
+  { file: "connect.html", path: "/connect", kind: "translated" },
+  { file: "explore.html", path: "/explore", kind: "translated" },
   { file: "index.html", path: "/", kind: "translated" },
   { file: "mcp-compatibility.html", path: "/mcp-compatibility", kind: "translated" },
   { file: "terms.html", path: "/terms", kind: "legal" },

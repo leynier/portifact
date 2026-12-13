@@ -54,6 +54,7 @@ export interface Harness {
 export function createHarness(
   options: {
     env?: Partial<Cloudflare.Env>;
+    withoutAi?: boolean;
     multipart?: MultipartConfig;
     /** Replaces the fake sender, for example to fail the way Email Service does. */
     email?: AuthDeps["email"];
@@ -74,6 +75,7 @@ export function createHarness(
   const fetchedMetadata: string[] = [];
   const siteverifyCalls: Harness["siteverifyCalls"] = [];
   const workerEnv = { ...env, ...options.env } as Cloudflare.Env;
+  if (options.withoutAi) delete workerEnv.AI;
   const deps: AuthDeps = {
     ...(options.multipart ? { multipart: options.multipart } : {}),
     domains: options.domains ?? null,

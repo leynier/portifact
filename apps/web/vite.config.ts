@@ -15,6 +15,7 @@ const repoFile = (path: string) => fileURLToPath(new URL(`../../${path}`, import
  * at portifact.com/third-party-notices).
  */
 const repoFiles: Record<string, string> = {
+  "skill.md": repoFile("skills/portifact/SKILL.md"),
   "favicon.svg": repoFile("assets/brand/favicon-32.svg"),
   "favicon.ico": repoFile("assets/brand/favicon.ico"),
   "brand/symbol.png": repoFile("assets/brand/symbol.png"),
@@ -60,6 +61,8 @@ function themeScript(): Plugin {
  */
 const pages = [
   "index",
+  "connect",
+  "explore",
   "terms",
   "privacy",
   "acceptable-use",

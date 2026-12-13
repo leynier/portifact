@@ -3,6 +3,21 @@
 import type { PageMessages } from "../../markers.ts";
 
 export const documents: PageMessages = {
+  "connect.title": "Conecta tu agente",
+  "connect.intro":
+    "Elige tu cliente, copia la configuración e inicia sesión en Portifact. Autoriza solo los permisos que necesites.",
+  "connect.connector": "Añade un conector personalizado con esta URL del servidor.",
+  "connect.demo": "Recorrido de un minuto",
+  "connect.publish":
+    "Publica una propuesta privada. Pide el enlace a tu agente e invita a alguien a revisarla.",
+  "connect.review":
+    "Selecciona una frase y sugiere una alternativa más clara. El original sigue visible.",
+  "connect.update":
+    "Pide al agente un resumen de los comentarios. Confirma el cambio, publica la nueva versión y revisa el mismo enlace.",
+  "connect.play": "Reproducir",
+  "connect.pause": "Pausar",
+  "connect.restart": "Reiniciar",
+
   // Chrome of the legal pages (terms, privacy, acceptable-use), shared across the three.
   "legal.skip": "Saltar al contenido",
   "legal.home": "Inicio de Portifact",
@@ -26,6 +41,26 @@ export const documents: PageMessages = {
     "Las condiciones con las que Portifact trata datos personales por cuenta de sus clientes, con las cláusulas contractuales tipo y la lista de subencargados.",
 
   // MCP compatibility page.
+  "gallery.title": "Galería pública",
+  "gallery.design": "Diseño",
+  "gallery.engineering": "Ingeniería",
+  "gallery.education": "Educación",
+  "gallery.research": "Investigación",
+  "gallery.other": "Otros",
+  "gallery.intro":
+    "Descubre las obras que sus creadores decidieron compartir. Los nombres no están verificados. Abre el contenido externo con precaución.",
+  "gallery.newest": "Más recientes",
+  "gallery.popular": "Más abiertos",
+  "gallery.featured": "Destacados de la semana",
+  "gallery.all": "Todas las categorías",
+  "gallery.report": "Reportar",
+  "gallery.previous": "Anterior",
+  "gallery.next": "Siguiente",
+  "gallery.empty": "No hay obras públicas que coincidan con estos filtros.",
+  "gallery.error": "No se pudo cargar la galería.",
+  "gallery.loading": "Cargando galería",
+  "gallery.opens": "Aperturas desde la galería",
+  "gallery.creators": "Todos los creadores",
   "mcp.meta.title": "Compatibilidad con MCP: Portifact",
   "mcp.meta.description":
     "Qué clientes MCP funcionan con el servidor MCP remoto de Portifact, cómo inician sesión y qué esperar de cada uno.",

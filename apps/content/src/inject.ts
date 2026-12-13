@@ -18,7 +18,7 @@ const ATTRIBUTE_ESCAPES: Record<string, string> = {
   "'": "&#39;",
 };
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
   return value.replace(/[&<>"']/g, (char) => ATTRIBUTE_ESCAPES[char] ?? char);
 }
 

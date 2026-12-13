@@ -97,6 +97,7 @@ import {
   strayFrameCookie,
 } from "./review.ts";
 import { authorizeLink, handleLinkCallback, LINK_PATH, type LinkStep } from "./share-session.ts";
+import { publicMetadata, socialPreview, wantsSocialPreview } from "./social-preview.ts";
 import { type CountTraffic, TrafficMeter } from "./traffic.ts";
 import {
   isTopLevelVisit,
@@ -333,6 +334,7 @@ export async function handle(
   // Whether a request opens the viewer, is served in review mode or may use a session depends
   // on its fetch metadata, so no cache may reuse one answer for another kind of request.
   answered.headers.append("Vary", FETCH_METADATA_VARY);
+  if (url.pathname === "/") answered.headers.append("Vary", "User-Agent");
   return answered;
 }
 
@@ -481,6 +483,21 @@ async function route(
     customDomains: customDomainsOn(env),
     regions,
   };
+  // Root link previews are always anonymous, even with a valid read or review credential.
+  // Missing, private, expired and suspended artifacts all return exactly the same brand card.
+  if (wantsSocialPreview(request, url)) {
+    if (artifact?.accessMode !== "public") return socialPreview(request.method);
+    const refused = await deliveryGate(delivery, artifact, false, true);
+    if (refused) return refused;
+    const metadata = await publicMetadata(db, id, artifact.currentVersionId, now, url.origin);
+    const card = socialPreview(request.method, metadata);
+    countTraffic({
+      ownerId: artifact.ownerId,
+      cycleStart: cycle.start,
+      bytes: chargedBytes(card.status, request.method, Number(card.headers.get("Content-Length"))),
+    });
+    return card;
+  }
   // Review mode first: the viewer's iframe reads the pinned version with the bridge, and a
   // review tab reads it with the review banner.
   const review = await authorizeReview(request, env, db, id, artifact, now);

@@ -27,6 +27,7 @@
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "uqr": "0.1.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

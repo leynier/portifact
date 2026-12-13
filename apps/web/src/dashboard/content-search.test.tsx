@@ -127,3 +127,38 @@ describe("searching inside content", () => {
     expect(searchPaths()).toEqual(["/api/v1/search?q=budget&workspace=acme"]);
   });
 });
+
+describe("AI search", () => {
+  it("requests explicit opt-in on a free space, searches only on submit and lets its owner withdraw", async () => {
+    renderDashboard("/", server);
+    fireEvent.click(await screen.findByRole("button", { name: "AI search" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "AI search" }));
+    const enable = await dialog.findByRole("button", { name: "Enable for this space" });
+    expect(searchPaths()).toHaveLength(0);
+    expect(dialog.getByText(/Cloudflare Workers AI/)).toBeTruthy();
+    fireEvent.click(enable);
+    const input = await dialog.findByRole("textbox", { name: /Search/ });
+    fireEvent.change(input, { target: { value: "roadmap" } });
+    expect(searchPaths()).toHaveLength(0);
+    fireEvent.submit(dialog.getByRole("form", { name: "AI search" }));
+    await dialog.findByRole("link", { name: "Launch plan" });
+    expect(searchPaths()).toEqual(["/api/v1/search?q=roadmap&mode=hybrid&limit=40"]);
+    fireEvent.click(dialog.getByRole("button", { name: "Disable for this space" }));
+    await dialog.findByRole("button", { name: "Enable for this space" });
+    expect(dialog.queryByRole("link")).toBeNull();
+    expect(server.semantic.size).toBe(0);
+  });
+  it("finds related artifacts only when requested", async () => {
+    server.semantic.add("");
+    renderDashboard("/artifacts/p3c5rn7yzd", server);
+    fireEvent.click(await screen.findByRole("button", { name: "Related artifacts" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Related artifacts" }));
+    const action = await dialog.findByRole("button", { name: "Related artifacts" });
+    expect(server.requests.some((r) => r.path.startsWith("/api/v1/related"))).toBe(false);
+    fireEvent.click(action);
+    expect(await dialog.findByRole("link", { name: "Launch plan" })).toBeTruthy();
+    expect(server.requests.some((r) => r.path === "/api/v1/related?artifactId=p3c5rn7yzd")).toBe(
+      true,
+    );
+  });
+});

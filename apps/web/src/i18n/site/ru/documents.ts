@@ -3,6 +3,21 @@
 import type { PageMessages } from "../../markers.ts";
 
 export const documents: PageMessages = {
+  "connect.title": "Подключить агента",
+  "connect.intro":
+    "Выберите клиент, скопируйте настройки и войдите в Portifact. Предоставьте только необходимые разрешения.",
+  "connect.connector": "Добавьте свой коннектор с этим адресом сервера.",
+  "connect.demo": "Обзор за минуту",
+  "connect.publish":
+    "Опубликуйте закрытый проект. Попросите агента дать ссылку и пригласите рецензента.",
+  "connect.review":
+    "Выделите предложение и предложите более понятную формулировку. Исходный текст останется виден.",
+  "connect.update":
+    "Попросите агента обобщить комментарии. Подтвердите правку, опубликуйте новую версию и проверьте её по той же ссылке.",
+  "connect.play": "Начать",
+  "connect.pause": "Пауза",
+  "connect.restart": "Сначала",
+
   // Chrome of the legal pages (terms, privacy, acceptable-use), shared across the three.
   "legal.skip": "Перейти к содержимому",
   "legal.home": "Главная Portifact",
@@ -26,6 +41,26 @@ export const documents: PageMessages = {
     "Условия, на которых Portifact обрабатывает персональные данные по поручению клиентов, со стандартными договорными положениями и списком субобработчиков.",
 
   // MCP compatibility page.
+  "gallery.title": "Публичная галерея",
+  "gallery.design": "Дизайн",
+  "gallery.engineering": "Разработка",
+  "gallery.education": "Образование",
+  "gallery.research": "Исследования",
+  "gallery.other": "Другое",
+  "gallery.intro":
+    "Откройте работы, которыми авторы решили поделиться. Имена не проверены. Открывайте внешнее содержимое с осторожностью.",
+  "gallery.newest": "Новые",
+  "gallery.popular": "Популярные",
+  "gallery.featured": "Лучшие за неделю",
+  "gallery.all": "Все категории",
+  "gallery.report": "Пожаловаться",
+  "gallery.previous": "Назад",
+  "gallery.next": "Далее",
+  "gallery.empty": "Нет публичных работ с такими фильтрами.",
+  "gallery.error": "Не удалось загрузить галерею.",
+  "gallery.loading": "Загрузка галереи",
+  "gallery.opens": "Открытия из галереи",
+  "gallery.creators": "Все авторы",
   "mcp.meta.title": "Совместимость с MCP: Portifact",
   "mcp.meta.description":
     "Какие MCP-клиенты работают с удалённым MCP-сервером Portifact, как они выполняют вход и чего ждать от каждого.",

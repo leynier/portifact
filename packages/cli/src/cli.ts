@@ -932,10 +932,15 @@ export async function run(
 
   program
     .command("search")
-    .description(
-      "Find artifacts whose text contains every word of a query (admins and editors, Team plan and above)",
-    )
+    .description("Search artifacts by text (Team and above), meaning or both (requires opt-in)")
     .argument("<query>", "words to find; quotes and operators are plain characters", parseQuery)
+    .addOption(
+      new Option("--mode <mode>", "search by text, meaning or both").choices([
+        "text",
+        "semantic",
+        "hybrid",
+      ]),
+    )
     .option("--workspace <slug>", "search this workspace, or personal")
     .option(
       "--limit <n>",
@@ -949,13 +954,44 @@ export async function run(
         (
           io,
           runtime,
-          options: { workspace?: string; limit?: number; cursor?: string; json?: boolean },
+          options: {
+            mode?: "text" | "semantic" | "hybrid";
+            workspace?: string;
+            limit?: number;
+            cursor?: string;
+            json?: boolean;
+          },
           query: string,
         ) =>
           search(io, runtime, query, {
+            mode: options.mode,
             workspace: options.workspace,
             limit: options.limit,
             cursor: options.cursor,
+            json: options.json === true,
+          }),
+      ),
+    );
+
+  program
+    .command("related")
+    .description("Find related artifacts by meaning in an opted-in space")
+    .argument("<id>", "artifact ID")
+    .option("--workspace <slug>", "search this workspace, or personal")
+    .option("--limit <n>", "maximum results", parseSearchLimit)
+    .option("--json", "Print the result as JSON")
+    .action(
+      execute(
+        (
+          io,
+          runtime,
+          options: { workspace?: string; limit?: number; json?: boolean },
+          id: string,
+        ) =>
+          search(io, runtime, parseArtifactId(id), {
+            mode: "related",
+            workspace: options.workspace,
+            limit: options.limit,
             json: options.json === true,
           }),
       ),

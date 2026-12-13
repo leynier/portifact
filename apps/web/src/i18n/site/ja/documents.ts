@@ -3,6 +3,20 @@
 import type { PageMessages } from "../../markers.ts";
 
 export const documents: PageMessages = {
+  "connect.title": "エージェントを接続",
+  "connect.intro":
+    "クライアントを選び、設定をコピーして Portifact にログインします。必要な権限だけを許可してください。",
+  "connect.connector": "このサーバー URL でカスタムコネクタを追加します。",
+  "connect.demo": "1 分間のガイド",
+  "connect.publish":
+    "非公開で提案を公開します。エージェントにリンクを聞き、レビュアーを招待します。",
+  "connect.review": "文を選択してわかりやすい表現を提案します。元の文はそのまま表示されます。",
+  "connect.update":
+    "エージェントにコメントの要約を依頼します。修正を確認し、新しいバージョンを公開して同じリンクで確認します。",
+  "connect.play": "再生",
+  "connect.pause": "一時停止",
+  "connect.restart": "最初から",
+
   // Chrome of the legal pages (terms, privacy, acceptable-use), shared across the three.
   "legal.skip": "コンテンツへスキップ",
   "legal.home": "Portifactホーム",
@@ -26,6 +40,26 @@ export const documents: PageMessages = {
     "Portifact がお客様に代わって個人データを処理する条件。標準契約条項と再委託先の一覧を含みます。",
 
   // MCP compatibility page.
+  "gallery.title": "公開ギャラリー",
+  "gallery.design": "デザイン",
+  "gallery.engineering": "技術",
+  "gallery.education": "教育",
+  "gallery.research": "研究",
+  "gallery.other": "その他",
+  "gallery.intro":
+    "作者が公開を選んだ作品を探せます。名前は自己申告です。外部コンテンツを開く際はご注意ください。",
+  "gallery.newest": "新着順",
+  "gallery.popular": "閲覧数順",
+  "gallery.featured": "今週の注目作品",
+  "gallery.all": "すべてのカテゴリー",
+  "gallery.report": "報告",
+  "gallery.previous": "前へ",
+  "gallery.next": "次へ",
+  "gallery.empty": "この条件に一致する公開作品はありません。",
+  "gallery.error": "ギャラリーを読み込めませんでした。",
+  "gallery.loading": "読み込み中",
+  "gallery.opens": "ギャラリーからの閲覧数",
+  "gallery.creators": "すべての作者",
   "mcp.meta.title": "MCPの互換性：Portifact",
   "mcp.meta.description":
     "PortifactのリモートMCPサーバーで動作するMCPクライアント、各クライアントのサインイン方法と動作について説明します。",

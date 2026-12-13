@@ -92,6 +92,8 @@ const CLASSIFIED: Record<string, { file: string; pattern: RegExp } | { noDatabas
     pattern:
       /c\.env = withRequestContext\(\s*c\.env,\s*requestContextOf\(c\.req\.raw, \{ sso: c\.env\.SSO_ENABLED === "true" \}\),?\s*\)/,
   },
+  "apps/app/wrangler.jsonc#ReviewRoom": { noDatabase: "apps/app/src/live-review.ts" },
+  "e2e/wrangler.jsonc#ReviewRoom": { noDatabase: "apps/app/src/live-review.ts" },
   "apps/content/wrangler.jsonc#fetch": {
     file: "apps/content/src/index.ts",
     pattern: /withRequestContext\(workerEnv, requestContextOf\(request\)\)/,

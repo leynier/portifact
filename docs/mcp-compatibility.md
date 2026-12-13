@@ -98,3 +98,7 @@ Run them against production after a release that touches `apps/app/src/auth`, `a
 4. Claude.ai: add a custom connector in Settings, sign in, ask Claude to list and then publish a document, and check that the second request asks for consent again.
 5. To check refresh without waiting an hour, wait more than five minutes after a sign-in (so the metadata document must be revalidated) and expire the client's stored access token, or revoke and confirm the client asks to sign in again. Codex keeps its token in the OS keyring and refreshes only after the token expires, so for Codex wait past the hour instead. The CIMD cache lives in the Worker isolate's memory, so keep the Worker warm with a light request every half minute while you wait.
 6. Clean up: delete every test artifact, disconnect the test clients on the dashboard's Account page and update this document and `apps/web/mcp-compatibility.html` with the date, the versions and any change.
+
+## Optional app cards
+
+Hosts implementing MCP Apps may display the Portifact review resource for publishing, artifact details, text reads and feedback. The resource uses the host bridge for tool calls and renders user content as plain text. The original structured results and tools remain available independently. Local protocol and simulated-host tests do not establish support in any specific released client. Verify clipboard permissions, external links and tool confirmations in each host before claiming compatibility.

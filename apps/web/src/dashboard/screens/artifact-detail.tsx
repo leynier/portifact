@@ -45,7 +45,10 @@ import { Analytics } from "./analytics.tsx";
 import { ApprovalReviewPanel, ApprovalStatusBadge } from "./approval-review.tsx";
 import { ArtifactData, dataSectionShown, useArtifactData } from "./artifact-data.tsx";
 import { ARTIFACTS_QUERY, errorMessage } from "./artifact-list.tsx";
+import { GalleryPanel } from "./gallery.tsx";
 import { BackToList } from "./not-found.tsx";
+import { SemanticButton } from "./semantic.tsx";
+import { ShareQr } from "./share-qr.tsx";
 import { SpaceBadge } from "./space-parts.tsx";
 import { SuspensionReasons } from "./suspension-reasons.tsx";
 import { TransferArtifact } from "./transfer.tsx";
@@ -254,6 +257,13 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
         }
         actions={
           <>
+            {servable ? (
+              <SemanticButton
+                workspace={artifact.owner.kind === "workspace" ? artifact.owner.slug : undefined}
+                artifactId={artifact.id}
+                key={artifact.id}
+              />
+            ) : null}
             {editable ? (
               <Link
                 to="/artifacts/$artifactId/publish"
@@ -289,15 +299,18 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
           onCopyFailed={() => announce(t("copy.failed"))}
           actions={
             servable ? (
-              <a
-                href={artifact.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={buttonClasses({ intent: "ghost" })}
-              >
-                <ExternalLink aria-hidden="true" className="size-4" />
-                {t("detail.open")}
-              </a>
+              <>
+                <ShareQr url={artifact.url} />
+                <a
+                  href={artifact.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonClasses({ intent: "ghost" })}
+                >
+                  <ExternalLink aria-hidden="true" className="size-4" />
+                  {t("detail.open")}
+                </a>
+              </>
             ) : null
           }
         />
@@ -415,6 +428,9 @@ function ArtifactDetail({ artifact }: { artifact: ArtifactSummary }) {
 
         <PageSection id="sharing" title={t("detail.section.sharing")}>
           <SharingSettings artifact={artifact} />
+          {servable && artifact.accessMode === "public" ? (
+            <GalleryPanel key={artifact.currentVersionId} artifact={artifact} />
+          ) : null}
         </PageSection>
 
         <PageSection

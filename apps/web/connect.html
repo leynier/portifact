@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" class="scroll-pt-8 motion-safe:scroll-smooth">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="connect.title">Connect your agent</title>
+    <meta name="description" data-i18n-content="connect.intro" content="Choose your client, copy the setup and sign in to Portifact. Only approve the permissions you need." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="canonical" href="https://portifact.com/connect" />
+    <link rel="stylesheet" href="/src/main.css" />
+  </head>
+  <body class="min-h-screen bg-canvas text-text antialiased">
+    <a
+      href="#main"
+      data-i18n="mcp.chrome.skip"
+      class="sr-only z-50 rounded-sm bg-surface-inverse px-3 py-2 text-text-inverse focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
+      >Skip to content</a
+    >
+    <header class="border-b border-border">
+      <div class="mx-auto flex h-16 max-w-3xl items-center px-4 sm:px-6">
+        <a href="/" class="no-underline" aria-label="Portifact home" data-i18n-aria-label="mcp.chrome.home">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/wordmark-dark.svg" />
+            <img src="../../assets/brand/wordmark.svg" alt="portifact" width="148" height="40" class="h-7 w-auto" />
+          </picture>
+        </a>
+        <div data-language-switcher="menu" class="ml-auto"></div>
+      </div>
+    </header>
+
+    <main id="main" class="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-14">
+      <h1 class="text-3xl font-semibold tracking-tight" data-i18n="connect.title">Connect your agent</h1>
+      <p class="mt-3 text-text-muted" data-i18n="connect.intro">Choose your client, copy the setup and sign in to Portifact. Only approve the permissions you need.</p>
+      <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold">Claude Code</h2>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-0" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+        </div>
+        <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-0">claude mcp add --transport http portifact https://app.portifact.com/mcp</code></pre>
+      </section>
+      <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold">Codex CLI</h2>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-1" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+        </div>
+        <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-1">codex mcp add portifact --url https://app.portifact.com/mcp
+codex mcp login portifact</code></pre>
+      </section>
+      <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold">Cursor · .cursor/mcp.json</h2>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-2" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+        </div>
+        <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-2">{"mcpServers":{"portifact":{"url":"https://app.portifact.com/mcp"}}}</code></pre>
+      </section>
+      <section class="mt-5 rounded-lg border border-border bg-surface-raised p-4">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-semibold">ChatGPT · Claude.ai</h2>
+          <button type="button" class="rounded-sm px-2 py-1 text-sm hover:bg-selection" data-copy-target="client-3" data-copy-status="copy-status" data-i18n="landing.install.copy">Copy</button>
+        </div>
+      <p class="mt-3 text-text-muted" data-i18n="connect.connector">Add a custom connector with this server URL.</p>
+        <pre class="mt-3 break-all whitespace-pre-wrap font-mono text-sm"><code id="client-3">https://app.portifact.com/mcp</code></pre>
+      </section>
+      <p id="copy-status" role="status" class="sr-only"></p>
+      <a class="mt-4 inline-block underline" href="/mcp-compatibility" data-i18n="mcp.intro.title">MCP compatibility</a>
+      <h2 class="mt-10 text-xl font-semibold" data-i18n="connect.demo">One-minute walkthrough</h2>
+      <div id="tour">
+      <figure>
+      <figcaption class="mt-3 text-text-muted" data-i18n="connect.publish">Publish a private proposal. Ask your agent for the link and invite a reviewer.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/hero-viewer-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/hero-viewer-light.webp" /></picture>
+      </figure>
+      <figure>
+      <figcaption class="mt-3 text-text-muted" data-i18n="connect.review">Select a sentence and suggest a clearer replacement. The original stays visible.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/review-viewer-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/review-viewer-light.webp" /></picture>
+      </figure>
+      <figure>
+      <figcaption class="mt-3 text-text-muted" data-i18n="connect.update">Ask your agent to summarize the feedback. Confirm the edit, publish the next version and check the same link.</figcaption>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="./src/assets/landing/dashboard-list-dark.webp" /><img class="my-4 w-full rounded-lg border border-border" alt="" src="./src/assets/landing/dashboard-list-light.webp" /></picture>
+      </figure>
+      <div class="flex items-center gap-4" hidden>
+      <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.play">Play</button>
+      <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.pause">Pause</button>
+      <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" data-i18n="connect.restart">Restart</button>
+        <progress aria-labelledby="tour-time" max="60" value="0" class="min-w-0 flex-1"></progress><span id="tour-time">0 / 60 s</span>
+      </div>
+      </div>
+    </main>
+    <script type="module" src="/src/connect.ts"></script>
+    <footer class="border-t border-border">
+      <div class="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-10 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p class="text-text-muted" data-i18n="mcp.footer.license">Portifact is open source under the GNU AGPL v3.0.</p>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+          <nav aria-label="Legal" data-i18n-aria-label="mcp.footer.nav">
+            <ul class="flex flex-wrap gap-x-5 gap-y-2">
+              <li><a href="/terms" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.terms">Terms</a></li>
+              <li><a href="/privacy" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.privacy">Privacy</a></li>
+              <li><a href="/acceptable-use" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.acceptableUse">Acceptable use</a></li>
+              <li><a href="/dpa" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.dpa">Data processing</a></li>
+            </ul>
+          </nav>
+          <div data-language-switcher="list"></div>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

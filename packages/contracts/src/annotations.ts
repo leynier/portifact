@@ -147,6 +147,7 @@ export const AnnotationAuthor = z.object({
 export type AnnotationAuthor = z.infer<typeof AnnotationAuthor>;
 
 export const AnnotationMessageView = z.object({
+  postedVia: z.enum(["web", "api", "mcp"]).optional(),
   id: z.string(),
   author: AnnotationAuthor.nullable(),
   /** Whether the caller wrote it. */
@@ -193,6 +194,8 @@ export const AnnotationThreadView = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   resolvedAt: z.iso.datetime().nullable(),
+  /** Publication current at explicit resolution, not a claim of a verified fix. */
+  resolvedOnVersion: z.int().positive().optional(),
   messages: z.array(AnnotationMessageView),
   /**
    * Issues created from the thread (decision 0018), and the caller's own requests still pending or

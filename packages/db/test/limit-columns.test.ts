@@ -202,17 +202,11 @@ describe("migration 0027: account limits as columns", () => {
       .bind(owner, NOW)
       .run();
     const message = (id: string, bodyBytes: number) =>
-      db()
-        .insert(schema.annotationMessages)
-        .values({
-          id,
-          threadId: "t1",
-          artifactId: "annotate01",
-          ownerId: owner,
-          authorId: "u_author",
-          body: "x".repeat(bodyBytes),
-          bodyBytes,
-        });
+      env.MIGRATION_DB.prepare(
+        "INSERT INTO annotation_messages (id,thread_id,artifact_id,owner_id,author_id,body,body_bytes) VALUES (?, 't1', 'annotate01', ?, 'u_author', ?, ?)",
+      )
+        .bind(id, owner, "x".repeat(bodyBytes), bodyBytes)
+        .run();
     const usage = async () => {
       const [row] = await db()
         .select({ messages: schema.annotationUsage.messages, bytes: schema.annotationUsage.bytes })

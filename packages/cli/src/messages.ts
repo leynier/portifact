@@ -110,6 +110,7 @@ export const messages = {
   listMore: (cursor: string, filterFlags = "") =>
     `More artifacts: run \`portifact list --cursor ${cursor}${filterFlags}\`.`,
   listNoMatch: "No artifacts match these filters.",
+  semanticNoMatch: "No related artifacts found.",
   searchNoMatch: "No artifact's text matches every word.",
   searchPartial: "(partly indexed)",
   searchMore: (cursor: string, flags = "") =>

@@ -401,3 +401,17 @@ describe("the visitor's language on portifact.com", () => {
     expect(sitePageLocale("/pt-br/")).toEqual({ locale: "pt-BR", page: "/" });
   });
 });
+
+it("serves agent setup in the selected language and machine-readable instructions as inert text", async () => {
+  const page = await get("https://portifact.com/es/connect");
+  expect(page.status).toBe(200);
+  const html = await page.text();
+  expect(html).toContain("Conecta tu agente");
+  expect(html).toContain("codex mcp add portifact --url https://app.portifact.com/mcp");
+  for (const path of ["/skill.md", "/llms.txt"]) {
+    const response = await get("https://portifact.com" + path);
+    expect(response.headers.get("content-type")).toMatch(/^text\/(markdown|plain)/);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response.text()).toContain("Portifact");
+  }
+});

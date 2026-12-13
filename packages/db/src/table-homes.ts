@@ -24,6 +24,7 @@ export const TABLE_HOMES = {
   rate_limits: "global",
   // Accounts, workspaces and what hangs off them.
   account_settings: "global",
+  semantic_consent: "global",
   terms_acceptances: "global",
   account_deletions: "global",
   account_deletion_codes: "global",
@@ -66,6 +67,7 @@ export const TABLE_HOMES = {
   audit_events: "every",
   // An owner's data, in the owner's region.
   artifacts: "regional",
+  gallery_listings: "regional",
   artifact_readers: "regional",
   artifact_groups: "regional",
   read_handoffs: "regional",
@@ -105,6 +107,7 @@ export const TABLE_HOMES = {
   data_rights_request_sends: "regional",
   data_own_erasures: "regional",
   annotation_threads: "regional",
+  inbox_reads: "global",
   annotation_messages: "regional",
   comment_attachments: "regional",
   annotation_events: "regional",

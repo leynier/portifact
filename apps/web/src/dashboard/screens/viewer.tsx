@@ -115,6 +115,7 @@ import { useIssueChoices } from "../review/create-issue.tsx";
 import { DataGrantMarker, DataGrantPanel, useDataGrant } from "../review/data-grant.tsx";
 import { DraftPanel, useDraft } from "../review/draft.tsx";
 import { useHumanCheck } from "../review/human-check.tsx";
+import { LiveControl, useFollow, useLiveReview } from "../review/live-review.tsx";
 import { StructureEditor } from "../review/structure-editor.tsx";
 import { StyleEditor } from "../review/style-editor.tsx";
 import {
@@ -157,11 +158,17 @@ const ANCHOR_GAP = 6;
 
 /** The search of `/view/<id>`: the page of the artifact to open, if not its root. */
 export interface ViewerSearch {
+  thread?: string;
   path?: string;
 }
 
 export function parseViewerSearch(search: Record<string, unknown>): ViewerSearch {
-  return typeof search.path === "string" ? { path: search.path } : {};
+  return {
+    ...(typeof search.path === "string" ? { path: search.path } : {}),
+    ...(typeof search.thread === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(search.thread)
+      ? { thread: search.thread }
+      : {}),
+  };
 }
 
 /** The page a viewer link opens, validated: anyone can write the link. */
@@ -275,6 +282,7 @@ export function ViewerScreen() {
   } else if (info.data.role === "anonymous" || !account.data) {
     content = (
       <AnonymousViewer
+        key={info.data.artifactId}
         info={info.data}
         target={target}
         here={here}
@@ -282,7 +290,7 @@ export function ViewerScreen() {
       />
     );
   } else {
-    content = <SignedInViewer info={info.data} target={target} />;
+    content = <SignedInViewer key={info.data.artifactId} info={info.data} target={target} />;
   }
   return (
     <AnnounceContext.Provider value={announce}>
@@ -641,6 +649,7 @@ function AnonymousViewer({
 }) {
   const t = useT();
   const [open, setOpen] = useState(startsOpen);
+  const live = useLiveReview(info);
   const frame = useRef<HTMLIFrameElement>(null);
   // Artifact data (decision 0026): the page may ask to save, also for a visitor without an
   // account where the artifact is open to anyone (delivery 9).
@@ -650,6 +659,7 @@ function AnonymousViewer({
     frame,
     anonymous: !signedIn,
   });
+  useFollow(live, Boolean(live.newer), dataGrant.phase.kind !== "idle", live.accept);
   const sidebar =
     info.annotations === "off" ? null : (
       <>
@@ -668,6 +678,7 @@ function AnonymousViewer({
       info={info}
       target={target}
       account={{ kind: "anonymous", here }}
+      status={<LiveControl live={live} />}
       frame={
         <>
           <DataGrantPanel
@@ -676,7 +687,12 @@ function AnonymousViewer({
             grant={dataGrant}
             signInPath={here}
           />
-          <ArtifactFrame info={info} src={pageUrl(info.origin, target)} frame={frame} />
+          <ArtifactFrame
+            key={info.versionNumber}
+            info={info}
+            src={pageUrl(info.origin, target)}
+            frame={frame}
+          />
         </>
       }
       sidebar={sidebar}
@@ -691,8 +707,13 @@ function SignedInViewer({ info, target }: { info: ViewerInfo; target: Target }) 
   const t = useT();
   const { api } = useDashboard();
   const [attempt, setAttempt] = useState(0);
+  const live = useLiveReview(info);
+  const [currentTarget, setCurrentTarget] = useState(target);
   // Which version's threads the panel lists; only the owner can pick another one.
-  const [version, setVersion] = useState<AnnotationVersionFilter>("current");
+  const linkedThread = useSearch({ from: "/view/$artifactId" }).thread;
+  const [version, setVersion] = useState<AnnotationVersionFilter>(
+    linkedThread && info.role === "owner" ? "all" : "current",
+  );
   const start = useQuery({
     queryKey: ["review-start", info.artifactId, attempt],
     queryFn: () => api.startReview(info.artifactId),
@@ -764,13 +785,16 @@ function SignedInViewer({ info, target }: { info: ViewerInfo; target: Target }) 
     <ReviewSession
       key={attempt}
       info={info}
-      target={target}
+      live={live}
+      onTarget={setCurrentTarget}
+      target={currentTarget}
       start={start.data}
       comments={comments}
       threads={threads}
       version={version}
       onVersion={setVersion}
       onRestart={() => {
+        live.accept();
         setAttempt((n) => n + 1);
         void threads.refetch();
       }}
@@ -950,12 +974,13 @@ const suggestPill = (offer: SuggestOffer): Offer => offer;
 
 /** Which threads the panel shows, besides the version: by status and by author. */
 interface ThreadFilter {
+  origin: string;
   status: "all" | "open" | "resolved";
   /** `all`, `own`, `former` (accounts that are gone) or an author's ID. */
   author: string;
 }
 
-const ALL_THREADS: ThreadFilter = { status: "all", author: "all" };
+const ALL_THREADS: ThreadFilter = { status: "all", author: "all", origin: "all" };
 
 function authorKey(thread: AnnotationThreadView): string {
   if (thread.own) return "own";
@@ -964,10 +989,14 @@ function authorKey(thread: AnnotationThreadView): string {
 
 function matchesFilter(thread: AnnotationThreadView, filter: ThreadFilter): boolean {
   if (filter.status !== "all" && thread.state !== filter.status) return false;
+  if (filter.origin !== "all" && !thread.messages.some((m) => m.postedVia === filter.origin))
+    return false;
   return filter.author === "all" || authorKey(thread) === filter.author;
 }
 
 function ReviewSession({
+  live,
+  onTarget,
   info,
   target,
   start,
@@ -980,6 +1009,8 @@ function ReviewSession({
   info: ViewerInfo;
   target: Target;
   start: ReviewStart;
+  live: ReturnType<typeof useLiveReview>;
+  onTarget(target: Target): void;
   comments: boolean;
   threads: ThreadsQuery;
   version: AnnotationVersionFilter;
@@ -994,7 +1025,8 @@ function ReviewSession({
   const frame = useRef<HTMLIFrameElement>(null);
   // Artifact data (decision 0026): the page in the frame may ask to save as the visitor.
   const dataGrant = useDataGrant({ artifactId: info.artifactId, origin: info.origin, frame });
-  const [sidebarOpen, setSidebarOpen] = useState(startsOpen);
+  const requested = useSearch({ from: "/view/$artifactId" }).thread;
+  const [sidebarOpen, setSidebarOpen] = useState(() => Boolean(requested) || startsOpen());
   const [offer, setOfferState] = useState<Offer | null>(null);
   const [draft, setDraftState] = useState<Draft>(null);
   const narrow = useMediaQuery(NARROW_SCREEN);
@@ -1010,13 +1042,22 @@ function ReviewSession({
   const [unplaced, setUnplaced] = useState(false);
   const [picking, setPicking] = useState(false);
   const [selection, setSelection] = useState<ThreadSelection>(NO_SELECTION);
+  const items = useRef(new Map<string, HTMLElement>());
+  const pendingLink = useRef(requested);
+  useEffect(() => {
+    const id = pendingLink.current;
+    if (id && threads.data?.threads.some((thread) => thread.id === id)) {
+      pendingLink.current = undefined;
+      requestAnimationFrame(() => items.current.get(id)?.scrollIntoView?.({ block: "nearest" }));
+      setSelection({ ids: [id], fromFrame: false });
+    }
+  }, [threads.data]);
   // Changes start from the same selection as comments, or from the keyboard tools.
   // Only an explicit reviewer action can open an editor on a comment target.
   const [suggest, dispatchSuggest] = useReducer(suggestReducer, SUGGEST_OFF);
   /** What an edit made in the frame becomes: a suggestion, or (the owner side) a draft change. */
   const contextual = useRef(false);
   const [purpose, setPurpose] = useState<"suggest" | "edit">("suggest");
-  const items = useRef(new Map<string, HTMLElement>());
   // The page shares the bridge's window and can post what the bridge posts, so these refs, not
   // the page, decide when its selection or element may fill in a comment: an element only
   // while the reader is picking, and nothing while a comment is open.
@@ -1060,7 +1101,8 @@ function ReviewSession({
 
   const data = threads.data;
   const regionsOn = start.imageRegions === true;
-  const outdated = data !== undefined && data.currentVersionId !== start.versionId;
+  const outdated =
+    (data !== undefined && data.currentVersionId !== start.versionId) || Boolean(live.newer);
   const mode = data?.annotations;
   const canComment = mode === "open" && !outdated;
   const ownerSide = data?.role === "owner";
@@ -1184,6 +1226,30 @@ function ReviewSession({
 
   // The frame only gets the targets of the threads of the page it shows, never bodies or names.
   const { send, state, page } = bridge;
+  useFollow(
+    live,
+    outdated,
+    version !== "current" ||
+      !!draft ||
+      !!regionDraft ||
+      !!offer ||
+      picking ||
+      suggest.mode !== "off" ||
+      !!ownerDraft.draft ||
+      ownerDraft.loading ||
+      state !== "connected" ||
+      dataGrant.phase.kind !== "idle",
+    () => {
+      // A route is untrusted even after the bridge handshake. Only a validated local path
+      // and fragment can be carried into a fresh, server-authorized review session.
+      const route = page?.route;
+      const next = viewerPath(route);
+      if (next && route)
+        onTarget({ path: next, hash: viewerHash(new URL(route, info.origin).hash) });
+      onRestart();
+    },
+  );
+
   const highlighted = shown
     .filter((thread) => thread.current || drawnFromHistory(thread, regionsOn))
     .filter((thread) => thread.target.anchor.kind !== "document")
@@ -1496,7 +1562,7 @@ function ReviewSession({
     if (!editor) setMinimized(false);
   }, [!!editor]);
   const regionLayer =
-    canComment && regionDraft ? (
+    mode === "open" && regionDraft ? (
       <RegionLayer
         draft={regionDraft}
         onChange={(region) => setRegionDraftState({ ...regionDraft, region })}
@@ -1508,7 +1574,7 @@ function ReviewSession({
     suggestLayer
   ) : regionLayer ? (
     regionLayer
-  ) : canComment && (offer || draft?.inline) ? (
+  ) : mode === "open" && ((offer && canComment) || draft?.inline) ? (
     <>
       {offer && !draft ? (
         <Floating place={(size, area) => pillPlacement(offer, size, area)}>
@@ -1731,7 +1797,7 @@ function ReviewSession({
               )}
             </div>
           ) : null)}
-        {canComment && draft && !draft.inline ? (
+        {mode === "open" && draft && !draft.inline ? (
           <Composer
             key={draft.id}
             start={start}
@@ -1795,7 +1861,12 @@ function ReviewSession({
       target={target}
       account={{ kind: "signed-in" }}
       frame={frameArea}
-      status={<DataGrantMarker artifactId={info.artifactId} />}
+      status={
+        <>
+          <LiveControl live={live} />
+          <DataGrantMarker artifactId={info.artifactId} />
+        </>
+      }
       sidebar={sidebar}
       sidebarOpen={
         editor ? !minimized : sidebarOpen && !(suggest.mode === "structuring" && suggest.choosing)
@@ -2085,7 +2156,7 @@ function Composer({
       {error}
       <form.AppForm>
         <form.Form label={t("review.composer.label")}>
-          <div className="flex flex-col gap-3">
+          <div data-live-comment className="flex flex-col gap-3">
             <form.AppField name="body">
               {(field) => (
                 <field.TextAreaField
@@ -2190,7 +2261,7 @@ function InlineComposer({
       {error}
       <form.AppForm>
         <form.Form label={t("review.composer.label")}>
-          <div className="flex flex-col gap-3">
+          <div data-live-comment className="flex flex-col gap-3">
             <form.AppField name="body">
               {(field) => (
                 <field.TextAreaField
@@ -2299,7 +2370,10 @@ function CommentTools({
     <Disclosure
       appearance="inline"
       summary={
-        filter.status === "all" && filter.author === "all" && version === "current"
+        filter.status === "all" &&
+        filter.author === "all" &&
+        filter.origin === "all" &&
+        version === "current"
           ? t("review.filter.heading")
           : t("review.filter.headingActive")
       }
@@ -2320,6 +2394,18 @@ function CommentTools({
           value={filter.author}
           options={authors}
           onChange={(author) => onFilter({ ...filter, author })}
+        />
+        <Select
+          label={t("origin.label")}
+          value={filter.origin}
+          options={[
+            { value: "all", label: t("inbox.all") },
+            ...(["web", "mcp", "api"] as const).map((value) => ({
+              value,
+              label: t(`origin.${value}`),
+            })),
+          ]}
+          onChange={(origin) => onFilter({ ...filter, origin })}
         />
         {owner ? (
           <Select

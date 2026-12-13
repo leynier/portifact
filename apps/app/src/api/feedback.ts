@@ -4,7 +4,7 @@
 // feature. The MCP tool list_open_feedback and `portifact feedback` return the same body. Bodies,
 // quotes and author names are untrusted data written by reviewers.
 import { FeedbackQuery } from "@portifact/contracts";
-import { listOpenFeedback } from "@portifact/services";
+import { listOpenFeedback, markActivityRead, readActivity } from "@portifact/services";
 import type { Hono } from "hono";
 import type { Env } from "../env.ts";
 import { feedbackPage } from "../mcp/present.ts";
@@ -12,6 +12,31 @@ import { ownerScope } from "../regions.ts";
 import { error, type Guarded, workspaceParam } from "./http.ts";
 
 export function feedbackRoutes(api: Hono<{ Bindings: Env }>, guarded: Guarded, now: () => number) {
+  for (const method of ["get", "post"] as const) {
+    api[method](
+      "/api/v1/activity",
+      guarded(method === "post" ? "annotations:write" : "annotations:read", async (c, userId) => {
+        if (c.req.raw.headers.has("authorization"))
+          return error(c, "forbidden", "Use your dashboard session.");
+        const workspace = workspaceParam(c);
+        if (!workspace.ok) return error(c, "not_found", "Workspace not found.");
+        const scope = await ownerScope(c.env, userId, workspace.slug);
+        if (!scope.ok) return error(c, scope.code, scope.message);
+        const { actor, db } = scope.value;
+        const at = now();
+        if (method === "post") {
+          const asOf = Number(c.req.query("through"));
+          if (!Number.isSafeInteger(asOf) || asOf < 1 || asOf > at)
+            return error(c, "invalid_input", "Invalid timestamp.");
+          await markActivityRead(db, actor, asOf);
+        }
+        const page = await readActivity(db, actor, at);
+        if (!page.ok) return error(c, page.code, page.message);
+        c.header("Cache-Control", "private, no-store");
+        return c.json(page.value);
+      }),
+    );
+  }
   api.get(
     "/api/v1/feedback",
     guarded("annotations:read", async (c, userId) => {

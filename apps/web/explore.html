@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en" class="scroll-pt-8 motion-safe:scroll-smooth">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title data-i18n="gallery.title">Public gallery</title>
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="description" data-i18n-content="gallery.intro" content="Discover work that creators chose to share. Names are self-reported. Open external content with care." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="canonical" href="https://portifact.com/explore" />
+    <link rel="stylesheet" href="/src/main.css" />
+  </head>
+  <body class="min-h-screen bg-canvas text-text antialiased">
+    <a
+      href="#main"
+      data-i18n="mcp.chrome.skip"
+      class="sr-only z-50 rounded-sm bg-surface-inverse px-3 py-2 text-text-inverse focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
+      >Skip to content</a
+    >
+    <header class="border-b border-border">
+      <div class="mx-auto flex h-16 max-w-6xl items-center px-4 sm:px-6">
+        <a href="/" class="no-underline" aria-label="Portifact home" data-i18n-aria-label="mcp.chrome.home">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../../assets/brand/wordmark-dark.svg" />
+            <img src="../../assets/brand/wordmark.svg" alt="portifact" width="148" height="40" class="h-7 w-auto" />
+          </picture>
+        </a>
+        <div data-language-switcher="menu" class="ml-auto"></div>
+      </div>
+    </header>
+
+    <main id="main" class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-14">
+      <h1 id="heading" class="text-3xl font-semibold tracking-tight sm:text-4xl" data-i18n="gallery.title">Public gallery</h1>
+      <p class="mt-3 max-w-2xl text-pretty text-text-muted" data-i18n="gallery.intro">Discover work that creators chose to share. Names are self-reported. Open external content with care.</p>
+      <a id="creators" href="/explore" class="mt-4 inline-block text-sm" hidden data-i18n="gallery.creators">All creators</a>
+      <div class="mt-5 flex flex-wrap gap-2">
+        <a href="?order=newest" data-order="newest" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.newest">Newest</a>
+        <a href="?order=popular" data-order="popular" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.popular">Most opened</a>
+        <a href="?order=featured" data-order="featured" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.featured">Top this week</a>
+      </div>
+      <div class="mt-5 flex flex-wrap gap-2">
+        <a href="?category=all" data-category="all" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.all">All categories</a>
+        <a href="?category=design" data-category="design" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.design">Design</a>
+        <a href="?category=engineering" data-category="engineering" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.engineering">Engineering</a>
+        <a href="?category=education" data-category="education" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.education">Education</a>
+        <a href="?category=research" data-category="research" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.research">Research</a>
+        <a href="?category=other" data-category="other" class="rounded-md border border-border px-3 py-2 text-sm text-text no-underline hover:bg-surface-hover aria-current:bg-surface-inverse aria-current:text-text-inverse" data-i18n="gallery.other">Other</a>
+      </div>
+      <p id="gallery-status" role="status" class="mt-6 text-text-muted" data-i18n="gallery.loading">Loading gallery</p>
+      <div id="items" class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"></div>
+      <div class="mt-6 flex flex-wrap gap-4">
+        <a hidden href="?page=1" id="previous" data-i18n="gallery.previous">Previous</a>
+        <a hidden href="?page=2" id="next" data-i18n="gallery.next">Next</a>
+      </div>
+      <span hidden id="report" data-i18n="gallery.report">Report</span>
+      <span hidden id="opens" data-i18n="gallery.opens">Gallery opens</span>
+      <span hidden id="error" data-i18n="gallery.error">Could not load the gallery.</span>
+      <span hidden id="empty" data-i18n="gallery.empty">No public work matches these filters.</span>
+    </main>
+
+    <footer class="border-t border-border">
+      <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-10 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p class="text-text-muted" data-i18n="mcp.footer.license">Portifact is open source under the GNU AGPL v3.0.</p>
+        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+          <nav aria-label="Legal" data-i18n-aria-label="mcp.footer.nav">
+            <ul class="flex flex-wrap gap-x-5 gap-y-2">
+              <li><a href="/terms" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.terms">Terms</a></li>
+              <li><a href="/privacy" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.privacy">Privacy</a></li>
+              <li><a href="/acceptable-use" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.acceptableUse">Acceptable use</a></li>
+              <li><a href="/dpa" class="text-text-muted no-underline hover:text-text hover:underline" data-i18n="mcp.footer.dpa">Data processing</a></li>
+            </ul>
+          </nav>
+          <div data-language-switcher="list"></div>
+        </div>
+      </div>
+    </footer>
+    <script type="module" src="/src/pages/explore.ts"></script>
+  </body>
+</html>

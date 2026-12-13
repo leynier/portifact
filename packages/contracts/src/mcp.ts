@@ -21,7 +21,7 @@ import {
   SourceOrigin,
   UploadedPart,
 } from "./publishing.ts";
-import { SEARCH_LIMITS, SearchText } from "./search.ts";
+import { SEARCH_LIMITS, SearchMode, SearchText } from "./search.ts";
 import { PublishKey } from "./service-tokens.ts";
 import { WorkspaceSlug } from "./workspaces.ts";
 
@@ -322,13 +322,24 @@ export const TransferArtifactInput = z.object({
 });
 export type TransferArtifactInput = z.infer<typeof TransferArtifactInput>;
 
+/** Input of list_related_artifacts, scoped to the same space as the source. */
+export const RelatedArtifactsInput = z.object({
+  artifactId,
+  workspace: workspaceArg,
+  limit: z.number().int().min(1).max(SEARCH_LIMITS.pageMax).default(5),
+});
+export type RelatedArtifactsInput = z.infer<typeof RelatedArtifactsInput>;
+
 /** Input of the MCP tool search_content; the acting user comes from the token. */
 export const SearchContentInput = z.object({
+  mode: SearchMode.optional().describe(
+    "Text by default. For enabled spaces choose semantic for meaning or hybrid to combine literal and semantic matches.",
+  ),
   workspace: WorkspaceSlug.optional().describe(
     "The slug of a workspace from list_workspaces to search that workspace. Omit it for the user's personal space.",
   ),
   query: SearchText.describe(
-    "Plain words to find in the artifacts' text; every word must appear. Quotes and operators are treated as ordinary characters.",
+    "Words to find; in text mode every word must appear. Quotes and operators are treated as ordinary characters.",
   ),
   cursor: z
     .string()

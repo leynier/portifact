@@ -28,6 +28,7 @@ type Class = "open" | "narrowing" | "refused" | "ungated" | "no_person_token";
 
 const ROUTES: Record<string, Class> = {
   // Artifacts and publishing.
+  "POST /api/v1/activity": "refused",
   "POST /api/v1/publishes": "refused",
   "POST /api/v1/publishes/:uploadId/parts": "refused",
   "POST /api/v1/publishes/:uploadId/commit": "refused",
@@ -42,6 +43,8 @@ const ROUTES: Record<string, Class> = {
   "POST /api/v1/artifacts/:artifactId/rollback": "refused",
   "POST /api/v1/artifacts/:artifactId/transfer": "refused",
   "PATCH /api/v1/artifacts/:artifactId/access": "narrowing",
+  "PUT /api/v1/artifacts/:artifactId/gallery": "no_person_token",
+  "DELETE /api/v1/artifacts/:artifactId/gallery": "no_person_token",
   "POST /api/v1/artifacts/:artifactId/share-links": "refused",
   "DELETE /api/v1/artifacts/:artifactId/share-links/:linkId": "open",
   "POST /api/v1/artifacts/:artifactId/domain": "refused",
@@ -98,6 +101,7 @@ const ROUTES: Record<string, Class> = {
   "POST /api/v1/artifacts/:artifactId/draft/plan": "no_person_token",
   "POST /api/v1/artifacts/:artifactId/draft/publish": "no_person_token",
   "POST /api/v1/artifacts/:artifactId/draft/rebase": "no_person_token",
+  "PATCH /api/v1/semantic-search": "no_person_token",
   "PATCH /api/v1/account/settings": "no_person_token",
   "POST /api/v1/account/delete": "no_person_token",
   "POST /api/v1/account/deletion-code": "no_person_token",
