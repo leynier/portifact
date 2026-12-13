@@ -33,6 +33,7 @@ test("the sidebar collapses to icons, resizes from its edge and remembers both",
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link")).toHaveText([
     "Artifacts",
+    "Inbox",
     "Publish",
     "Apps",
     "Usage",
@@ -338,4 +339,44 @@ test("connected apps are cards with a summary, details on demand and Disconnect"
   const dialog = page.getByRole("dialog", { name: "Disconnect Agent?" });
   await dialog.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("heading", { name: "No apps connected" })).toBeVisible();
+});
+
+test("the inbox keeps unread activity inside the rail and opens on phones", async ({
+  page,
+  context,
+}) => {
+  const user = await createUser("Inbox");
+  await signIn(context, user);
+  await page.route("**/api/v1/activity*", (route) =>
+    route.fulfill({
+      json: {
+        asOf: 1000,
+        readAt: 0,
+        items: Array.from({ length: 50 }, (_, i) => ({
+          artifactId: "k7d2qm4xab",
+          name: "long-name".repeat(12),
+          threadId: "thread-" + i,
+          path: "docs/about.html",
+          at: 999 - i,
+          kind: "comment",
+        })),
+      },
+    }),
+  );
+  await open(page, "/", "Artifacts");
+  const inbox = page.getByRole("link", { name: /Inbox.*50/ });
+  await expect(inbox).toBeVisible();
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  expect(
+    await inbox.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+    ),
+  ).toBe(true);
+  await inbox.click();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.reload();
+  await expect(page.getByRole("link", { name: /#thread-0/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await axeViolations(page)).toEqual([]);
 });

@@ -46,7 +46,7 @@ export const es = {
   "semantic.ask": "Pide a un administrador que active la búsqueda con IA en este espacio.",
   "semantic.disclosure":
     "Permite que editores y administradores envíen consultas, nombres y texto inicial de hasta 40 artefactos recientes a Cloudflare Workers AI en cada búsqueda, incluidas las de artefactos relacionados. El espacio admite 50 búsquedas al día.",
-  "inbox.title": "Actividad",
+  "inbox.title": "Bandeja de entrada",
   "inbox.hint": "Actividad reciente de este espacio, hasta 50 novedades.",
   "inbox.kind": "Tipo",
   "inbox.artifact": "Artefacto",

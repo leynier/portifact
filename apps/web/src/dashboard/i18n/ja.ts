@@ -47,7 +47,7 @@ export const ja = {
   "semantic.ask": "管理者にこのスペースの AI 検索の有効化を依頼してください。",
   "semantic.disclosure":
     "編集者と管理者が検索ごとにクエリと最近の成果物最大 40 件の名前と冒頭のテキストを Cloudflare Workers AI に送信することを許可します。関連する成果物の検索を含め、このスペースでは 1 日 50 回まで検索できます。",
-  "inbox.title": "アクティビティ",
+  "inbox.title": "受信トレイ",
   "inbox.hint": "このスペースの最新のアクティビティを最大 50 件表示します。",
   "inbox.kind": "種類",
   "inbox.artifact": "アーティファクト",
