@@ -34,6 +34,10 @@ export function expirySentence(view: {
 
 /** The text answer of a publish (publish_document, commit_upload). */
 export function publishSentence(body: CommittedPublish): string {
+  // A replayed answer stored before these fields existed: say so instead of guessing.
+  if (body.accessMode === undefined || body.created === undefined) {
+    return `Published version ${body.versionNumber} of ${body.artifactId} at ${body.url}.${expirySentence(body)} Call get_artifact to confirm who can open it before telling the user.`;
+  }
   const head = body.created
     ? `Created artifact ${body.artifactId} at ${body.url} (${accessPhrase(body.accessMode)}).`
     : `Published version ${body.versionNumber} of ${body.artifactId} at ${body.url}; access unchanged (${accessPhrase(body.accessMode)}).`;

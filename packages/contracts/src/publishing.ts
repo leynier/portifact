@@ -153,11 +153,13 @@ export const CommittedPublish = z.object({
   expiresAt: z.iso.datetime().nullable(),
   /**
    * Who can open it after this publish. A publish never changes it: a new artifact has its
-   * owner's defaults, an update keeps its access. Released CLIs strip it (`z.object`).
+   * owner's defaults, an update keeps its access. Released CLIs strip it (`z.object`). Optional
+   * because an idempotent replay of an answer stored before it existed (up to 24 hours after the
+   * release that added it) lacks it.
    */
-  accessMode: AccessMode,
-  /** Whether this publish created the artifact rather than adding a version to it. */
-  created: z.boolean(),
+  accessMode: AccessMode.optional(),
+  /** Whether this publish created the artifact rather than adding a version to it; optional like accessMode. */
+  created: z.boolean().optional(),
 });
 export type CommittedPublish = z.infer<typeof CommittedPublish>;
 
