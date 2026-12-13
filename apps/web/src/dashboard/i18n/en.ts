@@ -45,7 +45,7 @@ export const en = {
   "semantic.ask": "Ask an admin to enable AI search for this space.",
   "semantic.disclosure":
     "Allow editors and admins to send queries, names and opening text from up to 40 recent artifacts to Cloudflare Workers AI on each search, including related results. This space can run 50 searches a day.",
-  "inbox.title": "Activity",
+  "inbox.title": "Inbox",
   "inbox.hint": "Latest activity in this space, up to 50 updates.",
   "inbox.kind": "Type",
   "inbox.artifact": "Artifact",

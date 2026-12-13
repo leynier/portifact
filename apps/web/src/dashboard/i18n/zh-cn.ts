@@ -46,7 +46,7 @@ export const zhCN = {
   "semantic.ask": "请联系管理员为此空间启用 AI 搜索。",
   "semantic.disclosure":
     "允许编辑者和管理员在每次搜索时向 Cloudflare Workers AI 发送查询以及最多 40 个近期作品的名称和开头文本。此空间每天最多可搜索 50 次，包括相关作品搜索。",
-  "inbox.title": "动态",
+  "inbox.title": "收件箱",
   "inbox.hint": "此空间最近的 50 条动态。",
   "inbox.kind": "类型",
   "inbox.artifact": "作品",

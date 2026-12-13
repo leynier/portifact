@@ -114,6 +114,7 @@ describe("the space menu", () => {
         "/",
         [
           "Artifacts",
+          "Inbox",
           "Publish",
           "Apps",
           "Usage",
@@ -128,6 +129,7 @@ describe("the space menu", () => {
         "/?workspace=a",
         [
           "Artifacts",
+          "Inbox",
           "Publish",
           "Apps",
           "Usage",
@@ -144,11 +146,21 @@ describe("the space menu", () => {
       ],
       [
         "/?workspace=e",
-        ["Artifacts", "Publish", "Apps", "Usage", "Plan", "Members", "Policies", "Settings"],
+        [
+          "Artifacts",
+          "Inbox",
+          "Publish",
+          "Apps",
+          "Usage",
+          "Plan",
+          "Members",
+          "Policies",
+          "Settings",
+        ],
       ],
       // Every role compares the plans and reads the policies that bind it; the page decides
       // what it shows and offers.
-      ["/?workspace=m", ["Artifacts", "Apps", "Plan", "Members", "Policies", "Settings"]],
+      ["/?workspace=m", ["Artifacts", "Inbox", "Apps", "Plan", "Members", "Policies", "Settings"]],
     ];
     for (const [path, expected] of cases) {
       renderDashboard(path, server);

@@ -231,6 +231,7 @@ test.describe("at 320 px with wider text than any font gives", () => {
         "/usage",
         "/plan",
         "/apps",
+        "/inbox",
         "/profile",
         "/publish",
         `/artifacts/${artifactId}`,
@@ -306,4 +307,29 @@ test("the login page asked for Spanish shows Spanish and sends the code email in
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
+});
+
+test("landing actions stay on one line without clipping in every language", async ({ page }) => {
+  for (const locale of LANGUAGE_CODES) {
+    const prefix = locale === "en" ? "" : `/${locale.toLowerCase()}`;
+    await page.goto(`${SITE_ORIGIN}${prefix}/?lang=${locale}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    const header = page.getByRole("banner");
+    for (const width of [320, 640, 768, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 800 });
+      const fits = await header.evaluate(async (el) => {
+        await document.fonts.ready;
+        const signIn = el.querySelector('a[href^="https://app.portifact.com/"]');
+        return (
+          !!signIn &&
+          signIn.clientWidth > 0 &&
+          signIn.scrollWidth <= signIn.clientWidth &&
+          Array.from(signIn.children).every((child) => child.scrollWidth <= child.clientWidth) &&
+          el.scrollWidth <= innerWidth &&
+          el.clientHeight < 80
+        );
+      });
+      expect(fits, `${locale} at ${width}`).toBe(true);
+    }
+  }
 });

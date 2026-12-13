@@ -112,7 +112,7 @@ describe("landing page", () => {
     const signIn = /<a\s+href="https:\/\/app\.portifact\.com\/"[\s\S]*?<\/a\s*>/.exec(header)?.[0];
     expect(signIn).toBeDefined();
     expect(signIn?.replace(/<[^>]+>/g, "").trim()).toBe("Sign in");
-    expect(signIn).not.toMatch(/class="[^"]*\b(?:hidden|sr-only)\b/);
+    expect(signIn).not.toMatch(/class="[^"]*\b(?:hidden|sr-only|truncate)\b/);
     expect(header.indexOf("app.portifact.com/")).toBeLessThan(header.indexOf('href="#install"'));
   });
 

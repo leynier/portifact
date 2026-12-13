@@ -11,6 +11,7 @@ import {
   retainSearchParams,
   useMatch,
 } from "@tanstack/react-router";
+import { InboxScreen } from "./screens/activity.tsx";
 import { AppsScreen } from "./screens/apps.tsx";
 import { ArtifactDetailScreen } from "./screens/artifact-detail.tsx";
 import { ArtifactListScreen, parseListSearch } from "./screens/artifact-list.tsx";
@@ -116,6 +117,7 @@ export function createDashboardRouter(history?: RouterHistory) {
     path: "/profile",
     component: ProfileScreen,
   });
+  const inbox = createRoute({ getParentRoute: () => root, path: "/inbox", component: InboxScreen });
   const apps = createRoute({
     getParentRoute: () => root,
     path: "/apps",
@@ -220,6 +222,7 @@ export function createDashboardRouter(history?: RouterHistory) {
       edit,
       versionHistory,
       profile,
+      inbox,
       apps,
       usage,
       plan,

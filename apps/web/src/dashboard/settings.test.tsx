@@ -55,12 +55,14 @@ describe("settings page", () => {
   it("is reachable from the navigation and holds the defaults, the data export and the danger zone", async () => {
     const { router, container } = renderDashboard("/", server);
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await within(nav).findByRole("link", { name: "Inbox" });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
       "Artifacts",
+      "Inbox",
       "Publish",
       "Apps",
       "Usage",
