@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { LIMITS } from "@portifact/contracts";
 import { axeViolations } from "@portifact/ui/testing";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256OfBlob } from "./publish/hash.ts";
 import {
   artifact,
@@ -121,8 +121,54 @@ describe("document editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save and publish" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("A newer version was published meanwhile");
-    fireEvent.click(within(alert).getByRole("button", { name: "Load the latest version" }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Load the latest version and keep your text" }),
+    );
     await waitFor(async () => expect((await editor()).value).toBe("theirs"));
+    // The person's text is not dropped: it stays on the page, to copy back or discard.
+    const kept = screen.getByRole("region", { name: "Your unsaved text" });
+    expect(kept.textContent).toContain("mine");
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fireEvent.click(screen.getByRole("button", { name: "Copy your text" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("mine"));
+    expect(await screen.findByText("Your text was copied.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard your text" }));
+    expect(screen.queryByRole("region", { name: "Your unsaved text" })).toBeNull();
+  });
+
+  it("asks before leaving with unsaved edits, and stays or leaves as chosen", async () => {
+    const { router } = renderDashboard(PATH, server);
+    const area = await editor();
+    // Nothing changed: leaving asks nothing.
+    await act(() => router.navigate({ to: "/artifacts/$artifactId", params: { artifactId: ID } }));
+    expect(router.state.location.pathname).toBe(`/artifacts/${ID}`);
+    await act(() =>
+      router.navigate({ to: "/artifacts/$artifactId/edit", params: { artifactId: ID } }),
+    );
+    fireEvent.change(await editor(), { target: { value: "unsaved" } });
+    expect(area.isConnected).toBe(false);
+
+    void router.navigate({ to: "/artifacts/$artifactId", params: { artifactId: ID } });
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.pathname).toBe(PATH);
+    expect((await editor()).value).toBe("unsaved");
+
+    // A reload or a closed tab gets the browser's own prompt.
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    void router.navigate({ to: "/artifacts/$artifactId", params: { artifactId: ID } });
+    fireEvent.click(
+      within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole(
+        "button",
+        { name: "Leave without saving" },
+      ),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/artifacts/${ID}`));
   });
 
   it("refuses a source whose bytes do not match the manifest, and retries", async () => {

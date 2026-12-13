@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react";
-import { createContext, useCallback, useContext } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import type { HumanCheckWidget } from "../human-check/turnstile.ts";
 import type { DashboardApi } from "./api.ts";
 import type { MessageId } from "./i18n/en.ts";
@@ -33,11 +33,38 @@ export function useDashboard(): DashboardEnv {
   return env;
 }
 
-/** Posts a polite announcement, such as the result of an action, from any screen. */
-export const AnnounceContext = createContext<(message: string) => void>(() => {});
+/** What an announcement reports: a result (the default), progress or a failure. */
+export type AnnounceTone = "success" | "info" | "error";
 
-export function useAnnounce(): (message: string) => void {
+/** Posts a polite announcement, such as the result of an action, from any screen. */
+export type Announce = (message: string, tone?: AnnounceTone) => void;
+
+/** The latest announcement; `id` changes every time, so the same text is shown and read again. */
+export interface Announcement {
+  message: string;
+  id: number;
+  tone: AnnounceTone;
+}
+
+export const AnnounceContext = createContext<Announce>(() => {});
+
+export function useAnnounce(): Announce {
   return useContext(AnnounceContext);
+}
+
+/** The state behind a screen's toast: the latest announcement and the function that posts one. */
+export function useAnnouncer(): [Announcement, Announce] {
+  const [announcement, setAnnouncement] = useState<Announcement>({
+    message: "",
+    id: 0,
+    tone: "success",
+  });
+  const announce = useCallback<Announce>(
+    (message, tone = "success") =>
+      setAnnouncement((current) => ({ message, tone, id: current.id + 1 })),
+    [],
+  );
+  return [announcement, announce];
 }
 
 type Values = Record<string, string | number>;

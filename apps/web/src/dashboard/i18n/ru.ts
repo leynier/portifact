@@ -60,8 +60,14 @@ export const ru = {
   "inbox.rejected": "Отклонено",
   "inbox.review": "Запрос на проверку",
   "inbox.clear": "Отметить всё как прочитанное",
-  "inbox.empty": "Нет подходящих событий.",
-  "inbox.failed": "Не удалось обновить список событий.",
+  "inbox.loading": "Загрузка событий",
+  "inbox.loadFailed": "Не удалось загрузить входящие",
+  "inbox.markFailed": "Не удалось отметить события как прочитанные",
+  "inbox.emptyAll.title": "Здесь пока ничего нет",
+  "inbox.emptyAll.body":
+    "Здесь появляются комментарии, ответы, предложения и запросы на проверку ваших artifact.",
+  "inbox.noMatch": "Нет событий, подходящих под эти фильтры",
+  "inbox.clearFilters": "Сбросить фильтры",
   "origin.label": "Источник",
   "origin.mcp": "Агент (MCP)",
   "origin.api": "API или CLI",
@@ -991,8 +997,18 @@ export const ru = {
   "editor.saving": "Публикация новой версии.",
   "editor.saved": "Сохранено как версия {number}.",
   "editor.saveFailed.title": "Документ не сохранён",
-  "editor.reload": "Загрузить последнюю версию",
+  "editor.reload": "Загрузить последнюю версию и сохранить ваш текст",
   "editor.tooLarge": "Размер документа ограничен 5 МБ.",
+  "editor.unsaved.summary": "Ваш несохранённый текст",
+  "editor.unsaved.hint":
+    "В редакторе теперь последняя версия. Ваш текст не сохранён: скопируйте нужное обратно в редактор.",
+  "editor.unsaved.copy": "Скопировать текст",
+  "editor.unsaved.copied": "Текст скопирован.",
+  "editor.unsaved.discard": "Удалить текст",
+  "editor.leave.title": "Уйти без сохранения?",
+  "editor.leave.body": "Изменения в этом документе не сохранены и пропадут, если вы уйдёте.",
+  "editor.leave.confirm": "Уйти без сохранения",
+  "editor.leave.cancel": "Продолжить редактирование",
 
   "history.title": "История «{name}»",
   "history.versionsTitle": "Сохранённые версии",
@@ -1305,6 +1321,8 @@ export const ru = {
   "viewer.copyLink": "Копировать ссылку",
   "viewer.copied": "Ссылка скопирована.",
   "viewer.copyFailed": "Не удалось скопировать ссылку: {url}",
+  "viewer.selectHint": "Выделите текст, чтобы прокомментировать",
+  "viewer.selectHint.dismiss": "Понятно",
   "viewer.manage": "Управление",
   "viewer.comments": "Комментарии",
   "viewer.comments.open":
@@ -1369,6 +1387,8 @@ export const ru = {
   "review.comments.refreshFailed":
     "Не удалось обновить комментарии. Portifact скоро попробует снова.",
   "review.comments.empty": "Пока нет комментариев.",
+  "review.comments.emptyStart":
+    "Пока нет комментариев. Выделите текст на странице, чтобы начать обсуждение.",
   "review.comments.count":
     "{count, plural, one {# ветка комментариев} few {# ветки комментариев} many {# веток комментариев} other {# ветки комментариев}}",
   "review.comments.filteredCount":
@@ -1406,8 +1426,6 @@ export const ru = {
   "feedback.layout": "Структура",
   "feedback.where": "Выделите текст, чтобы оставить комментарий или предложить правку.",
   "feedback.color": "Выбрать цвет",
-  "review.tools.page": "К странице",
-  "review.tools.element": "Элемент",
   "review.tools.where": "Выделите текст или выберите цель.",
   "review.tools.parent":
     "Удерживайте Shift при щелчке или нажатии Enter, чтобы выбрать родительский элемент.",

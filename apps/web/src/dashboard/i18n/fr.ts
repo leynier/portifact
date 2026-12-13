@@ -61,8 +61,14 @@ export const fr = {
   "inbox.rejected": "Refusée",
   "inbox.review": "Demande de relecture",
   "inbox.clear": "Tout marquer comme lu",
-  "inbox.empty": "Aucune activité correspondante.",
-  "inbox.failed": "Impossible de mettre à jour l’activité.",
+  "inbox.loading": "Chargement de l’activité",
+  "inbox.loadFailed": "La boîte de réception n’a pas pu être chargée",
+  "inbox.markFailed": "L’activité n’a pas pu être marquée comme lue",
+  "inbox.emptyAll.title": "Rien pour l’instant",
+  "inbox.emptyAll.body":
+    "Les commentaires, réponses, suggestions et demandes de relecture sur vos artifacts apparaissent ici.",
+  "inbox.noMatch": "Aucune activité ne correspond à ces filtres",
+  "inbox.clearFilters": "Effacer les filtres",
   "origin.label": "Origine",
   "origin.mcp": "Agent (MCP)",
   "origin.api": "API ou CLI",
@@ -1009,8 +1015,19 @@ export const fr = {
   "editor.saving": "Publication d’une nouvelle version.",
   "editor.saved": "Enregistré comme version {number}.",
   "editor.saveFailed.title": "Le document n’a pas été enregistré",
-  "editor.reload": "Charger la dernière version",
+  "editor.reload": "Charger la dernière version et garder votre texte",
   "editor.tooLarge": "Les documents sont limités à 5 Mo.",
+  "editor.unsaved.summary": "Votre texte non enregistré",
+  "editor.unsaved.hint":
+    "L’éditeur contient maintenant la dernière version. Votre texte n’a pas été enregistré : recopiez dans l’éditeur ce dont vous avez besoin.",
+  "editor.unsaved.copy": "Copier votre texte",
+  "editor.unsaved.copied": "Votre texte a été copié.",
+  "editor.unsaved.discard": "Abandonner votre texte",
+  "editor.leave.title": "Quitter sans enregistrer ?",
+  "editor.leave.body":
+    "Vos modifications de ce document ne sont pas enregistrées et seront perdues si vous quittez la page.",
+  "editor.leave.confirm": "Quitter sans enregistrer",
+  "editor.leave.cancel": "Continuer la modification",
 
   "history.title": "Historique de {name}",
   "history.versionsTitle": "Versions conservées",
@@ -1326,6 +1343,8 @@ export const fr = {
   "viewer.copyLink": "Copier le lien",
   "viewer.copied": "Lien copié.",
   "viewer.copyFailed": "Le lien n’a pas pu être copié : {url}",
+  "viewer.selectHint": "Sélectionnez du texte pour commenter",
+  "viewer.selectHint.dismiss": "Compris",
   "viewer.manage": "Gérer",
   "viewer.comments": "Commentaires",
   "viewer.comments.open": "{count, plural, one {(# fil ouvert)} other {(# fils ouverts)}}",
@@ -1390,6 +1409,8 @@ export const fr = {
   "review.comments.refreshFailed":
     "Les commentaires n’ont pas pu être actualisés. Portifact réessaie dans un instant.",
   "review.comments.empty": "Aucun commentaire pour l’instant.",
+  "review.comments.emptyStart":
+    "Aucun commentaire pour l’instant. Sélectionnez du texte dans la page pour en commencer un.",
   "review.comments.count":
     "{count, plural, one {# fil de commentaires} other {# fils de commentaires}}",
   "review.comments.filteredCount":
@@ -1427,8 +1448,6 @@ export const fr = {
   "feedback.layout": "Structure",
   "feedback.where": "Sélectionnez du texte pour commenter ou proposer un changement.",
   "feedback.color": "Choisir une couleur",
-  "review.tools.page": "Page",
-  "review.tools.element": "Élément",
   "review.tools.where": "Sélectionnez du texte ou une cible ci-dessous.",
   "review.tools.parent":
     "Maintenez Maj en cliquant ou en appuyant sur Entrée pour sélectionner l’élément parent.",

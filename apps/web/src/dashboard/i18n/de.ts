@@ -61,8 +61,14 @@ export const de = {
   "inbox.rejected": "Abgelehnt",
   "inbox.review": "Prüfungsanfrage",
   "inbox.clear": "Alle als gelesen markieren",
-  "inbox.empty": "Keine passenden Aktivitäten.",
-  "inbox.failed": "Aktualisierung fehlgeschlagen.",
+  "inbox.loading": "Aktivitäten werden geladen",
+  "inbox.loadFailed": "Der Posteingang konnte nicht geladen werden",
+  "inbox.markFailed": "Die Aktivitäten konnten nicht als gelesen markiert werden",
+  "inbox.emptyAll.title": "Hier ist noch nichts",
+  "inbox.emptyAll.body":
+    "Kommentare, Antworten, Vorschläge und Prüfanfragen zu deinen Artifacts erscheinen hier.",
+  "inbox.noMatch": "Keine Aktivitäten passen zu diesen Filtern",
+  "inbox.clearFilters": "Filter zurücksetzen",
   "origin.label": "Quelle",
   "origin.mcp": "Agent (MCP)",
   "origin.api": "API oder CLI",
@@ -1005,8 +1011,19 @@ export const de = {
   "editor.saving": "Eine neue Version wird veröffentlicht.",
   "editor.saved": "Als Version {number} gespeichert.",
   "editor.saveFailed.title": "Das Dokument wurde nicht gespeichert",
-  "editor.reload": "Neueste Version laden",
+  "editor.reload": "Neueste Version laden und deinen Text behalten",
   "editor.tooLarge": "Dokumente sind auf 5 MB begrenzt.",
+  "editor.unsaved.summary": "Dein nicht gespeicherter Text",
+  "editor.unsaved.hint":
+    "Im Editor steht jetzt die neueste Version. Dein Text wurde nicht gespeichert: Kopiere, was du brauchst, zurück in den Editor.",
+  "editor.unsaved.copy": "Deinen Text kopieren",
+  "editor.unsaved.copied": "Dein Text wurde kopiert.",
+  "editor.unsaved.discard": "Deinen Text verwerfen",
+  "editor.leave.title": "Ohne Speichern verlassen?",
+  "editor.leave.body":
+    "Deine Änderungen an diesem Dokument sind nicht gespeichert und gehen verloren, wenn du die Seite verlässt.",
+  "editor.leave.confirm": "Ohne Speichern verlassen",
+  "editor.leave.cancel": "Weiter bearbeiten",
 
   "history.title": "Verlauf von {name}",
   "history.versionsTitle": "Aufbewahrte Versionen",
@@ -1321,6 +1338,8 @@ export const de = {
   "viewer.copyLink": "Link kopieren",
   "viewer.copied": "Link kopiert.",
   "viewer.copyFailed": "Der Link konnte nicht kopiert werden: {url}",
+  "viewer.selectHint": "Markiere Text, um zu kommentieren",
+  "viewer.selectHint.dismiss": "Verstanden",
   "viewer.manage": "Verwalten",
   "viewer.comments": "Kommentare",
   "viewer.comments.open": "{count, plural, one {(# offener Thread)} other {(# offene Threads)}}",
@@ -1385,6 +1404,8 @@ export const de = {
   "review.comments.refreshFailed":
     "Die Kommentare konnten nicht aktualisiert werden. Portifact versucht es gleich noch einmal.",
   "review.comments.empty": "Noch keine Kommentare.",
+  "review.comments.emptyStart":
+    "Noch keine Kommentare. Markiere Text auf der Seite, um einen zu beginnen.",
   "review.comments.count": "{count, plural, one {# Kommentar-Thread} other {# Kommentar-Threads}}",
   "review.comments.filteredCount":
     "{count, plural, one {{shown} von # Kommentar-Thread angezeigt} other {{shown} von # Kommentar-Threads angezeigt}}",
@@ -1421,8 +1442,6 @@ export const de = {
   "feedback.layout": "Struktur",
   "feedback.where": "Markiere Text für einen Kommentar oder Änderungsvorschlag.",
   "feedback.color": "Farbe wählen",
-  "review.tools.page": "Seite",
-  "review.tools.element": "Element",
   "review.tools.where": "Markiere Text oder wähle ein Ziel.",
   "review.tools.parent":
     "Halte beim Klicken oder Drücken der Eingabetaste die Umschalttaste gedrückt, um das übergeordnete Element auszuwählen.",

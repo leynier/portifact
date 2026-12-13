@@ -128,12 +128,12 @@ export function useDraft(
     },
     async add(operation) {
       if (draft && draft.baseVersionId !== start.versionId) {
-        announce(t("draft.refused.stale"));
+        announce(t("draft.refused.stale"), "error");
         return false;
       }
       const next = addToDraft(editOf(draft), operation);
       if (!next.ok) {
-        announce(t(`draft.refused.${next.reason}`));
+        announce(t(`draft.refused.${next.reason}`), "error");
         return false;
       }
       const saved = await save(next.edit);

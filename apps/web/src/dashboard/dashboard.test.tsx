@@ -107,6 +107,8 @@ describe("app shell", () => {
       expect(document.body.textContent).toContain("Sign out did not finish. Try again."),
     );
     expect(left).toEqual([]);
+    // The toast marks it as a failure, not as a result.
+    expect(document.querySelector("svg[data-tone]")?.getAttribute("data-tone")).toBe("error");
   });
 
   it("answers unknown dashboard paths with a not found page", async () => {
