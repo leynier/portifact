@@ -35,15 +35,20 @@ it("opens a thread on its own path, then marks only the observed activity read",
   renderDashboard("/", server);
   fireEvent.click(
     (
-      await screen.findAllByRole("button", { name: /Activity.*1/ }, { timeout: 10000 })
+      await screen.findAllByRole("link", { name: /Inbox.*1/ }, { timeout: 10000 })
     )[0] as HTMLElement,
   );
-  const dialog = within(await screen.findByRole("dialog", { name: "Activity" }));
-  expect(dialog.getByRole("link", { name: /A sample/ }).getAttribute("href")).toBe(
+  await screen.findByRole("heading", { name: "Inbox" });
+  const inbox = within(screen.getByRole("main"));
+  await inbox.findByText("docs/about.html");
+  fireEvent.click(inbox.getByRole("button", { name: /Unread/ }));
+  expect(inbox.getByRole("link", { name: /A sample/ }).getAttribute("href")).toBe(
     "/view/k7d2qm4xab?thread=th_abc&path=%2Fdocs%2Fabout.html",
   );
-  fireEvent.click(dialog.getByRole("button", { name: "Mark all as read" }));
-  await screen.findByRole("link", { name: /Reply A sample/ });
+  fireEvent.click(inbox.getByRole("button", { name: "Mark all as read" }));
+  await inbox.findByText("No matching activity.");
+  fireEvent.click(inbox.getByRole("button", { name: /All/ }));
+  expect(inbox.getByRole("link", { name: /docs\/about.html/ })).toBeTruthy();
   expect(readAt).toBe(1000);
 });
 it("includes the secret fragment only in the local QR pattern and opens the download controls", async () => {

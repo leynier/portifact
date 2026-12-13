@@ -46,7 +46,7 @@ export const ptBR = {
   "semantic.ask": "Peça a um administrador para ativar a busca com IA neste espaço.",
   "semantic.disclosure":
     "Permita que editores e administradores enviem consultas, nomes e o início do texto de até 40 artefatos recentes ao Cloudflare Workers AI por busca. O espaço permite 50 buscas por dia, incluindo as de artefatos relacionados.",
-  "inbox.title": "Atividade",
+  "inbox.title": "Caixa de entrada",
   "inbox.hint": "Até 50 atualizações recentes deste espaço.",
   "inbox.kind": "Tipo",
   "inbox.artifact": "Artefato",

@@ -46,12 +46,15 @@ test("choosing Dark on the landing page applies at once and survives a reload", 
   await expect(theme.getByRole("radio", { name: "System" })).toBeChecked();
   await choose(theme, "Dark");
   await expect.poll(() => background(page)).toBe(DARK);
-  await expect(page.locator("header picture source").first()).toHaveAttribute("media", "all");
+  const logo = page.locator("header picture img:visible");
+  const visibleLogo = () => logo.evaluate((img: HTMLImageElement) => img.currentSrc);
+  await expect.poll(visibleLogo).toContain("wordmark-dark");
 
   await page.reload();
   expect(await background(page)).toBe(DARK);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator("header picture source").first()).toHaveAttribute("media", "all");
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect.poll(visibleLogo).toContain("symbol-dark");
   await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
 
   // The legal pages on the same origin start in the chosen theme too.
@@ -62,6 +65,7 @@ test("choosing Dark on the landing page applies at once and survives a reload", 
   await page.goto(`${SITE_ORIGIN}/`);
   await choose(theme, "System");
   await expect.poll(() => background(page)).toBe(LIGHT);
+  await expect.poll(visibleLogo).toBe(await logo.evaluate((img: HTMLImageElement) => img.src));
   expect(violations).toEqual([]);
 });
 

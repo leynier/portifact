@@ -215,22 +215,24 @@ test.describe("at 320 px with wider text than any font gives", () => {
     }
   });
 
-  test("no dashboard page in any language scrolls sideways", async ({ page, context }) => {
-    const owner = await createUser("Breite");
-    await signIn(context, owner);
-    const { artifactId } = await publish({
-      ownerId: owner.userId,
-      name: "Plan",
-      files: { "index.html": "<h1>Plan</h1>" },
-    });
-    await page.setViewportSize({ width: 320, height: 800 });
-    for (const code of LANGUAGE_CODES) {
+  // Keep each locale independent so all ten routes get checked even on slower engines.
+  for (const code of LANGUAGE_CODES) {
+    test(`no dashboard page in ${code} scrolls sideways`, async ({ page, context }) => {
+      const owner = await createUser("Breite");
+      await signIn(context, owner);
+      const { artifactId } = await publish({
+        ownerId: owner.userId,
+        name: "Plan",
+        files: { "index.html": "<h1>Plan</h1>" },
+      });
+      await page.setViewportSize({ width: 320, height: 800 });
       for (const path of [
         "/",
         "/settings",
         "/usage",
         "/plan",
         "/apps",
+        "/inbox",
         "/profile",
         "/publish",
         `/artifacts/${artifactId}`,
@@ -243,8 +245,8 @@ test.describe("at 320 px with wider text than any font gives", () => {
         await page.addStyleTag({ content: WIDER_TEXT });
         expect(await sidewaysOverflow(page), `${path} in ${code} with wider text`).toEqual([]);
       }
-    }
-  });
+    });
+  }
 });
 
 test("the dashboard switches to Japanese, then German, without overflowing", async ({
@@ -306,4 +308,29 @@ test("the login page asked for Spanish shows Spanish and sends the code email in
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
+});
+
+test("landing actions stay on one line without clipping in every language", async ({ page }) => {
+  for (const locale of LANGUAGE_CODES) {
+    const prefix = locale === "en" ? "" : `/${locale.toLowerCase()}`;
+    await page.goto(`${SITE_ORIGIN}${prefix}/?lang=${locale}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    const header = page.getByRole("banner");
+    for (const width of [320, 640, 768, 1280, 1536]) {
+      await page.setViewportSize({ width, height: 800 });
+      const fits = await header.evaluate(async (el) => {
+        await document.fonts.ready;
+        const signIn = el.querySelector('a[href^="https://app.portifact.com/"]');
+        return (
+          !!signIn &&
+          signIn.clientWidth > 0 &&
+          signIn.scrollWidth <= signIn.clientWidth &&
+          Array.from(signIn.children).every((child) => child.scrollWidth <= child.clientWidth) &&
+          el.scrollWidth <= innerWidth &&
+          el.clientHeight < 80
+        );
+      });
+      expect(fits, `${locale} at ${width}`).toBe(true);
+    }
+  }
 });

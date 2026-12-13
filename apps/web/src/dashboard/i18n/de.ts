@@ -48,7 +48,7 @@ export const de = {
   "semantic.ask": "Bitte einen Admin, die KI-Suche in diesem Bereich zu aktivieren.",
   "semantic.disclosure":
     "Erlaube Redakteuren und Admins, bei jeder Suche Anfragen, Namen und Textanfänge von bis zu 40 aktuellen Artefakten an Cloudflare Workers AI zu senden. Pro Bereich sind täglich 50 Suchen einschließlich ähnlicher Artefakte möglich.",
-  "inbox.title": "Aktivität",
+  "inbox.title": "Posteingang",
   "inbox.hint": "Die letzten 50 Aktivitäten in diesem Bereich.",
   "inbox.kind": "Typ",
   "inbox.artifact": "Artefakt",

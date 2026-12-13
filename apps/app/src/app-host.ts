@@ -82,6 +82,7 @@ export const DASHBOARD_ROUTES = [
   "/artifacts/:artifactId/history",
   "/profile",
   "/apps",
+  "/inbox",
   "/usage",
   "/plan",
   "/data",

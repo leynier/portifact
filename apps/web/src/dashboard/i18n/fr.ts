@@ -48,7 +48,7 @@ export const fr = {
   "semantic.ask": "Demandez à un administrateur d’activer la recherche par IA pour cet espace.",
   "semantic.disclosure":
     "Autorisez les éditeurs et administrateurs à envoyer à Cloudflare Workers AI les requêtes, les noms et le début du texte de 40 artefacts récents au maximum par recherche. Cet espace permet 50 recherches par jour, y compris celles d’artefacts similaires.",
-  "inbox.title": "Activité",
+  "inbox.title": "Boîte de réception",
   "inbox.hint": "Les 50 dernières activités de cet espace.",
   "inbox.kind": "Type",
   "inbox.artifact": "Artefact",
