@@ -11,7 +11,6 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@portifact/ui";
-import { useState } from "react";
 import { createWorkspaceSpec, workspaceSpecs } from "../action-specs.ts";
 import { ActionBar } from "../actions.tsx";
 import { getJson, postJson } from "../api.ts";
@@ -30,10 +29,10 @@ import {
   usePaged,
 } from "../parts.tsx";
 import { Link } from "../router.tsx";
-import { SearchForm } from "./users.tsx";
+import { SearchForm, useRememberedSearch } from "./users.tsx";
 
 export function WorkspacesScreen() {
-  const [query, setQuery] = useState<string | null>(null);
+  const [query, setQuery] = useRememberedSearch("workspacesQuery");
   const paged = usePaged(`workspaces:${query ?? ""}`, (cursor) =>
     postJson("/api/workspaces", { query, cursor }, AdminWorkspacePage),
   );
@@ -45,14 +44,16 @@ export function WorkspacesScreen() {
         actions={
           // A region of its own, so the action is found by name like a detail page's.
           <section aria-label="Actions">
-            <ActionBar
-              specs={[createWorkspaceSpec]}
-              onDone={() => setQuery((q) => (q === null ? "" : null))}
-            />
+            <ActionBar specs={[createWorkspaceSpec]} onDone={paged.reload} />
           </section>
         }
       />
-      <SearchForm label="Search workspaces" onSearch={setQuery} />
+      <SearchForm
+        label="Search workspaces"
+        hint="Slug, name or ID"
+        initial={query}
+        onSearch={setQuery}
+      />
       <PagedList
         paged={paged}
         label="workspaces"
@@ -64,7 +65,15 @@ export function WorkspacesScreen() {
         }
       >
         {(items) => (
-          <Table caption="Workspaces" stacked>
+          <Table
+            caption={
+              query === null
+                ? "Workspaces, listed by ID"
+                : "Workspaces, an exact match first, then by ID"
+            }
+            captionVisible
+            stacked
+          >
             <TableHead>
               <TableRow>
                 <TableHeaderCell>Slug</TableHeaderCell>
@@ -101,8 +110,7 @@ export function WorkspacesScreen() {
 }
 
 export function WorkspaceScreen({ id }: { id: string }) {
-  const [version, setVersion] = useState(0);
-  const loaded = useLoad(`workspace:${id}:${version}`, () =>
+  const loaded = useLoad(`workspace:${id}`, () =>
     getJson(`/api/workspaces/${encodeURIComponent(id)}`, AdminWorkspaceDetail),
   );
   const back = <Link to="/workspaces">Workspaces</Link>;
@@ -129,10 +137,7 @@ export function WorkspaceScreen({ id }: { id: string }) {
           />
           <Stack>
             <ActionsPanel>
-              <ActionBar
-                specs={workspaceSpecs(ws.id, ws.slug, ws.plan)}
-                onDone={() => setVersion((v) => v + 1)}
-              />
+              <ActionBar specs={workspaceSpecs(ws.id, ws.slug, ws.plan)} onDone={loaded.reload} />
             </ActionsPanel>
             <Columns>
               <Panel title="Workspace">
