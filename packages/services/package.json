@@ -20,10 +20,10 @@
     "@portifact/domain": "workspace:*",
     "@portifact/render": "workspace:*",
     "drizzle-orm": "^0.45.0",
-    "tldts": "^7.6.4"
+    "tldts": "^7.6.6"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/vitest-plugin": "^1.11.2",
     "@cloudflare/workers-types": "^5.20261201.1",
     "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
