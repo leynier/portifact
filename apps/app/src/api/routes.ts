@@ -38,6 +38,7 @@ import {
   uploadProgress,
 } from "@portifact/services";
 import { Hono } from "hono";
+import { routePath } from "hono/route";
 import { recordServiceToken } from "../auth/credentials.ts";
 import type { FetchLike } from "../auth/deps.ts";
 import type { Introspect, ProtectedResource } from "../auth/resource.ts";
@@ -134,7 +135,7 @@ export function apiRoutes(deps: ApiDeps) {
       },
       c.req.raw,
       scope,
-      apiTermsOperation(c.req.method, c.req.routePath),
+      apiTermsOperation(c.req.method, routePath(c)),
     );
     return decision.ok ? handler(c, decision.userId) : decision.response;
   };
@@ -148,7 +149,7 @@ export function apiRoutes(deps: ApiDeps) {
         session: deps.session(c.env),
       },
       c.req.raw,
-      apiTermsOperation(c.req.method, c.req.routePath),
+      apiTermsOperation(c.req.method, routePath(c)),
     );
     if (!decision.ok) return decision.response;
     c.header("Cache-Control", "no-store");
