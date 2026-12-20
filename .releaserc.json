@@ -14,7 +14,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "bun scripts/set-version.ts ${nextRelease.version} && bun scripts/build-cli.ts --all",
+        "verifyReleaseCmd": "echo \"version=${nextRelease.version}\" >> \"$GITHUB_OUTPUT\" && if [ -n \"$CHECK_PLANNED_VERSION\" ] && [ \"$PLANNED_VERSION\" != \"${nextRelease.version}\" ]; then echo \"The CLI was compiled as '$PLANNED_VERSION', but this release is ${nextRelease.version}\" >&2; exit 1; fi",
+        "prepareCmd": "bun scripts/set-version.ts ${nextRelease.version} && bun scripts/build-cli.ts --checksums",
         "successCmd": "echo \"version=${nextRelease.version}\" >> \"$GITHUB_OUTPUT\""
       }
     ],
