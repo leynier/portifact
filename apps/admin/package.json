@@ -19,13 +19,13 @@
     "@portifact/jobs": "workspace:*",
     "@portifact/services": "workspace:*",
     "@portifact/ui": "workspace:*",
-    "jose": "^6.2.19",
+    "jose": "^6.3.1",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/vitest-plugin": "^1.11.2",
     "@cloudflare/workers-types": "^5.20261201.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "catalog:",
@@ -39,8 +39,8 @@
     "happy-dom": "catalog:",
     "tailwindcss": "^4.0.0",
     "typescript": "catalog:",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vitest": "catalog:",
-    "wrangler": "^4.170.0"
+    "wrangler": "^4.173.0"
   }
 }

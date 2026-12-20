@@ -23,10 +23,10 @@ export const FULL_SCOPE: Scope = { quality: true, cli: true, e2e: true, secretsH
 /** Files that change how the CLI binary or its installers are built, shipped or tested. */
 const CLI_FILES = [
   /^packages\/cli\//,
-  /^scripts\/(?:build-cli|set-version)\.ts$/,
-  /^scripts\/(?:install\.sh|install\.ps1|smoke-linux-distros\.sh)$/,
-  /^(?:package\.json|bun\.lock|bunfig\.toml|tsconfig(?:\.base)?\.json)$/,
-  /^\.github\/workflows\/(?:ci|release)\.yml$/,
+  /^scripts\/(?:build-cli|cli-targets|set-version)\.ts$/,
+  /^scripts\/(?:build-cli-musl\.sh|install\.sh|install\.ps1|smoke-linux-distros\.sh)$/,
+  /^(?:package\.json|bun\.lock|bunfig\.toml|tsconfig(?:\.base)?\.json|\.releaserc\.json)$/,
+  /^\.github\/workflows\/(?:ci|release|cli-compile)\.yml$/,
 ];
 
 /**
