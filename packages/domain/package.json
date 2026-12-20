@@ -33,7 +33,7 @@
     "@types/css-tree": "catalog:",
     "@types/node": "catalog:",
     "@vitest/coverage-istanbul": "catalog:",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "happy-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
