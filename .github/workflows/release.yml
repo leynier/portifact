@@ -25,10 +25,49 @@ jobs:
       contents: read
     uses: ./.github/workflows/quality.yml
 
-  release:
-    name: release
+  # Decides the next version without releasing anything (`semantic-release --dry-run`, whose
+  # verifyReleaseCmd writes it out), so every runner of cli-compile.yml can build it into the CLI.
+  plan:
+    name: plan
     needs: suite
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Decide the next version
+        id: plan
+        run: npx --no semantic-release --dry-run
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # `bun compile` only builds for the machine it runs on: one runner per target.
+  compile:
+    name: compile
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cli-compile.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  release:
+    name: release
+    needs: [plan, compile]
+    # Also without a release (compile skipped), so develop is synced after every push to main.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.compile.result == 'success' || needs.compile.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       GIT_AUTHOR_NAME: github-actions[bot]
@@ -48,12 +87,22 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        if: needs.plan.outputs.version != ''
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: dist/release
 
-      - name: Version, build and publish the GitHub release
+      # prepareCmd writes SHA256SUMS over the compiled archives, failing if any target is missing,
+      # and verifyReleaseCmd fails if the version is no longer the one they were compiled as.
+      - name: Version and publish the GitHub release
         id: semantic
         run: npx --no semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECK_PLANNED_VERSION: "1"
+          PLANNED_VERSION: ${{ needs.plan.outputs.version }}
 
       - name: Attest build provenance
         if: steps.semantic.outputs.version != ''

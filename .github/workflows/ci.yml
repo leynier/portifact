@@ -260,18 +260,36 @@ jobs:
             exit 1
           fi
 
+  # One runner per target: `bun compile` only builds for the machine it runs on.
+  compile:
+    name: compile
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.cli != 'false') }}
+    uses: ./.github/workflows/cli-compile.yml
+
+  # The required `build` check: every target compiled, gathered with their SHA256SUMS as the
+  # release has them.
   build:
     name: build
-    needs: changes
+    needs: [changes, compile]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.cli != 'false') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require every target
+        if: needs.compile.result != 'success'
+        run: |
+          echo "Compiling the CLI ended with ${{ needs.compile.result }}." >&2
+          exit 1
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - run: bun run build:cli -- --all
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          merge-multiple: true
+          path: dist/release
+      - run: bun scripts/build-cli.ts --checksums
       - uses: actions/upload-artifact@v7
         with:
           name: release-assets
