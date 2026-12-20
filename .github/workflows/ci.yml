@@ -99,9 +99,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      # Pinned below 24.24.0: since that release, Playwright's request client (page.request, run on
+      # Node through the stack's proxy and HTTPS front end) intermittently gets `socket hang up
+      # (ECONNRESET)` on a reused connection. Lift the pin once a later 24.x runs the suite clean.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 24.22.3
       - run: bun install --frozen-lockfile
       # The system libraries come from Ubuntu's package hosts, which the runner's resolver sometimes
       # cannot resolve ("Temporary failure resolving"), and apt then hangs until the job's timeout.
