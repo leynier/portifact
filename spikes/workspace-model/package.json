@@ -10,17 +10,17 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "@better-auth/scim": "1.7.29",
-    "@better-auth/sso": "1.7.29",
+    "@better-auth/scim": "1.7.30",
+    "@better-auth/sso": "1.7.30",
     "@portifact/contracts": "workspace:*",
     "@portifact/db": "workspace:*",
     "@portifact/domain": "workspace:*",
-    "better-auth": "1.7.29",
+    "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.0",
     "samlify": "2.15.1"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/vitest-plugin": "^1.11.2",
     "@cloudflare/workers-types": "^5.20261201.1",
     "@types/node": "catalog:",
     "@vitest/coverage-istanbul": "catalog:",

@@ -85,6 +85,7 @@ import {
 } from "@portifact/services";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { routePath } from "hono/route";
 import { authUrls, CLI_CLIENT_ID } from "../auth/config.ts";
 import { deliverAccountDeletionCode, type EmailSender, emailLocale } from "../auth/email.ts";
 import { checkLimits, deletionCodeAttemptChecks, deletionCodeSendChecks } from "../auth/limits.ts";
@@ -154,7 +155,7 @@ export function accountRoutes(deps: AccountDeps) {
       }
       const session = await deps.session(c.env)(request);
       if (!session) return error(c, "unauthenticated", "Sign in to see your account.");
-      const operation = accountRouteOperation(c.req.method, c.req.routePath);
+      const operation = accountRouteOperation(c.req.method, routePath(c));
       if (!session.termsAccepted && !accountSessionUsableWithoutCurrentTerms(operation)) {
         return error(
           c,
