@@ -1,52 +1,45 @@
-// Compiles the CLI into standalone executables and packages them for release.
+// Compiles the CLI ahead of time into a standalone executable and packages it for release.
 //
-//   bun scripts/build-cli.ts            build for the current platform only
-//   bun scripts/build-cli.ts --all      build every supported platform
-//   bun scripts/build-cli.ts --targets linux-x64,darwin-arm64
+//   bun scripts/build-cli.ts                       build for this machine
+//   bun scripts/build-cli.ts --target linux-x64    the same, failing unless this machine builds linux-x64
+//   bun scripts/build-cli.ts --checksums           write SHA256SUMS for every target's archive in dist/release
 //
-// Output goes to dist/release: one archive per platform plus SHA256SUMS.
-import { mkdir, rm } from "node:fs/promises";
+// `bun compile` only builds for the machine it runs on, so a release builds each target on a
+// runner of its own (.github/workflows/cli-compile.yml) and then writes SHA256SUMS over all of
+// them. A build writes its archive and a SHA256SUMS for it alone into dist/release, after
+// checking that the executable runs and prints the CLI's version.
+import { readdirSync } from "node:fs";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { $ } from "bun";
-
-interface Target {
-  name: string;
-  bunTarget: string;
-  windows: boolean;
-}
-
-// x64 builds use Bun's baseline targets so they run on CPUs without AVX2 (older servers and some VMs).
-const TARGETS: Target[] = [
-  { name: "linux-x64", bunTarget: "bun-linux-x64-baseline", windows: false },
-  { name: "linux-arm64", bunTarget: "bun-linux-arm64", windows: false },
-  { name: "linux-x64-musl", bunTarget: "bun-linux-x64-musl-baseline", windows: false },
-  { name: "linux-arm64-musl", bunTarget: "bun-linux-arm64-musl", windows: false },
-  { name: "darwin-x64", bunTarget: "bun-darwin-x64-baseline", windows: false },
-  { name: "darwin-arm64", bunTarget: "bun-darwin-arm64", windows: false },
-  { name: "windows-x64", bunTarget: "bun-windows-x64-baseline", windows: true },
-  { name: "windows-arm64", bunTarget: "bun-windows-arm64", windows: true },
-];
+import cliPackage from "../packages/cli/package.json" with { type: "json" };
+import {
+  archiveName,
+  binaryName,
+  checksumsFile,
+  compileArgs,
+  selectTarget,
+  type Target,
+} from "./cli-targets.ts";
 
 const root = join(import.meta.dir, "..");
 const entry = join(root, "packages/cli/src/main.ts");
 const outDir = join(root, "dist/release");
 const stagingDir = join(root, "dist/staging");
 
-function nativeTargetName(): string {
-  const os = process.platform === "win32" ? "windows" : process.platform;
-  return `${os}-${process.arch}`;
+function isMusl(): boolean {
+  if (process.platform !== "linux") return false;
+  try {
+    return readdirSync("/lib").some((file) => file.startsWith("ld-musl-"));
+  } catch {
+    return false;
+  }
 }
 
-function selectTargets(args: string[]): Target[] {
-  if (args.includes("--all")) return TARGETS;
-  const flagIndex = args.indexOf("--targets");
-  const names = flagIndex >= 0 ? (args[flagIndex + 1] ?? "").split(",") : [nativeTargetName()];
-  return names.map((name) => {
-    const target = TARGETS.find((candidate) => candidate.name === name);
-    if (!target)
-      throw new Error(`Unknown target "${name}". Known: ${TARGETS.map((t) => t.name).join(", ")}`);
-    return target;
-  });
+function run(command: string[], cwd = root): string {
+  const result = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "inherit" });
+  if (!result.success)
+    throw new Error(`${command[0]} failed (${result.signalCode ?? result.exitCode})`);
+  return result.stdout.toString();
 }
 
 async function sha256(path: string): Promise<string> {
@@ -55,34 +48,62 @@ async function sha256(path: string): Promise<string> {
   return hasher.digest("hex");
 }
 
-async function build(target: Target): Promise<string> {
-  const binary = target.windows ? "portifact.exe" : "portifact";
+async function build(target: Target): Promise<void> {
+  const binary = binaryName(target);
   const staging = join(stagingDir, target.name);
+  const executable = join(staging, binary);
+  await rm(outDir, { recursive: true, force: true });
+  await rm(stagingDir, { recursive: true, force: true });
   await mkdir(staging, { recursive: true });
-  await $`bun build ${entry} --compile --minify --target=${target.bunTarget} --outfile ${join(staging, binary)}`.quiet();
+  await mkdir(outDir, { recursive: true });
 
-  const archive = `portifact-${target.name}.${target.windows ? "zip" : "tar.gz"}`;
+  const result = Bun.spawnSync([process.execPath, ...compileArgs(target, entry, executable)], {
+    cwd: root,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (!result.success)
+    throw new Error(`bun compile failed (${result.signalCode ?? result.exitCode})`);
+
+  // The executable is this machine's, so it can run: a build that cannot start fails here,
+  // not on a user's machine.
+  const printed = run([executable, "--version"]).trim();
+  if (printed !== cliPackage.version)
+    throw new Error(`The built CLI printed "${printed}", expected "${cliPackage.version}"`);
+
+  const archive = archiveName(target);
   const archivePath = join(outDir, archive);
-  if (target.windows) {
-    await $`zip -q -j ${archivePath} ${join(staging, binary)}`;
+  if (target.os === "windows") {
+    run([
+      "powershell",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `Compress-Archive -LiteralPath '${executable}' -DestinationPath '${archivePath}'`,
+    ]);
   } else {
-    await $`tar -C ${staging} -czf ${archivePath} ${binary}`;
+    run(["tar", "-C", staging, "-czf", archivePath, binary]);
   }
-  console.log(`built ${archive}`);
-  return archive;
+  await Bun.write(join(outDir, "SHA256SUMS"), `${await sha256(archivePath)}  ${archive}\n`);
+  await rm(stagingDir, { recursive: true, force: true });
+  console.log(`built ${archive} (${printed})`);
 }
 
-const targets = selectTargets(process.argv.slice(2));
-await rm(outDir, { recursive: true, force: true });
-await rm(stagingDir, { recursive: true, force: true });
-await mkdir(outDir, { recursive: true });
+async function writeChecksums(): Promise<void> {
+  const sums = new Map<string, string>();
+  for (const file of await readdir(outDir)) {
+    if (file === "SHA256SUMS") continue;
+    sums.set(file, await sha256(join(outDir, file)));
+  }
+  await Bun.write(join(outDir, "SHA256SUMS"), checksumsFile(sums));
+  console.log(`wrote ${join("dist/release", "SHA256SUMS")} for ${sums.size} archives`);
+}
 
-const archives: string[] = [];
-for (const target of targets) archives.push(await build(target));
-
-const sums = await Promise.all(
-  archives.map(async (archive) => `${await sha256(join(outDir, archive))}  ${archive}`),
-);
-await Bun.write(join(outDir, "SHA256SUMS"), `${sums.join("\n")}\n`);
-await rm(stagingDir, { recursive: true, force: true });
-console.log(`wrote ${join("dist/release", "SHA256SUMS")}`);
+const args = process.argv.slice(2);
+if (args.includes("--checksums")) {
+  await writeChecksums();
+} else {
+  await build(
+    selectTarget(args, { platform: process.platform, arch: process.arch, musl: isMusl() }),
+  );
+}

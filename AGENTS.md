@@ -68,7 +68,7 @@ bun run format         # apply Biome formatting and safe fixes
 bun run test           # Vitest with coverage thresholds, through Turborepo (Workers tests run in workerd)
 bun run build          # build apps (the landing in apps/web/dist)
 bun run dev            # local dev servers (Vite for apps/web and apps/admin, wrangler for apps/app)
-bun run build:cli      # compile the CLI for this platform into dist/release (--all for every platform)
+bun run build:cli      # compile the CLI ahead of time for this machine only into dist/release (bun compile cannot cross-compile; CI builds each target on its own runner, cli-compile.yml; bash scripts/build-cli-musl.sh builds this architecture's musl target in Alpine with Docker)
 bun run notices        # regenerate third-party-notices.md and the CLI's copy after dependency changes (check fails when stale)
 bun run --cwd packages/db generate -- --name <change>   # create a D1 migration from schema.ts
 bun run --cwd packages/db generate:access -- --name <change>   # create an access log migration from access-schema.ts

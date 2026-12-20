@@ -1,0 +1,58 @@
+name: cli-compile
+
+# Compiles the CLI ahead of time (`bun compile`, scripts/build-cli.ts) for every release target,
+# each on a runner of its own because `bun compile` only builds for the machine it runs on: the
+# musl targets inside Alpine (scripts/build-cli-musl.sh). Each job checks that its executable
+# runs and uploads its archive as `cli-<target>`; the caller gathers them and writes SHA256SUMS
+# with `bun scripts/build-cli.ts --checksums`. Called by ci.yml and release.yml; the target list
+# must equal TARGETS in scripts/cli-targets.ts (scripts/cli-targets.test.ts checks it).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release version to build into the CLI; empty builds the version in packages/cli/package.json.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: compile (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-latest }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: linux-x64-musl, runner: ubuntu-latest, musl: true }
+          - { target: linux-arm64-musl, runner: ubuntu-24.04-arm, musl: true }
+          - { target: darwin-x64, runner: macos-15-intel }
+          - { target: darwin-arm64, runner: macos-latest }
+          - { target: windows-x64, runner: windows-latest }
+          - { target: windows-arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Set the release version
+        if: inputs.version != ''
+        run: bun scripts/set-version.ts ${{ inputs.version }}
+      - name: Compile
+        if: ${{ !matrix.musl }}
+        run: bun scripts/build-cli.ts --target ${{ matrix.target }}
+      - name: Compile in Alpine
+        if: ${{ matrix.musl }}
+        run: bash scripts/build-cli-musl.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.target }}
+          path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+          if-no-files-found: error
+          retention-days: 3
