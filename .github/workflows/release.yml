@@ -27,6 +27,8 @@ jobs:
 
   # Decides the next version without releasing anything (`semantic-release --dry-run`, whose
   # verifyReleaseCmd writes it out), so every runner of cli-compile.yml can build it into the CLI.
+  # The `--` matters: npx takes the word after `--no` as that option's value and reads `--dry-run`
+  # as npm's own switch, so without it semantic-release runs a real release.
   plan:
     name: plan
     needs: suite
@@ -48,7 +50,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Decide the next version
         id: plan
-        run: npx --no semantic-release --dry-run
+        run: npx --no -- semantic-release --dry-run
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -98,7 +100,7 @@ jobs:
       # and verifyReleaseCmd fails if the version is no longer the one they were compiled as.
       - name: Version and publish the GitHub release
         id: semantic
-        run: npx --no semantic-release
+        run: npx --no -- semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHECK_PLANNED_VERSION: "1"

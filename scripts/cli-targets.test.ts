@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -164,6 +164,28 @@ describe("cli-compile.yml", () => {
       const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
       expect(text, file).toContain("uses: ./.github/workflows/cli-compile.yml");
       expect(text, file).not.toMatch(/build-cli\.ts --all|build:cli -- --all/);
+    }
+  });
+});
+
+describe("release.yml", () => {
+  const workflows = join(ROOT, ".github/workflows");
+  const release = parse(readFileSync(join(workflows, "release.yml"), "utf8"));
+
+  it("plans the version with a dry run that reaches semantic-release", () => {
+    const plan = release.jobs.plan.steps.find((step: { id?: string }) => step.id === "plan");
+    expect(plan.run).toBe("npx --no -- semantic-release --dry-run");
+  });
+
+  // npx takes the word after an option it does not know (`--no`) as that option's value and then
+  // reads the command's flags as npm's own: `--dry-run` never reached semantic-release, which ran a
+  // real release in the plan job. Ending npx's options with `--` passes everything after it on.
+  it("ends npx's own options with -- in every workflow", () => {
+    for (const file of readdirSync(workflows)) {
+      for (const line of readFileSync(join(workflows, file), "utf8").split("\n")) {
+        const options = /\bnpx((?:\s+-\S+)*)\s+[^\s-]/.exec(line)?.[1]?.trim();
+        if (options) expect(options.split(/\s+/).at(-1), `${file}: ${line.trim()}`).toBe("--");
+      }
     }
   });
 });
