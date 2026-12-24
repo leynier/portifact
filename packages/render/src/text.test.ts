@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { byTag, elements, fragment, text } from "./test-html.ts";
 import { escapeText, renderText } from "./text.ts";
@@ -34,8 +34,8 @@ describe("renderText", () => {
     expect(shown(source)).toBe(source);
   });
 
-  it("round-trips any text a browser can show", () => {
-    fc.assert(
+  it("round-trips any text a browser can show", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme" }), (value) => {
         // NUL is rejected as binary before rendering, and browsers normalize line breaks.
         const source = value.replaceAll("\u0000", "");

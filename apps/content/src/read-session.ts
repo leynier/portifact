@@ -42,12 +42,7 @@ export interface ReadEnv {
 export type ServableArtifact = DeliveryArtifact & { currentVersionId: string };
 
 export type Page =
-  | "signIn"
-  | "unavailable"
-  | "notFound"
-  | "browserRequired"
-  | "linkExpired"
-  | "shareEnded";
+  "signIn" | "unavailable" | "notFound" | "browserRequired" | "linkExpired" | "shareEnded";
 
 /** What the content Worker does with a request for a protected (or unknown) artifact. */
 export type ReadDecision =

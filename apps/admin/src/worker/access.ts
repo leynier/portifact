@@ -109,8 +109,7 @@ async function keySet(
  * milliseconds), which decides whether the sign-in is recent enough to act.
  */
 export type AccessVerdict =
-  | { ok: true; email: string; issuedAt: number }
-  | { ok: false; reason: AdminRefusal };
+  { ok: true; email: string; issuedAt: number } | { ok: false; reason: AdminRefusal };
 
 /**
  * Whether the request carries a valid Access token for the configured application and an allowed

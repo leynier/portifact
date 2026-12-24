@@ -99,9 +99,7 @@ function isReserved(pathname: string): boolean {
 }
 
 export type TopLevelAnswer =
-  | { kind: "serve" }
-  | { kind: "viewer" }
-  | { kind: "canonical"; location: string };
+  { kind: "serve" } | { kind: "viewer" } | { kind: "canonical"; location: string };
 
 /**
  * What a request gets once it was authorized (and passed the traffic and budget checks): the

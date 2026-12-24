@@ -59,8 +59,7 @@ export interface DecisionStatement extends Partial<StatementText> {
 
 /** How the operator names an author of an artifact's data. */
 export type DataAuthorName =
-  | { kind: "visitor"; visitorId: string }
-  | { kind: "account"; userId: string };
+  { kind: "visitor"; visitorId: string } | { kind: "account"; userId: string };
 
 /** What a suspension, a lift or a statement of reasons is about. */
 export type RestrictionTarget = "artifact" | "account" | "brand";

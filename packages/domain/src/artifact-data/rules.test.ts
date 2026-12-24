@@ -6,7 +6,7 @@ import {
   type DataEnvelope,
   type JournalEntry,
 } from "@portifact/contracts/artifact-data";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   envelope,
@@ -807,8 +807,8 @@ describe("operations", () => {
     });
   });
 
-  it("computes SHA-256 like Node for any text", () => {
-    fc.assert(
+  it("computes SHA-256 like Node for any text", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: "binary", maxLength: 300 }), (text) => {
         expect(sha256Hex(text)).toBe(createHash("sha256").update(text, "utf8").digest("hex"));
       }),
@@ -1285,8 +1285,8 @@ describe("queries", () => {
     ).toMatchObject({ value: { after: [5, "i"], range: { op: "gt", value: 1 } } });
   });
 
-  it("keeps every plan bounded: the fetch is at most the page cap plus one", () => {
-    fc.assert(
+  it("keeps every plan bounded: the fetch is at most the page cap plus one", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: -5, max: 10_000 }),
         fc.constantFrom("own", "append", "read", "shared"),

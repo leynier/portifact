@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   downloadCollisionKey,
@@ -56,8 +56,8 @@ describe("normalizePath", () => {
     expect(value("docs/__portifact/notes.md")).toBe("docs/__portifact/notes.md");
   });
 
-  it("never produces an unsafe path, and is idempotent", () => {
-    fc.assert(
+  it("never produces an unsafe path, and is idempotent", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme", maxLength: 80 }), (raw) => {
         const result = normalizePath(raw);
         if (!result.ok) return;
@@ -73,9 +73,9 @@ describe("normalizePath", () => {
     );
   });
 
-  it("rejects every path that tries to climb out of the root", () => {
+  it("rejects every path that tries to climb out of the root", async () => {
     const segment = fc.stringMatching(/^[a-z0-9._-]{1,8}$/);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(segment, { maxLength: 4 }),
         fc.array(segment, { maxLength: 4 }),

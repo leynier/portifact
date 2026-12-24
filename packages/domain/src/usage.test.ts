@@ -1,5 +1,5 @@
 import { LIMITS, PLANS, TRAFFIC_LIMITS } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   nextMonthStart,
@@ -50,8 +50,8 @@ describe("windowReleaseAt", () => {
     expect(windowReleaseAt(events, 1, 1_000)).toBe(1_300);
   });
 
-  it("returns a time when the remaining total is below the limit, for any window", () => {
-    fc.assert(
+  it("returns a time when the remaining total is below the limit, for any window", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.nat(50), { minLength: 1, maxLength: 30 }),
         fc.integer({ min: 1, max: 400 }),

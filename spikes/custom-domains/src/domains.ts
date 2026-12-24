@@ -27,12 +27,7 @@ export interface Deps {
 }
 
 export type DomainError =
-  | HostnameError
-  | "not_found"
-  | "quota_exceeded"
-  | "conflict"
-  | "unverified"
-  | "busy";
+  HostnameError | "not_found" | "quota_exceeded" | "conflict" | "unverified" | "busy";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: DomainError };
 

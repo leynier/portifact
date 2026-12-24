@@ -779,12 +779,7 @@ export function checkRequestPolicy(
 
 /** What the sign-in policies say about a request (decision 0021). */
 export type SignInVerdict =
-  | "allowed"
-  | "client"
-  | "client_unknown"
-  | "session_age"
-  | "session_unknown"
-  | "sso";
+  "allowed" | "client" | "client_unknown" | "session_age" | "session_unknown" | "sso";
 
 /**
  * What the sign-in policies (decision 0021) say about a person's request. Only facts the server

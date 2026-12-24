@@ -19,6 +19,7 @@ Not acceptable:
 - Asserting private implementation details that can change without changing behavior.
 - Tests written only to raise coverage, such as calling getters or constructors with no assertion about their effect.
 - Skipped or `.only` tests in committed code.
+- A property test that does not `await` `fc.assert` or `fc.sample`: both return promises since fast-check 5, so the test ends before the property has run.
 
 Mock only true external boundaries: identity providers, the email provider and the system clock. Prefer fakes with real behavior over call-recording mocks.
 

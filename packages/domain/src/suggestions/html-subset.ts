@@ -128,13 +128,7 @@ const URLS: Readonly<Record<string, readonly string[]>> = {
 export const ALLOWED_PARSE_ERRORS: ReadonlySet<string> = new Set(["missing-doctype"]);
 
 export type SubsetRefusal =
-  | "too_large"
-  | "parse_error"
-  | "element"
-  | "attribute"
-  | "url"
-  | "encoding"
-  | "head_only";
+  "too_large" | "parse_error" | "element" | "attribute" | "url" | "encoding" | "head_only";
 
 /** Whether a URL attribute's value uses an allowed scheme, after what browsers strip. */
 export function safeUrl(name: string, value: string): boolean {

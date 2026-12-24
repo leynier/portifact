@@ -317,11 +317,7 @@ export function admissionReached(metrics: PlatformMetrics): AdmissionMetric[] {
 
 /** An alert recorded at most once per cycle. */
 export type BudgetAlertKind =
-  | "spend_25"
-  | "spend_50"
-  | "spend_75"
-  | "spend_100"
-  | `admission_${AdmissionMetric}`;
+  "spend_25" | "spend_50" | "spend_75" | "spend_100" | `admission_${AdmissionMetric}`;
 
 export interface BudgetAssessment {
   cycleStart: number;

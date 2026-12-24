@@ -2,7 +2,7 @@
 // path, the site name and cloud ID, the link Portifact builds, JQL quoting, the sealed credential
 // and the Atlassian document an issue's description is, with hostile text kept inert.
 import { INTEGRATION_LIMITS, type IssueParts, type IssueSource } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   adfPlainText,
@@ -188,8 +188,8 @@ describe("JQL", () => {
     expect(jiraFindJql('ENG" OR project != "X').ok).toBe(false);
   });
 
-  it("never lets a value escape its string literal", () => {
-    fc.assert(
+  it("never lets a value escape its string literal", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (value) => {
         const quoted = jqlString(value);
         if (!quoted.ok) return;
@@ -349,8 +349,8 @@ describe("issueDocument", () => {
     );
   });
 
-  it("keeps hostile text as the only text of code blocks, with no other node or mark", () => {
-    fc.assert(
+  it("keeps hostile text as the only text of code blocks, with no other node or mark", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 4_000 }), fc.string({ maxLength: 300 }), (text, name) => {
         const document = issueDocument(
           { ...SOURCE, quote: text, message: text, artifactName: name },

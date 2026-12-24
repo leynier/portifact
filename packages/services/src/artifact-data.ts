@@ -97,8 +97,7 @@ export type DataAnswer<T> =
 
 /** An answer that may be a replay of a recorded operation (author erasure chunks). */
 export type DataReplayable<T> =
-  | DataAnswer<T>
-  | { ok: true; replayed: unknown; storage: StorageReport };
+  DataAnswer<T> | { ok: true; replayed: unknown; storage: StorageReport };
 
 interface ExportedRow {
   collection: string;

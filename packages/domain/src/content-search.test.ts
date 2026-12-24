@@ -1,5 +1,5 @@
 import { SEARCH_LIMITS } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   buildMatchExpression,
@@ -75,10 +75,10 @@ describe("buildMatchExpression", () => {
     });
   });
 
-  it("only ever produces at most the capped quoted phrases of letters, marks, digits and separators", () => {
+  it("only ever produces at most the capped quoted phrases of letters, marks, digits and separators", async () => {
     const phrase = `"[\\p{L}\\p{N}\\p{M} ${SEGMENT}]+"`;
     const shape = new RegExp(`^${phrase}( AND ${phrase})*$`, "u");
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme", maxLength: SEARCH_LIMITS.queryChars }), (query) => {
         const built = buildMatchExpression(query);
         if (!built.ok) {
@@ -96,8 +96,8 @@ describe("buildMatchExpression", () => {
     );
   });
 
-  it("keeps every different term of an accepted query, so a longer query never matches more", () => {
-    fc.assert(
+  it("keeps every different term of an accepted query, so a longer query never matches more", async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(fc.stringMatching(/^[a-z]{1,8}$/), {
           minLength: 1,
@@ -112,12 +112,12 @@ describe("buildMatchExpression", () => {
 });
 
 describe("owner tokens", () => {
-  it("are one token of letters and digits, distinct for distinct owners", () => {
+  it("are one token of letters and digits, distinct for distinct owners", async () => {
     expect(ownerToken("ws_abc")).toBe("o77735f616263");
     expect(ownerToken("ws_abc")).not.toBe(ownerToken("ws_abcd"));
     // The user's words only ever match the body column.
     expect(ownerMatch("u", '"x"')).toBe('owner : o75 AND body : ("x")');
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), fc.string(), (a, b) => {
         expect(ownerToken(a)).toMatch(/^o[0-9a-f]*$/);
         if (a !== b) expect(ownerToken(a)).not.toBe(ownerToken(b));
@@ -163,8 +163,8 @@ describe("parseSnippet", () => {
     expect(parseSnippet(marked)).toEqual({ text, highlights });
   });
 
-  it("gives ranges inside the text for any marked input", () => {
-    fc.assert(
+  it("gives ranges inside the text for any marked input", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.oneof(fc.string(), fc.constantFrom(MARK_OPEN, MARK_CLOSE, SEGMENT))),
         (parts) => {
@@ -182,13 +182,13 @@ describe("parseSnippet", () => {
 });
 
 describe("UTF-8 sizes", () => {
-  it("counts and truncates by bytes without splitting a character", () => {
+  it("counts and truncates by bytes without splitting a character", async () => {
     expect(utf8Length("aé中😀")).toBe(1 + 2 + 3 + 4);
     expect(truncateUtf8("aé中😀", 6)).toBe("aé中");
     expect(truncateUtf8("aé中😀", 9)).toBe("aé中");
     expect(truncateUtf8("aé中😀", 10)).toBe("aé中😀");
     expect(truncateUtf8("abc", 0)).toBe("");
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme" }), fc.nat(64), (text, max) => {
         const cut = truncateUtf8(text, max);
         expect(utf8Length(cut)).toBeLessThanOrEqual(max);
@@ -212,13 +212,13 @@ describe("indexText", () => {
     });
   });
 
-  it("never holds more characters than the budget's bytes, and says it cut", () => {
+  it("never holds more characters than the budget's bytes, and says it cut", async () => {
     expect(indexText("abcdef", false, 3)).toEqual({ text: "abc", bytes: 3, cut: true });
     expect(indexText("<p>abcdef</p>", true, 3)).toEqual({ text: "abc", bytes: 3, cut: true });
     expect(indexText("中文字", false, 4)).toEqual({ text: "中", bytes: 3, cut: true });
     expect(indexText("abc", false, 0)).toEqual({ text: "", bytes: 0, cut: true });
     expect(indexText("abc", false, -5)).toEqual({ text: "", bytes: 0, cut: true });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: "grapheme" }), fc.boolean(), fc.nat(200), (raw, html, max) => {
         const kept = indexText(raw, html, max);
         expect(kept.text.length).toBeLessThanOrEqual(max);
