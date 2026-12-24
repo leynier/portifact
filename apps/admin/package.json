@@ -25,7 +25,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261201.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "catalog:",
@@ -41,6 +41,6 @@
     "typescript": "catalog:",
     "vite": "^8.4.5",
     "vitest": "catalog:",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.176.2"
   }
 }
