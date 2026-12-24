@@ -43,6 +43,10 @@ updates:
         versions: ["11.13.x"]
       - dependency-name: markdown-it-footnote
         versions: ["4.1.x"]
+      # Changes the HTML of documents too (what follows a link reference definition, indented `>`
+      # lines, links with an unclosed destination), so it moves with the two above.
+      - dependency-name: markdown-it
+        versions: ["15.2.x"]
       # Major 13 is a rewrite that paints most shapes solid black as the `<img>` the diagram runner
       # makes (packages/render/src/browser), which no test notices: compare drawings by eye. It also
       # bundles code of others under a THIRD_PARTY_NOTICES file that scripts/notices.ts does not read.
