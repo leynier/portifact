@@ -188,4 +188,11 @@ describe("release.yml", () => {
       }
     }
   });
+
+  // GitHub skips a job without a condition of its own when any job before it was skipped, not only
+  // the ones it needs directly, and `compile` is skipped in every push that releases nothing.
+  it("deploys after a successful release job, also when compile was skipped", () => {
+    expect(release.jobs.deploy.needs).toBe("release");
+    expect(release.jobs.deploy.if).toContain("!cancelled() && needs.release.result == 'success'");
+  });
 });
