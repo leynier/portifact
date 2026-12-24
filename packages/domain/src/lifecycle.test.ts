@@ -1,5 +1,5 @@
 import { PLANS } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   checkPin,
@@ -46,8 +46,8 @@ describe("expiry and purge dates", () => {
     expect(purgeDate(at("2027-08-31T12:00:00Z"), 6).toISOString()).toBe("2028-02-29T12:00:00.000Z");
   });
 
-  it("always purges between 181 and 184 days after archiving", () => {
-    fc.assert(
+  it("always purges between 181 and 184 days after archiving", async () => {
+    await fc.assert(
       fc.property(
         fc.date({
           min: at("2000-01-01T00:00:00Z"),

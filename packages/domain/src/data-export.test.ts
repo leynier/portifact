@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { exportPathSegments, exportVersionFolder } from "./data-export.ts";
 
@@ -50,8 +50,8 @@ describe("exportPathSegments", () => {
     expect(exportPathSegments(path, windows).ok).toBe(false);
   });
 
-  it("never yields an empty, `.`, `..` or `.git` segment, nor an absolute path", () => {
-    fc.assert(
+  it("never yields an empty, `.`, `..` or `.git` segment, nor an absolute path", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.oneof(

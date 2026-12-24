@@ -15,8 +15,7 @@ export interface TokenPrincipal {
 }
 
 export type ResourceDecision =
-  | { ok: true; principal: TokenPrincipal }
-  | { ok: false; response: Response };
+  { ok: true; principal: TokenPrincipal } | { ok: false; response: Response };
 
 // RFC 7662 shaped result of validating an access token.
 export interface IntrospectionPayload {

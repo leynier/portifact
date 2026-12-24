@@ -162,6 +162,8 @@ test("an edit that cannot be applied goes to the change list, where the owner ma
     .getByRole("dialog", { name: "Accept this suggestion?" })
     .getByRole("button", { name: "Accept and publish" })
     .click();
+  // The job exists only once the server has answered.
+  await expect(block.getByText("Being applied")).toBeVisible();
   await runJobs(["suggestion_accept"]);
 
   await openDisclosure(page.getByText("Change list", { exact: true }));

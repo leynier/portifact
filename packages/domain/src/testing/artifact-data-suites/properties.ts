@@ -10,7 +10,7 @@ import {
   type DataEnvelope,
   type DayCounters,
 } from "@portifact/contracts/artifact-data";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { chargeSplit, classLimit, withinBound } from "../../artifact-data/charging.ts";
 import type { Caller } from "../../artifact-data/documents.ts";
@@ -645,7 +645,7 @@ export function propertiesSuite(
     if (slices === 1) {
       it(name, async () => {
         await fc.assert(
-          fc.asyncProperty(arbitrary, async (commands) => {
+          fc.property(arbitrary, async (commands) => {
             await run(commands);
           }),
           { numRuns: runs, ...(seed === undefined ? {} : { seed }) },
@@ -653,11 +653,18 @@ export function propertiesSuite(
       });
       return;
     }
-    const drawn = fc.sample(arbitrary, { numRuns: runs, ...(seed === undefined ? {} : { seed }) });
-    const size = Math.ceil(drawn.length / slices);
-    for (let first = 0; first < drawn.length; first += size) {
-      const slice = drawn.slice(first, first + size);
-      it(`${name} (sequences ${first + 1} to ${first + slice.length} of ${drawn.length})`, async () => {
+    // Drawn once, by the first of these tests that runs: `sample` is asynchronous.
+    let drawn: Promise<T[]> | undefined;
+    const sequences = () => {
+      drawn ??= fc.sample(arbitrary, { numRuns: runs, ...(seed === undefined ? {} : { seed }) });
+      return drawn;
+    };
+    const size = Math.ceil(runs / slices);
+    for (let first = 0; first < runs; first += size) {
+      const end = Math.min(first + size, runs);
+      it(`${name} (sequences ${first + 1} to ${end} of ${runs})`, async () => {
+        const slice = (await sequences()).slice(first, end);
+        expect(slice).toHaveLength(end - first);
         for (const commands of slice) await run(commands);
       });
     }

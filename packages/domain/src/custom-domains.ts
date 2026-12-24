@@ -157,8 +157,7 @@ export type CloudflareStatus = "pending" | "active" | "moved" | "deleted" | "blo
 
 /** What the daily check does with a domain, decided from what it found. */
 export type DomainCheck =
-  | { action: "keep"; missedChecks: number }
-  | { action: "detach"; reason: DetachReason };
+  { action: "keep"; missedChecks: number } | { action: "detach"; reason: DetachReason };
 
 export type DetachReason = DomainDetachReason;
 

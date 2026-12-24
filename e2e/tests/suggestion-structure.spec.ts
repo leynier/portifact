@@ -104,6 +104,8 @@ test("a reader suggests moving an element, and the owner's acceptance lists it",
     .getByRole("dialog", { name: "Accept this suggestion?" })
     .getByRole("button", { name: "Accept and publish" })
     .click();
+  // The job exists only once the server has answered.
+  await expect(block.getByText("Being applied")).toBeVisible();
   await control("/jobs", { topics: ["suggestion_accept"] });
   const [after] = await sql<{ current: string }>(
     "select current_version_id as current from artifacts where id = ?",

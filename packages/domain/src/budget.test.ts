@@ -1,5 +1,5 @@
 import { PLANS } from "@portifact/contracts/plans";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   ADMISSION_LIMITS,
@@ -125,8 +125,8 @@ describe("budget cycle and projection", () => {
     expect(items.r2Storage + items.workersBase).toBe(42.35);
   });
 
-  it("never projects less than the fixed costs and grows with every counter", () => {
-    fc.assert(
+  it("never projects less than the fixed costs and grows with every counter", async () => {
+    await fc.assert(
       fc.property(
         fc.nat({ max: 5_000 }),
         fc.nat({ max: 50_000_000 }),
@@ -180,8 +180,8 @@ describe("budget levels and protection", () => {
     expect(levelActions("protect100", 150)).toEqual([...PROTECTION_ACTIONS]);
   });
 
-  it("only adds a later step once every earlier step applies", () => {
-    fc.assert(
+  it("only adds a later step once every earlier step applies", async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0, max: 1_000, noNaN: true }), (usd) => {
         const actions = levelActions(budgetLevel(usd), usd);
         expect(actions).toEqual(PROTECTION_ACTIONS.slice(0, actions.length));

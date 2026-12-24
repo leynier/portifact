@@ -129,13 +129,7 @@ export const ALLOWED_PARSE_ERRORS = new Set(["missing-doctype"]);
 export const HTML_LIMITS = { bytes: 1_048_576, nodes: 50_000 } as const;
 
 export type SubsetRefusal =
-  | "too_large"
-  | "parse_error"
-  | "element"
-  | "attribute"
-  | "url"
-  | "encoding"
-  | "head_only";
+  "too_large" | "parse_error" | "element" | "attribute" | "url" | "encoding" | "head_only";
 
 function safeUrl(name: string, value: string): boolean {
   const schemes = URLS[name];

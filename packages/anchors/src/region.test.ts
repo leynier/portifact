@@ -1,5 +1,5 @@
 import { IMAGE_REGION_LIMITS, ImageRegionRequest } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   INITIAL_REGION,
@@ -39,12 +39,12 @@ const point = fc.record({
 const close = (a: number, b: number, tolerance = 1e-9) => Math.abs(a - b) <= tolerance;
 
 describe("normalizeRegion", () => {
-  it("always gives a region the contract accepts", () => {
-    fc.assert(fc.property(anyRect, (rect) => valid(normalizeRegion(rect))));
+  it("always gives a region the contract accepts", async () => {
+    await fc.assert(fc.property(anyRect, (rect) => valid(normalizeRegion(rect))));
   });
 
-  it("is idempotent", () => {
-    fc.assert(
+  it("is idempotent", async () => {
+    await fc.assert(
       fc.property(anyRect, (rect) => {
         const once = normalizeRegion(rect);
         expect(normalizeRegion(once)).toEqual(once);
@@ -89,8 +89,8 @@ describe("normalizeRegion", () => {
 });
 
 describe("regionFromDrag", () => {
-  it("gives a valid region inside the image for any drag", () => {
-    fc.assert(
+  it("gives a valid region inside the image for any drag", async () => {
+    await fc.assert(
       fc.property(point, point, box, (from, to, b) => {
         const result = regionFromDrag(from, to, b);
         expect(result).not.toBeNull();
@@ -99,16 +99,16 @@ describe("regionFromDrag", () => {
     );
   });
 
-  it("does not depend on the direction of the drag", () => {
-    fc.assert(
+  it("does not depend on the direction of the drag", async () => {
+    await fc.assert(
       fc.property(point, point, box, (from, to, b) => {
         expect(regionFromDrag(from, to, b)).toEqual(regionFromDrag(to, from, b));
       }),
     );
   });
 
-  it("round-trips through regionBox within the grid of four decimals", () => {
-    fc.assert(
+  it("round-trips through regionBox within the grid of four decimals", async () => {
+    await fc.assert(
       fc.property(region, box, (r, b) => {
         const drawn = regionBox(r, b);
         const back = regionFromDrag(
@@ -156,8 +156,8 @@ describe("regionFromDrag", () => {
 });
 
 describe("regionBox", () => {
-  it("stays inside the image's box", () => {
-    fc.assert(
+  it("stays inside the image's box", async () => {
+    await fc.assert(
       fc.property(region, box, (r, b) => {
         const drawn = regionBox(r, b);
         const slack = 1e-6 * Math.max(1, Math.abs(b.x) + b.width, Math.abs(b.y) + b.height);
@@ -180,8 +180,8 @@ describe("regionBox", () => {
 });
 
 describe("moving and resizing", () => {
-  it("keeps the size while moving, and stays valid", () => {
-    fc.assert(
+  it("keeps the size while moving, and stays valid", async () => {
+    await fc.assert(
       fc.property(region, fractionArb, fractionArb, (r, dx, dy) => {
         for (const [sx, sy] of [
           [1, 1],
@@ -196,8 +196,8 @@ describe("moving and resizing", () => {
     );
   });
 
-  it("keeps the top left corner while resizing, and stays valid", () => {
-    fc.assert(
+  it("keeps the top left corner while resizing, and stays valid", async () => {
+    await fc.assert(
       fc.property(region, fractionArb, fractionArb, (r, dw, dh) => {
         for (const sign of [1, -1]) {
           const resized = resizeRegion(r, sign * dw, sign * dh);
@@ -249,9 +249,9 @@ describe("regionKey", () => {
     }
   });
 
-  it("always gives a valid region", () => {
+  it("always gives a valid region", async () => {
     const keys = fc.constantFrom("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown");
-    fc.assert(
+    await fc.assert(
       fc.property(
         region,
         fc.array(fc.tuple(keys, fc.boolean()), { maxLength: 80 }),
@@ -296,8 +296,8 @@ describe("imagePath", () => {
     expect(imagePath("not a url", origin)).toBeNull();
   });
 
-  it("never gives a path with empty, dot or dot-dot segments", () => {
-    fc.assert(
+  it("never gives a path with empty, dot or dot-dot segments", async () => {
+    await fc.assert(
       fc.property(fc.webPath(), (path) => {
         const result = imagePath(`${origin}${path.startsWith("/") ? path : `/${path}`}`, origin);
         if (result === null) return;

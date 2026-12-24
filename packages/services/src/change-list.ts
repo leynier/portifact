@@ -256,9 +256,7 @@ export async function markChangeItem(
 }
 
 export type MarkOnce =
-  | { kind: "done"; result: Result<ChangeItemView> }
-  | { kind: "mismatch" }
-  | { kind: "in_progress" };
+  { kind: "done"; result: Result<ChangeItemView> } | { kind: "mismatch" } | { kind: "in_progress" };
 
 /**
  * Marks an item once per idempotency key. The envelope holds reviewers' text, so the stored

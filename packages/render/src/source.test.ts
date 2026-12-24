@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { RenderError } from "./errors.ts";
 import { assertSourceSize, decodeSource, MAX_SOURCE_BYTES, utf8ByteLength } from "./source.ts";
@@ -28,9 +28,9 @@ describe("utf8ByteLength", () => {
     expect(utf8ByteLength("\ud800\ud800")).toBe(6);
   });
 
-  it("matches TextEncoder for any string", () => {
+  it("matches TextEncoder for any string", async () => {
     const encoder = new TextEncoder();
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ unit: "binary" }), (value) => {
         expect(utf8ByteLength(value)).toBe(encoder.encode(value).byteLength);
       }),

@@ -78,8 +78,7 @@ export async function authorizeApiRequest(
 
 /** Who manages account-level credentials and channels: the dashboard or the first-party CLI. */
 export type AccountDecision =
-  | { ok: true; userId: string; via: string }
-  | { ok: false; response: Response };
+  { ok: true; userId: string; via: string } | { ok: false; response: Response };
 
 /**
  * For operations that open a standing channel out of the account (webhooks, decision 0003's

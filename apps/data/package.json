@@ -15,15 +15,15 @@
     "@portifact/domain": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.11.2",
+    "@cloudflare/vitest-plugin": "^1.12.1",
     "@cloudflare/workers-types": "^5.20261201.1",
     "@portifact/db": "workspace:*",
     "@portifact/services": "workspace:*",
     "@vitest/coverage-istanbul": "catalog:",
     "drizzle-orm": "^0.45.0",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "^4.173.0"
+    "wrangler": "^4.175.0"
   }
 }

@@ -12,9 +12,9 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "@lingui/core": "^6.0.0",
+    "@lingui/core": "^6.13.0",
     "@lingui/message-utils": "^6.0.0",
-    "@lingui/react": "^6.0.0",
+    "@lingui/react": "^6.13.0",
     "@noble/hashes": "^2.5.0",
     "@portifact/anchors": "workspace:*",
     "@portifact/bridge": "workspace:*",
@@ -42,7 +42,7 @@
     "happy-dom": "catalog:",
     "tailwindcss": "^4.0.0",
     "typescript": "catalog:",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "catalog:"
   }
 }

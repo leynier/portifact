@@ -20,7 +20,11 @@ import { isPortifactCookie } from "../src/injected.ts";
 import { REVIEW_COOKIE, REVIEW_TAB_COOKIE } from "../src/review.ts";
 import { SHARE_COOKIE } from "../src/share-session.ts";
 
-const NOW = Date.UTC(2026, 10, 13, 12);
+// The real time: the documents object's alarm runs on the real clock, and prunes at once the replay
+// records of a fixed date more than a day old.
+const NOW = Date.now();
+/** The start of its UTC month, the traffic cycle. */
+const MONTH = Date.UTC(new Date(NOW).getUTCFullYear(), new Date(NOW).getUTCMonth(), 1);
 const DAY = 86_400_000;
 const OWNER = "u_data_owner";
 const READER = "u_data_reader";
@@ -545,10 +549,9 @@ describe("artifact data on the artifact origin", () => {
 
   it("refuses data requests once the owner's traffic for the month is spent", async () => {
     const id = await seed();
-    const start = Date.UTC(2026, 10, 1);
     await db().insert(schema.trafficCounters).values({
       ownerId: OWNER,
-      cycleStart: start,
+      cycleStart: MONTH,
       requests: 10_000_000,
       bytes: 0,
       updatedAt: NOW,
@@ -692,15 +695,13 @@ describe("artifact data on the artifact origin", () => {
   // Review of #279, finding 5: the handoff routes act for an artifact.
   it("refuses every grant handoff step once the owner's traffic is spent", async () => {
     const id = await seed();
-    await db()
-      .insert(schema.trafficCounters)
-      .values({
-        ownerId: OWNER,
-        cycleStart: Date.UTC(2026, 10, 1),
-        requests: 10_000_000,
-        bytes: 0,
-        updatedAt: NOW,
-      });
+    await db().insert(schema.trafficCounters).values({
+      ownerId: OWNER,
+      cycleStart: MONTH,
+      requests: 10_000_000,
+      bytes: 0,
+      updatedAt: NOW,
+    });
     resetDeliveryCaches();
     expect((await send(id, "me")).status).toBe(429);
     const begun = await send(id, "grant/begin?flow=top", { headers: NAVIGATE_TOP });
@@ -927,8 +928,10 @@ describe("live updates on the artifact origin", () => {
   it("connects Chrome's handshake on a restricted artifact through each session kind, only from its origin", async () => {
     // Production, 2026-11-16: Chrome sends no fetch metadata on a handshake, and the reading
     // authorization refused it before the live route's own gate, so only public artifacts worked.
-    const { id, cookies } = await protectedSessions();
-    for (const [kind, cookie] of Object.entries(cookies)) {
+    for (const kind of ["read", "reviewFrame", "reviewTab", "link"] as const) {
+      // An artifact each: together they would pass the connects one reader may start in a minute.
+      const { id, cookies } = await protectedSessions();
+      const cookie = cookies[kind];
       const opened = await upgrade(id, { cookie, fetchMetadata: {} });
       expect(opened.status, kind).toBe(101);
       (await hello(opened)).socket.close(1000);
@@ -963,6 +966,7 @@ describe("live updates on the artifact origin", () => {
       expect(me.status, kind).toBe(404);
     }
     // Without a session the handshake is refused like a missing artifact.
+    const { id } = await protectedSessions();
     expect((await upgrade(id, { fetchMetadata: {} })).status).toBe(404);
   });
 

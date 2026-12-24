@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, renderMarkdown } from "./markdown.ts";
 import { attr, byTag, elements, fragment, text } from "./test-html.ts";
@@ -174,8 +174,8 @@ describe("heading ids", () => {
     expect(headings.map((h) => h.id)).toEqual(["fn1", "fnref-1"]);
   });
 
-  it("are unique across any set of headings", () => {
-    fc.assert(
+  it("are unique across any set of headings", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.string({ maxLength: 12 }), { maxLength: 20 }), (titles) => {
         const source = titles.map((t) => `# ${t.replace(/[\r\n]/g, " ")}`).join("\n");
         const ids = renderMarkdown(source).headings.map((h) => h.id);
@@ -243,8 +243,8 @@ describe("block map", () => {
     expect(next?.start).toBe(10);
   });
 
-  it("keeps every range inside the source for any input", () => {
-    fc.assert(
+  it("keeps every range inside the source for any input", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 200 }), (source) => {
         for (const block of renderMarkdown(source).blocks) {
           expect(block.start).toBeGreaterThanOrEqual(0);
@@ -258,8 +258,8 @@ describe("block map", () => {
 });
 
 describe("determinism", () => {
-  it("renders the same source to the same output every time", () => {
-    fc.assert(
+  it("renders the same source to the same output every time", async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 300 }), (source) => {
         expect(renderMarkdown(source)).toEqual(renderMarkdown(source));
       }),

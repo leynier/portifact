@@ -1,5 +1,5 @@
 import { ANCHOR_LIMITS, TextAnchor } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { NormalizedText } from "./normalize.ts";
 import {
@@ -92,8 +92,8 @@ describe("createTextAnchor", () => {
     });
   });
 
-  it("always produces an anchor the contract accepts, whose quote is the selected text", () => {
-    fc.assert(
+  it("always produces an anchor the contract accepts, whose quote is the selected text", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: "grapheme", maxLength: 120 }),
         fc.nat(),
@@ -230,8 +230,8 @@ describe("resolveTextAnchor", () => {
     expect(resolveTextAnchor(far, anchor)).toEqual({ confidence: "orphaned", reason: "not_found" });
   });
 
-  it("resolves every anchor it created exactly while the text is unchanged", () => {
-    fc.assert(
+  it("resolves every anchor it created exactly while the text is unchanged", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: "grapheme", maxLength: 150 }),
         fc.nat(),
@@ -249,8 +249,8 @@ describe("resolveTextAnchor", () => {
     );
   });
 
-  it("follows the quote when text is inserted before it, and never lands on other text", () => {
-    fc.assert(
+  it("follows the quote when text is inserted before it, and never lands on other text", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 40 }),
         fc.string({ minLength: 4, maxLength: 30 }),
@@ -274,9 +274,9 @@ describe("resolveTextAnchor", () => {
     );
   });
 
-  it("returns only matches within the allowed edits of the quote", () => {
+  it("returns only matches within the allowed edits of the quote", async () => {
     // The counterexample CI found first stays in every run.
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.string({ unit: fc.constantFrom("a", "b", "c", " "), minLength: 8, maxLength: 24 }),
         fc.string({ unit: fc.constantFrom("a", "b", "c", "d"), maxLength: 60 }),

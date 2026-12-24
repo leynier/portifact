@@ -41,7 +41,9 @@ export const ROOMY: DataLimits = {
   exportRowsPerDay: 100_000_000,
 };
 
-export const NOW = Date.UTC(2026, 10, 12, 12, 0, 0);
+// Noon UTC today: the object's alarm runs on the real clock, so with a fixed date it fires at once
+// and writes the pending reads. Noon keeps `clock.ts`, six hours later, on the same UTC day.
+export const NOW = Math.floor(Date.now() / 86_400_000) * 86_400_000 + 12 * 3_600_000;
 
 let counter = 0;
 

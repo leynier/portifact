@@ -7,12 +7,7 @@ const ARTIFACT_ID = /^[a-z2-7]{10}$/;
 export const RESERVED_DOMAINS = ["portifact.com", "portifact.dev", "portifact.test"] as const;
 
 export type HostnameError =
-  | "invalid"
-  | "ip_literal"
-  | "wildcard"
-  | "reserved"
-  | "lookalike"
-  | "single_label";
+  "invalid" | "ip_literal" | "wildcard" | "reserved" | "lookalike" | "single_label";
 
 /**
  * Normalizes what an owner typed into the hostname Cloudflare and the browser will use: lowercase

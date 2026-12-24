@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ADMISSION_LIMITS } from "./budget.ts";
 import {
@@ -81,8 +81,8 @@ describe("addresses", () => {
     expect(emailHint("no-at-sign")).toBe("***");
   });
 
-  it("never shows more of the local part than its first character", () => {
-    fc.assert(
+  it("never shows more of the local part than its first character", async () => {
+    await fc.assert(
       fc.property(fc.emailAddress(), (email) => {
         const normalized = normalizeEmail(email);
         const at = normalized.lastIndexOf("@");

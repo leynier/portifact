@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "./harness.ts";
 import { api, apiToken, callTool, connect, mcpToken } from "./mcp-helpers.ts";
 
-const NOW = Date.parse("2026-11-13T09:00:00Z");
+// The real time: the documents object's alarm runs on the real clock (docs/testing.md, "Fixtures").
+const NOW = Date.now();
 const DATA = "artifacts:read artifacts:write data:read data:write offline_access";
 const db = () => regionsFromEnv(env).get("default").db;
 

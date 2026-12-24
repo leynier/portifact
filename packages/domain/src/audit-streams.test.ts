@@ -1,5 +1,5 @@
 import { AUDIT_STREAM } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { auditPruneCutoff } from "./audit.ts";
 import {
@@ -145,8 +145,8 @@ describe("building a batch", () => {
     expect(one).toMatchObject({ events: 1, through: { at: 1, id: "ae_big" } });
   });
 
-  it("never exceeds its bounds after the first event, never reorders and never skips (property)", () => {
-    fc.assert(
+  it("never exceeds its bounds after the first event, never reorders and never skips (property)", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.string({ maxLength: 40 }), { maxLength: 30 }),
         fc.integer({ min: 1, max: 12 }),
