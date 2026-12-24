@@ -2,7 +2,7 @@
 // the classification of answers, and the issue body with its neutralization of untrusted text,
 // as table tests and property tests with hostile input.
 import { INTEGRATION_LIMITS, type IssueParts, type IssueSource } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   allowedTarget,
@@ -243,8 +243,8 @@ describe("inert blocks and spans", () => {
     expect(inertSpan(text)).toBe(span);
   });
 
-  it("never lets text close its fence (property)", () => {
-    fc.assert(
+  it("never lets text close its fence (property)", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom("`", "a", "\n", " ", "~") }), (text) => {
         const block = inertBlock(text);
         const fence = block.slice(0, block.indexOf("text\n"));
@@ -322,8 +322,8 @@ describe("issueBody", () => {
     expect(body).toMatch(/^Artifact: `+ ?[^\n]*`+$/m);
   });
 
-  it("bounds the text it sends (property)", () => {
-    fc.assert(
+  it("bounds the text it sends (property)", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ maxLength: 20_000 }),
         fc.string({ maxLength: 5_000 }),
@@ -395,8 +395,8 @@ describe("issueTitle", () => {
     expect(issueTitle(raw)).toEqual({ ok: true, value: sent });
   });
 
-  it("never leaves a backtick, an issue reference or a mention (property)", () => {
-    fc.assert(
+  it("never leaves a backtick, an issue reference or a mention (property)", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: fc.constantFrom("`", "#", "@", "1", "a", " ", "G", "H", "-") }),
         (raw) => {

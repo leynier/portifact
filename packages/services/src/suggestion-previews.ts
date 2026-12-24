@@ -67,8 +67,7 @@ interface PreviewCaller {
 export type PreviewIssueInput = PreviewCaller & ({ digest: string } | { unsaved: UnsavedEdit });
 
 export type IssuedPreview =
-  | { state: "ready"; url: string; expiresAt: number }
-  | { state: "unavailable"; reasons: string[] };
+  { state: "ready"; url: string; expiresAt: number } | { state: "unavailable"; reasons: string[] };
 
 const missingPlan = () => fail<never>("not_found", "Preview not found.");
 const planChanged = () =>

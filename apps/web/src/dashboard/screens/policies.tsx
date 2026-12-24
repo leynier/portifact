@@ -158,13 +158,7 @@ function draftOf(policy: WorkspacePolicyView["policy"]): Draft {
 }
 
 type DraftField =
-  | "domains"
-  | "days"
-  | "networks"
-  | "tokenNetworks"
-  | "sessionHours"
-  | "lifeDays"
-  | "commentDays";
+  "domains" | "days" | "networks" | "tokenNetworks" | "sessionHours" | "lifeDays" | "commentDays";
 
 /** The ranges a textarea lists, or null when they are not 1 to the maximum valid ranges. */
 function rangesOf(text: string): string[] | null {

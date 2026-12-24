@@ -318,8 +318,7 @@ function snapshotProblems(input: ClaInput): string[] {
 }
 
 type Assent =
-  | { ok: true; comment: PullRequestComment; version: string }
-  | { ok: false; reason: string };
+  { ok: true; comment: PullRequestComment; version: string } | { ok: false; reason: string };
 
 /**
  * The account's assent on this pull request: an unedited comment whose whole body is the

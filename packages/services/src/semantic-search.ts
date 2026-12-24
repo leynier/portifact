@@ -64,8 +64,7 @@ export async function semanticPreference(
 }
 
 type Target =
-  | { mode: "semantic" | "hybrid"; query: string }
-  | { mode: "related"; artifactId: string };
+  { mode: "semantic" | "hybrid"; query: string } | { mode: "related"; artifactId: string };
 type Request = {
   actor: Actor;
   now: number;

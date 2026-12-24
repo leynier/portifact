@@ -2,7 +2,7 @@
 // loosening, the effective-time rule, the expiry cap with pins, renewals, rollbacks and restores,
 // and the restore rule of `apply-policies`.
 import { DEFAULT_POLICY, LIMITS, WORKSPACE_POLICIES, WorkspacePolicy } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { nextExpiry } from "./lifecycle.ts";
 import {
@@ -163,8 +163,8 @@ describe("the expiry cap", () => {
     expect(uncappedExpiry(planExpiry, expected)).toBe(expected < planExpiry ? planExpiry : null);
   });
 
-  it("never extends an expiry", () => {
-    fc.assert(
+  it("never extends an expiry", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 7, max: 3650 }),
         fc.integer({ min: 0, max: 2 * NOW }),
@@ -179,8 +179,8 @@ describe("the expiry cap", () => {
     );
   });
 
-  it("never writes an expiry before now, whatever the life start (review of PR 214)", () => {
-    fc.assert(
+  it("never writes an expiry before now, whatever the life start (review of PR 214)", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 7, max: 3650 }),
         fc.integer({ min: 0, max: 2 * NOW }),
@@ -197,8 +197,8 @@ describe("the expiry cap", () => {
     );
   });
 
-  it("never gives a just-published artifact an expiry in the past, or under 7 days", () => {
-    fc.assert(
+  it("never gives a just-published artifact an expiry in the past, or under 7 days", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 7, max: 3650 }),
         fc.integer({ min: 0, max: 2 * NOW }),
@@ -212,8 +212,8 @@ describe("the expiry cap", () => {
     );
   });
 
-  it("never puts a deadline before the maximum takes effect", () => {
-    fc.assert(
+  it("never puts a deadline before the maximum takes effect", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 7, max: 3650 }),
         fc.integer({ min: 0, max: 2 * NOW }),
@@ -440,8 +440,8 @@ describe("comment retention (decision 0023)", () => {
     expect(threadClock({ state: "open", lastActivity: NOW, leftCurrent: null })).toBe(NOW);
   });
 
-  it("never puts a deadline before the rule takes effect or within the move notice", () => {
-    fc.assert(
+  it("never puts a deadline before the rule takes effect or within the move notice", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 30, max: 3650 }),
         fc.integer({ min: 0, max: 2 * NOW }),

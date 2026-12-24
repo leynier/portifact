@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   HIGHLIGHT_LIMITS,
@@ -80,8 +80,8 @@ describe("code highlighting", () => {
     expect(code?.text).toBe("<style>a { color: red }</style><script>let x = 1</script>\n");
   });
 
-  it("never changes the text and writes only token spans, for any code", () => {
-    fc.assert(
+  it("never changes the text and writes only token spans, for any code", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...LANGUAGES),
         fc.string({ maxLength: 200 }),

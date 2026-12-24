@@ -102,8 +102,7 @@ async function verifiedDomains(global: GlobalDb, workspaceId: string): Promise<s
 // The identity provider's answers --------------------------------------------------------------
 
 export type Fetched =
-  | { ok: true; value: unknown }
-  | { ok: false; problem: SsoDiscoveryProblem; status?: number };
+  { ok: true; value: unknown } | { ok: false; problem: SsoDiscoveryProblem; status?: number };
 
 /** Reads at most `limit` bytes of a body as text, or null when it is longer. */
 async function readBounded(response: Response, limit: number): Promise<string | null> {

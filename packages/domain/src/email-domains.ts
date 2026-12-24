@@ -294,9 +294,7 @@ export function recheckDueBefore(now: number): number {
 }
 
 export type RecheckOutcome =
-  | { kind: "ok" }
-  | { kind: "missed"; failedChecks: number }
-  | { kind: "remove" };
+  { kind: "ok" } | { kind: "missed"; failedChecks: number } | { kind: "remove" };
 
 /** What a re-check does: a found record resets the count, the last allowed miss removes it. */
 export function recheckOutcome(failedChecks: number, found: boolean): RecheckOutcome {

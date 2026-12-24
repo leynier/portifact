@@ -141,9 +141,7 @@ export function checkWebhookUrl(
 
 /** How one attempt ended, from the receiver's answer or the error that stopped it. */
 export type AttemptResult =
-  | { kind: "status"; status: number }
-  | { kind: "timeout" }
-  | { kind: "network" };
+  { kind: "status"; status: number } | { kind: "timeout" } | { kind: "network" };
 
 export interface AttemptVerdict {
   outcome: "delivered" | "failed";

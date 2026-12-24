@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   clientIp,
@@ -153,8 +153,8 @@ describe("normalizing an allowlist", () => {
     });
   });
 
-  it("is idempotent", () => {
-    fc.assert(
+  it("is idempotent", async () => {
+    await fc.assert(
       fc.property(fc.array(rangeArbitrary(), { minLength: 1, maxLength: 20 }), (written) => {
         const once = normalizeIpRanges(written);
         if (!once.ok) return;
@@ -181,8 +181,8 @@ describe("matching", () => {
     expect(ipAllowed(ip, ranges)).toBe(allowed);
   });
 
-  it("admits every address of a range and none just outside it", () => {
-    fc.assert(
+  it("admits every address of a range and none just outside it", async () => {
+    await fc.assert(
       fc.property(fc.ipV4(), fc.integer({ min: 1, max: 32 }), (address, prefix) => {
         const range = parseIpRange(`${address}/${prefix}`);
         if (!range.ok) throw new Error("a generated range parses");
@@ -201,8 +201,8 @@ describe("matching", () => {
     );
   });
 
-  it("matches IPv6 ranges the same way", () => {
-    fc.assert(
+  it("matches IPv6 ranges the same way", async () => {
+    await fc.assert(
       fc.property(fc.ipV6(), fc.integer({ min: 1, max: 128 }), (address, prefix) => {
         const range = parseIpRange(`${address}/${prefix}`);
         // Mapped IPv4 is written as IPv4 instead.

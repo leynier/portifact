@@ -6,12 +6,7 @@
 import { Inflate } from "fflate";
 
 export type ZipErrorReason =
-  | "not_zip"
-  | "unsupported"
-  | "encrypted"
-  | "symlink"
-  | "special_file"
-  | "corrupt";
+  "not_zip" | "unsupported" | "encrypted" | "symlink" | "special_file" | "corrupt";
 
 export class ZipError extends Error {
   constructor(

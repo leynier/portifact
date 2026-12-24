@@ -1,5 +1,5 @@
 import { AnnotationTarget, ElementAnchor, isSafeSelector } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { AnchorDocument } from "./document.ts";
 import type { AnchorElement } from "./dom.ts";
@@ -118,7 +118,7 @@ describe("createElementAnchor", () => {
     });
   });
 
-  it("only produces safe selectors that find exactly their element", () => {
+  it("only produces safe selectors that find exactly their element", async () => {
     const element = (children: fc.Arbitrary<string[]>) =>
       fc
         .record({
@@ -141,7 +141,7 @@ describe("createElementAnchor", () => {
         element(fc.array(tie("node"), { maxLength: 3, depthIdentifier: "tree" })),
       ),
     })).node;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(tree, { minLength: 1, maxLength: 4 }), fc.nat(), (nodes, pick) => {
         const { body } = page(nodes.join(""));
         const elements = query(body, "*");

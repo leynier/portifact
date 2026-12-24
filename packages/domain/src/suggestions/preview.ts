@@ -347,8 +347,7 @@ export type PreviewReason = (typeof PREVIEW_REASONS)[number];
 
 /** A built preview, or why there is none for this page. */
 export type PreviewResult =
-  | { state: "ready"; document: string }
-  | { state: "unavailable"; reason: PreviewReason };
+  { state: "ready"; document: string } | { state: "unavailable"; reason: PreviewReason };
 
 /**
  * `style` declarations for a preview: the element's own declarations of other properties kept,

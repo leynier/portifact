@@ -1,5 +1,5 @@
 import { TRAFFIC_LIMITS } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   chargedBytes,
@@ -27,8 +27,8 @@ describe("trafficCycle", () => {
     });
   });
 
-  it("always contains the instant and starts where the previous one resets", () => {
-    fc.assert(
+  it("always contains the instant and starts where the previous one resets", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 4_102_444_800_000 }), (now) => {
         const cycle = trafficCycle(now);
         return (

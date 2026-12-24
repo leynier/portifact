@@ -2,11 +2,7 @@ import type { ErrorCode } from "@portifact/contracts";
 
 /** Why an anchor could not be created from a selection. */
 export type CreateFailure =
-  | "invalid_range"
-  | "outside_root"
-  | "empty_selection"
-  | "quote_too_long"
-  | "no_selector";
+  "invalid_range" | "outside_root" | "empty_selection" | "quote_too_long" | "no_selector";
 
 export type CreateResult<T> =
   | { ok: true; value: T }

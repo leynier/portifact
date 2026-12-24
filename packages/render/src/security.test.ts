@@ -1,6 +1,6 @@
 // Hostile input: the rendered Markdown must never execute script, load what the policy forbids or
 // carry markup the author wrote as raw HTML (docs/security.md, "Untrusted content").
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { TOKEN_CLASSES } from "./highlight.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -194,7 +194,7 @@ describe("hostile Markdown", () => {
     });
   });
 
-  it("never produces markup outside the allowlist for random hostile input", () => {
+  it("never produces markup outside the allowlist for random hostile input", async () => {
     const pieces = [
       ...VECTORS,
       "<",
@@ -246,7 +246,7 @@ describe("hostile Markdown", () => {
       "\u0000",
       " ",
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(...pieces), { maxLength: 40 }),
         fc.boolean(),

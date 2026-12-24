@@ -12,7 +12,7 @@ import {
   PlanName,
   PlanOverrides,
 } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pinsLapse } from "./lifecycle.ts";
 import {
@@ -365,7 +365,7 @@ describe("the previous release's rule", () => {
     };
   }
 
-  it("is unchanged for rows without a grace (outside a natural expiry's 60 days)", () => {
+  it("is unchanged for rows without a grace (outside a natural expiry's 60 days)", async () => {
     const record = fc.record({
       plan: fc.constantFrom("free", "pro", "team", "enterprise", "bogus"),
       seats: fc.oneof(fc.integer({ min: -2, max: 50 }), fc.constant(1.5)),
@@ -382,7 +382,7 @@ describe("the previous release's rule", () => {
       ),
       grace: fc.constant(null),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.option(record), (value) => {
         // Artifact data's limits (decision 0026) came later and are not part of that rule.
         const { data, ...rest } = entitlements(value, NOW);
@@ -471,8 +471,8 @@ const recordArb = fc.record({
 });
 
 describe("properties", () => {
-  it("during a grace no retention value is below the previous plan's, and no new feature is granted", () => {
-    fc.assert(
+  it("during a grace no retention value is below the previous plan's, and no new feature is granted", async () => {
+    await fc.assert(
       fc.property(
         recordArb,
         fc.option(recordArb, { nil: null }),
@@ -499,8 +499,8 @@ describe("properties", () => {
     );
   });
 
-  it("after a grace the owner reads exactly as its plan", () => {
-    fc.assert(
+  it("after a grace the owner reads exactly as its plan", async () => {
+    await fc.assert(
       fc.property(recordArb, fc.option(recordArb, { nil: null }), (before, after) => {
         const afterRecord = after && { ...after, validUntil: null };
         const { next } = changed(before, afterRecord, NOW);
@@ -512,7 +512,7 @@ describe("properties", () => {
     );
   });
 
-  it("compacting never shortens a value's hold", () => {
+  it("compacting never shortens a value's hold", async () => {
     const slotArb = fc.record({
       plan: planArb,
       reason: fc.constantFrom("lowered" as const, "removed" as const, "expired" as const),
@@ -527,7 +527,7 @@ describe("properties", () => {
       }),
       features: fc.subarray([...PLAN_FEATURES]),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(slotArb, { maxLength: 14 }),
         fc.integer({ min: 0, max: 90 }),
@@ -548,8 +548,8 @@ describe("properties", () => {
     );
   });
 
-  it("a hold made from a plan covers that plan", () => {
-    fc.assert(
+  it("a hold made from a plan covers that plan", async () => {
+    await fc.assert(
       fc.property(recordArb, (record) => {
         const owner = entitlements({ ...record, validUntil: null }, NOW);
         expect(coversSlot(owner, graceSlotOf(owner, "lowered", NOW))).toBe(true);
@@ -611,8 +611,8 @@ describe("the forecast of overlapping holds", () => {
     expect(graceHoldEndDrops(record, later)).toBe(true);
   });
 
-  it("matches the retention in force on either side of every step, for any plans and holds", () => {
-    fc.assert(
+  it("matches the retention in force on either side of every step, for any plans and holds", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(planArb, fc.integer({ min: 0, max: 59 })), {
           minLength: 1,

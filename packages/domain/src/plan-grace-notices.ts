@@ -149,9 +149,7 @@ export function graceNoticeDue(
 
 /** What a `plan_grace_notice` job does when it runs (`graceNoticeCheck`). */
 export type GraceNoticeCheck =
-  | { status: "send"; slot: GraceSlot }
-  | { status: "wait" }
-  | { status: "moot" };
+  { status: "send"; slot: GraceSlot } | { status: "wait" } | { status: "moot" };
 
 /**
  * Whether a `plan_grace_notice` job sends when it runs: the grace still holds its hold, it still

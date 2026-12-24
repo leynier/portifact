@@ -21,13 +21,7 @@ import { createFakeApi, type FakeApiState, type Reply, scopeFor } from "./fake-a
 import { changeScope, createFakeChanges, type FakeChangeState } from "./fake-changes.ts";
 
 export type PollOutcome =
-  | "pending"
-  | "slow_down"
-  | "approve"
-  | "denied"
-  | "expired"
-  | "server_error"
-  | "invalid_client";
+  "pending" | "slow_down" | "approve" | "denied" | "expired" | "server_error" | "invalid_client";
 
 export interface RecordedRequest {
   method: string;

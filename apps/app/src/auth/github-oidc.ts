@@ -99,8 +99,7 @@ async function keySet(fetch: SsoFetch, now: number, fresh: boolean): Promise<JSO
 }
 
 export type GitHubVerification =
-  | { ok: true; claims: GitHubClaims }
-  | { ok: false; reason: GitHubRefusal };
+  { ok: true; claims: GitHubClaims } | { ok: false; reason: GitHubRefusal };
 
 /**
  * Verifies an ID token for `audience` and returns the claims a rule needs. Every failure is a

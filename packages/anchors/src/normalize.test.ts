@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { NormalizedText, normalizeText, normalizeWithMap } from "./normalize.ts";
 
@@ -69,8 +69,8 @@ describe("normalizeText", () => {
     expect(normalizeText(` ${family} `)).toBe(family);
   });
 
-  it("is idempotent, NFC and leaves only single inner spaces", () => {
-    fc.assert(
+  it("is idempotent, NFC and leaves only single inner spaces", async () => {
+    await fc.assert(
       fc.property(tricky, (raw) => {
         const once = normalizeText(raw);
         expect(normalizeText(once)).toBe(once);
@@ -91,8 +91,8 @@ describe("normalizeWithMap", () => {
     expect(Array.from(rawEnd)).toEqual([3, 4, 6, 8, 10]);
   });
 
-  it("produces monotonic ranges whose raw text normalizes to each code point", () => {
-    fc.assert(
+  it("produces monotonic ranges whose raw text normalizes to each code point", async () => {
+    await fc.assert(
       fc.property(tricky, (raw) => {
         const { text, rawStart, rawEnd } = normalizeWithMap(raw);
         const codePoints = Array.from(text.value);
@@ -136,8 +136,8 @@ describe("NormalizedText", () => {
     expect(NormalizedText.from("aaa").occurrences("aa", 10)).toEqual([0, 1]);
   });
 
-  it("round-trips code point offsets for any text", () => {
-    fc.assert(
+  it("round-trips code point offsets for any text", async () => {
+    await fc.assert(
       fc.property(tricky, fc.nat(), (raw, seed) => {
         const value = NormalizedText.from(raw);
         const offset = seed % (value.length + 1);

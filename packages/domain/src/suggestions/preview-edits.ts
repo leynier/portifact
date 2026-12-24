@@ -50,9 +50,7 @@ export type ElementEdit = StyleEdit | StructureEdit;
  * selector budget (`SELECTOR_LIMITS`).
  */
 export type ElementPreviewRefusal =
-  | "element_not_found"
-  | "structure_conflict"
-  | "preview_too_large";
+  "element_not_found" | "structure_conflict" | "preview_too_large";
 
 /** Whether `node` is `ancestor` or inside it. */
 function within(node: P5Node, ancestor: P5Node): boolean {

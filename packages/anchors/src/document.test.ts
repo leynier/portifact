@@ -1,5 +1,5 @@
 import { AnnotationTarget, TextAnchor } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { AnchorDocument } from "./document.ts";
 import type { DomRange } from "./dom.ts";
@@ -215,7 +215,7 @@ describe("AnchorDocument text", () => {
     });
   });
 
-  it("resolves any selection it anchored back to a range with the same text", () => {
+  it("resolves any selection it anchored back to a range with the same text", async () => {
     const inline = fc.oneof(
       fc
         .string({ unit: "grapheme", minLength: 1, maxLength: 12 })
@@ -231,7 +231,7 @@ describe("AnchorDocument text", () => {
     });
     const escapeHtml = (value: string) =>
       value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(block, { minLength: 1, maxLength: 5 }),
         fc.nat(),

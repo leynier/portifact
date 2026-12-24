@@ -1,5 +1,5 @@
 import { PLANS } from "@portifact/contracts";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type AccountUsage,
@@ -88,8 +88,8 @@ describe("checkPublish", () => {
     });
   });
 
-  it("never lets reservations push storage past the account limit", () => {
-    fc.assert(
+  it("never lets reservations push storage past the account limit", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 1, max: 400_000_000 }), { minLength: 1, maxLength: 30 }),
         (sizes) => {

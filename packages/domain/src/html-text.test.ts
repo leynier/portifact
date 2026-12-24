@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { htmlText } from "./html-text.ts";
 
@@ -65,8 +65,8 @@ describe("htmlText", () => {
     );
   });
 
-  it("never returns the content of a hidden element, whatever surrounds it", () => {
-    fc.assert(
+  it("never returns the content of a hidden element, whatever surrounds it", async () => {
+    await fc.assert(
       fc.property(
         fc.string(),
         fc.string(),
@@ -80,9 +80,9 @@ describe("htmlText", () => {
     );
   });
 
-  it("never returns text inside script, style or template, whatever the body holds", () => {
+  it("never returns text inside script, style or template, whatever the body holds", async () => {
     const pieces = ["<", "/", ">", "!--", "-->", "x", " ", "script", "style", "template", '"', "'"];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom("script", "style", "template"),
         fc.constantFrom("", "/", ' src="/a.js"/', " type=x"),
@@ -99,8 +99,8 @@ describe("htmlText", () => {
     );
   });
 
-  it("never returns an attribute value or a comment", () => {
-    fc.assert(
+  it("never returns an attribute value or a comment", async () => {
+    await fc.assert(
       fc.property(
         fc.string().map((s) => s.replace(/["<>]/g, "")),
         (value) => {
@@ -111,8 +111,8 @@ describe("htmlText", () => {
     );
   });
 
-  it("keeps plain text as it is, white space collapsed", () => {
-    fc.assert(
+  it("keeps plain text as it is, white space collapsed", async () => {
+    await fc.assert(
       fc.property(
         fc.string().filter((s) => !/[<&]/.test(s)),
         (plain) => {
@@ -122,7 +122,7 @@ describe("htmlText", () => {
     );
   });
 
-  it("never throws, never exceeds the cap and leaves no tag-like markup from hostile input", () => {
+  it("never throws, never exceeds the cap and leaves no tag-like markup from hostile input", async () => {
     const hostile = fc.array(
       fc.constantFrom(
         "<",
@@ -149,7 +149,7 @@ describe("htmlText", () => {
       ),
       { maxLength: 200 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(hostile, fc.integer({ min: 1, max: 300 }), (pieces, max) => {
         const out = htmlText(pieces.join(""), max);
         expect(out.text.length).toBeLessThanOrEqual(max);

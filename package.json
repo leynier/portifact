@@ -17,13 +17,13 @@
       "@testing-library/react": "^16.0.0",
       "@types/css-tree": "^3.2.0",
       "@types/node": "^26.6.12",
-      "@types/react": "^19.3.3",
+      "@types/react": "^19.3.4",
       "@types/react-dom": "^19.0.0",
       "@vitest/coverage-istanbul": "^5.1.2",
       "axe-core": "^4.14.1",
       "css-tree": "^3.1.0",
       "happy-dom": "^21.0.4",
-      "lucide-react": "^1.89.0",
+      "lucide-react": "^1.94.0",
       "react": "^19.0.0",
       "react-dom": "^19.0.0",
       "typescript": "^7.0.0",
@@ -53,14 +53,14 @@
     "build": "turbo run build"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@semantic-release/exec": "^7.0.0",
     "@semantic-release/git": "^11.0.0",
     "@types/bun": "^1.4.5",
     "@types/node": "catalog:",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "semantic-release": "^25.0.9",
-    "turbo": "^2.11.14",
+    "turbo": "^2.11.17",
     "typescript": "catalog:"
   }
 }
