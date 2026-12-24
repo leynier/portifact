@@ -1,8 +1,8 @@
 // The spike's object reads the real clock on some paths (a fence, an erasure chunk's charge, the
-// pending reads' flush), while the tests pass a fixed `NOW` to commands. With the real clock the
-// two agree only on the day `NOW` names: the suite passed on 2026-11-12 and failed from the next
-// UTC midnight. Every test therefore starts with the date pinned a few hours after `NOW`, still
-// advancing with real time; a test that sets its own date keeps doing so.
+// pending reads' flush), while the tests pass a fixed `NOW` (noon UTC of the day they run) to
+// commands, and the two must agree on the day even when a run crosses midnight. Every test
+// therefore starts with the date pinned a few hours after `NOW`, still advancing with real time; a
+// test that sets its own date keeps doing so.
 import { afterEach, beforeEach, vi } from "vitest";
 import { NOW } from "./harness.ts";
 

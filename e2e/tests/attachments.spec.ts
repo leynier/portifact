@@ -209,6 +209,7 @@ test("a reader sees and downloads their own file, and a reader who cannot see th
 test("a screenshot is one frame of the browser's screen capture, shown before it is posted", async ({
   page,
   context,
+  browserName,
 }) => {
   const owner = await createUser("Owner");
   const { artifactId } = await publish({
@@ -273,6 +274,8 @@ test("a screenshot is one frame of the browser's screen capture, shown before it
   // One capture, and its tracks stopped once the frame was taken.
   expect(captures).toEqual({ count: 1, stopped: 1 });
   await expect(sidebar.getByText(/Uploaded when you post/)).toBeVisible();
+  // The upload itself needs request bodies (see the top of this file).
+  if (browserName === "webkit") return;
   await sidebar.getByRole("textbox", { name: "Comment" }).fill("What I see");
   await sidebar.getByRole("button", { name: "Post comment" }).click();
   await expect(sidebar.getByRole("img", { name: /^screenshot\.(png|jpg)$/ })).toBeVisible();

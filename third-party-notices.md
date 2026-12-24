@@ -8610,7 +8610,7 @@ THE SOFTWARE.
 ### package-manager-detector
 
 - License: MIT
-- Source: https://github.com/antfu-collective/package-manager-detector
+- Source: https://github.com/made-in-common/package-manager-detector
 
 LICENSE:
 
