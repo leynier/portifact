@@ -134,6 +134,9 @@ jobs:
   deploy:
     name: deploy
     needs: release
+    # A condition of its own: without one GitHub also skips this job when `compile`, two jobs back, was
+    # skipped, which is every push without a release.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     environment: production
     permissions:
