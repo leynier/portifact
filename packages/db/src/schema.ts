@@ -510,8 +510,7 @@ export const versions = sqliteTable(
     uniqueIndex("versions_artifact_number_idx").on(t.artifactId, t.number),
     // Previous versions only, for the pruning scan.
     index("versions_superseded_idx").on(t.supersededAt).where(sql`${t.supersededAt} is not null`),
-    // An artifact's committed versions, counted for every row of the artifact list; without it
-    // the planner may walk every committed version through `versions_state_expires_idx`.
+    // An artifact's committed versions (the account export, the admin panel and maintenance).
     index("versions_artifact_state_idx").on(t.artifactId, t.state),
     check("versions_bytes_nonnegative", sql`${t.publishedBytes} >= 0 and ${t.sourceBytes} >= 0`),
   ],
