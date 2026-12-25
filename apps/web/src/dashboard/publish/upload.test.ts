@@ -235,7 +235,9 @@ describe("uploadObjects", () => {
     expect(stored.size).toBe(60);
     expect(refused).toBeGreaterThan(0);
     expect(refused).toBeLessThanOrEqual(12);
-    expect(run.onProgress.mock.lastCall?.[0]).toMatchObject({ sentBytes: 18_000, doneObjects: 60 });
+    expect(run.onProgress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sentBytes: 18_000, doneObjects: 60 }),
+    );
   });
 
   it("stops with a cancellation when its signal aborts", async () => {
