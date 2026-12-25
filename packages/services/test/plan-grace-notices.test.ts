@@ -1367,12 +1367,23 @@ describe("a hold whose last warning cannot be scheduled", () => {
     expect((await holdOf(due.id))?.until).toBe(NOW + 3 * DAY);
   });
 
-  it("changes nothing while the scan works", async () => {
-    const owner = await user();
+  it("gives a warning that is late its three days, and changes no other hold", async () => {
+    // One day was left and nobody was told, though the scan works: a day's notice is not enough.
+    const late = await user();
     const until = NOW + DAY;
-    await holding(owner.id, [slot(until - PLAN_GRACE_MS, until)]);
-    expect(await scheduleGraceNoticesOrHold(db(), NOW)).toEqual({ scheduled: 1 });
-    expect((await holdOf(owner.id))?.until).toBe(until);
+    await holding(late.id, [slot(until - PLAN_GRACE_MS, until)]);
+    const inTime = await user();
+    const due = NOW + 3 * DAY;
+    await holding(inTime.id, [slot(due - PLAN_GRACE_MS, due)]);
+    expect(await scheduleGraceNoticesOrHold(db(), NOW)).toEqual({ scheduled: 2 });
+    for (const owner of [late, inTime]) {
+      expect((await holdOf(owner.id))?.until).toBe(due);
+      const { graceNotifier, sent } = fakeNotifier();
+      expect(await run(await onlyJob(owner.id), NOW + MINUTE, graceNotifier)).toBe("done");
+      expect(sent.map((notice) => [notice.moment, notice.until])).toEqual([["three_days", due]]);
+    }
+    expect(await retentionJobs(late.id)).toHaveLength(1);
+    expect(await retentionJobs(inTime.id)).toHaveLength(0);
   });
 
   it("goes on past an owner whose hold cannot be moved, and never hides the scan's error", async () => {
@@ -1400,9 +1411,10 @@ describe("a hold whose last warning cannot be scheduled", () => {
     const until = NOW + DAY;
     await holding(ws.id, [teamSlot(until - PLAN_GRACE_MS, until)]);
     await eu().db.delete(schema.outbox);
+    // The scan of the emails cannot read where it stopped; the move does not need it.
     const dead = regionsFromEnv({
       ...env,
-      DB_EU: failing(env.DB_EU, /insert into "outbox"/, 1),
+      DB: failing(env.DB, /"maintenance_cursors"/, Number.POSITIVE_INFINITY),
     }).get("eu").db;
     await expect(scheduleGraceNoticesOrHold(dead, NOW, "eu")).rejects.toThrow();
     expect((await holdOf(ws.id))?.until).toBe(NOW + 3 * DAY);
@@ -1440,8 +1452,10 @@ describe("a hold whose last warning cannot be scheduled", () => {
       }
     });
     for (const id of healthy) {
-      expect((await onlyJob(id)).payload).toMatchObject({ moment: "three_days", until });
-      expect((await holdOf(id))?.until).toBe(until);
+      // With one day left it moves first, so its warning gives three days.
+      const moved = NOW + 3 * DAY;
+      expect((await onlyJob(id)).payload).toMatchObject({ moment: "three_days", until: moved });
+      expect((await holdOf(id))?.until).toBe(moved);
       expect(await unannounced(id)).toHaveLength(0);
     }
     expect(await jobsFor(bad)).toHaveLength(0);
@@ -1730,5 +1744,101 @@ describe("a last warning the email provider does not accept", () => {
     }
     expect(sent.map((notice) => notice.until)).toEqual([NOW + 4 * DAY + HOUR]);
     expect((await marksOf(ws.id))[0]).not.toHaveProperty("pending");
+  });
+});
+
+describe("a workspace whose admins the provider treats differently", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A workspace whose last warning is scheduled, and its admins in the order they are asked. */
+  async function warning(count: number) {
+    const people = await Promise.all(Array.from({ length: count }, (_, i) => user(`A${i}`)));
+    const admins = people.sort((a, b) => (a.id < b.id ? -1 : 1));
+    const [first, ...others] = admins as [(typeof admins)[0], ...typeof admins];
+    const ws = value(
+      await createWorkspace(regions().global, {
+        slug: `ws-${crypto.randomUUID().slice(0, 8)}`,
+        name: "WS",
+        adminUserId: first.id,
+        now: NOW,
+      }),
+    );
+    for (const other of others) {
+      await regions()
+        .global.insert(schema.workspaceMembers)
+        .values({ workspaceId: ws.id, userId: other.id, role: "admin", updatedAt: NOW });
+    }
+    const until = NOW + 3 * DAY;
+    await holding(ws.id, [slot(until - PLAN_GRACE_MS, until)]);
+    await scheduleGraceNoticesOrHold(db(), NOW);
+    return { ws, admins: admins.map((admin) => admin.email), until };
+  }
+  /** Refuses these addresses with an ordinary error, and keeps who was asked and who got it. */
+  function choosy(refuses: (to: string) => boolean) {
+    const asked: string[] = [];
+    const got: string[] = [];
+    const graceNotifier: GraceNotifier = {
+      async send({ to }) {
+        asked.push(to);
+        if (refuses(to)) throw new Error("email delivery failed");
+        got.push(to);
+      },
+    };
+    return { graceNotifier, asked, got };
+  }
+
+  it("tells the second when the first is refused, and the warning is then given", async () => {
+    const { ws, admins, until } = await warning(3);
+    const { graceNotifier, asked, got } = choosy((to) => to === admins[0]);
+    expect(await run(await onlyJob(ws.id), NOW + MINUTE, graceNotifier)).toBe("done");
+    expect(asked).toEqual(admins);
+    expect(got).toEqual(admins.slice(1));
+    expect(await jobsFor(ws.id)).toHaveLength(0);
+    expect((await marksOf(ws.id))[0]).not.toHaveProperty("pending");
+    // Told in time, so the hold ends on the date they were given, and nobody is asked again.
+    for (let at = NOW + 6 * HOUR; at < until; at += 6 * HOUR) {
+      await scheduleGraceNoticesOrHold(db(), at);
+    }
+    expect((await planRow(ws.id))?.grace).toContain(`"until":${until}`);
+    expect(await jobsFor(ws.id)).toHaveLength(0);
+  });
+
+  it("asks everyone and puts the job back once when nobody got it", async () => {
+    const { ws, admins } = await warning(3);
+    const job = await onlyJob(ws.id);
+    const nobody = choosy(() => true);
+    await expect(run(job, NOW + MINUTE, nobody.graceNotifier)).rejects.toThrow(
+      "email delivery failed",
+    );
+    expect(nobody.asked).toEqual(admins);
+    const back = await onlyJob(ws.id);
+    expect(back.payload).toEqual(job.payload);
+    expect((await marksOf(ws.id))[0]).toHaveProperty("pending");
+    const { graceNotifier, got } = choosy(() => false);
+    expect(await run(back, NOW + 2 * MINUTE, graceNotifier)).toBe("done");
+    expect(got).toEqual(admins);
+  });
+
+  it("never asks again one who got it, however often the others are tried", async () => {
+    const { ws, admins } = await warning(3);
+    // Room for two more emails: the third admin waits for capacity.
+    await recordEmailsSent(regions().global, NOW, NOTICE_EMAILS_PER_CYCLE - 2);
+    const first = choosy(() => false);
+    expect(await run(await onlyJob(ws.id), NOW + MINUTE, first.graceNotifier)).toBe("done");
+    expect(first.got).toEqual(admins.slice(0, 2));
+    await env.DB.exec("DELETE FROM email_counters");
+    const later = choosy(() => true);
+    for (let tries = 1; tries <= 3; tries += 1) {
+      const at = NOW + tries * 2 * HOUR;
+      await expect(run(await onlyJob(ws.id), at, later.graceNotifier)).rejects.toThrow();
+    }
+    expect(later.asked).toEqual(Array(3).fill(admins[2]));
+    const last = choosy(() => false);
+    expect(await run(await onlyJob(ws.id), NOW + 8 * HOUR, last.graceNotifier)).toBe("done");
+    expect(last.got).toEqual([admins[2]]);
   });
 });
