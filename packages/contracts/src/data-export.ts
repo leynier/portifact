@@ -35,7 +35,7 @@ export const EXPORT_MANIFEST_FILE = "manifest.json";
 /**
  * Why something a space holds is not in the export: the caller may not read it (`forbidden`,
  * `plan_required`), it is gone (`not_found`: deleted or being purged while the export ran), or
- * the server asked to wait (`rate_limited`: a later run completes it, so the export exits 1).
+ * the server asked to wait (`rate_limited`: a later run completes it, so the export exits 8).
  */
 export const ExportSkipReason = z.enum(["forbidden", "plan_required", "not_found", "rate_limited"]);
 export type ExportSkipReason = z.infer<typeof ExportSkipReason>;
