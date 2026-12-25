@@ -44,6 +44,7 @@ import {
   recheckEmailDomains,
   reconcileStorage,
   recordEmailEvent,
+  relayFollowUps,
   relayOutbox,
   rewrapAuditStreamKeys,
   rewrapIntegrationKeys,
@@ -54,6 +55,7 @@ import {
   stopWebhooksWhileOff,
   sweepDataAudit,
   webhookKeys,
+  writesFollowUps,
 } from "@portifact/services";
 import { type AnalyticsEnv, analyticsFromEnv, type Fetcher } from "./analytics.ts";
 import { type NotifierEnv, notifierFromEnv, runBudget } from "./budget.ts";
@@ -408,6 +410,8 @@ export async function runQueue(
   const webhooks = await webhookDepsFromEnv(env, fetcher);
   const auditStreams = auditStreamDepsFromWebhooks(webhooks);
   const issues = await issueDepsFromEnv(env, fetcher);
+  /** The regions whose outbox may hold a follow-up a job of this batch wrote. */
+  const followUps = new Set<Region>();
   const run = async (message: Message<unknown>) => {
     const parsed = JobMessage.safeParse(message.body);
     if (!parsed.success) {
@@ -442,6 +446,7 @@ export async function runQueue(
       } else {
         message.ack();
       }
+      if (outcome === "done" && writesFollowUps(parsed.data.topic)) followUps.add(handles.region);
       logEvent("log", "job", {
         id: parsed.data.id,
         topic: parsed.data.topic,
@@ -467,6 +472,14 @@ export async function runQueue(
   };
   const deliveries = Promise.all(batch.messages.filter(isDelivery).map(run));
   for (const message of batch.messages.filter((m) => !isDelivery(m))) await run(message);
+  for (const region of followUps) {
+    try {
+      await relayFollowUps(regions.get(region).db, env.JOBS, now, region);
+    } catch (error) {
+      // Only a head start: the rows wait for the next minute's relay, as they always did.
+      logEvent("error", "outbox_follow_up_failed", { region, error: errorLabel(error) });
+    }
+  }
   await deliveries;
 }
 

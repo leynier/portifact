@@ -943,7 +943,9 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
         return { messageId: crypto.randomUUID() };
       },
     } as unknown as SendEmail;
-    const jobsEnv = { ...env, EMAIL: captured } as unknown as JobsEnv;
+    // Follow-up rows stay in the outbox, where the next round finds them.
+    const JOBS = { sendBatch: async () => {} };
+    const jobsEnv = { ...env, EMAIL: captured, JOBS } as unknown as JobsEnv;
     const ran: { region: Region; topic: string; acked: boolean }[] = [];
     for (let round = 0; round < 5; round += 1) {
       const before = ran.length;

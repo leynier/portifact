@@ -90,7 +90,7 @@
     ]
   },
   // Produces to the jobs Worker's queue (docs/releasing.md, "Jobs Worker queue"): only a head start
-  // for a job someone waits for on screen (accepting a suggestion, publishing a draft). The jobs
+  // for a job someone waits for (accepting a suggestion, publishing a draft, asking for a review). The jobs
   // Worker's schedule still relays every row, so without this binding they only start later.
   "queues": { "producers": [{ "binding": "JOBS", "queue": "portifact-jobs" }] },
   "r2_buckets": [
