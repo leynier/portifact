@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { LIMITS } from "@portifact/contracts";
 import { axeViolations } from "@portifact/ui/testing";
+import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256OfBlob } from "./publish/hash.ts";
@@ -135,6 +136,79 @@ describe("document editor", () => {
     expect(await screen.findByText("Your text was copied.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Discard your text" }));
     expect(screen.queryByRole("region", { name: "Your unsaved text" })).toBeNull();
+  });
+
+  describe("when the person comes back to the tab", () => {
+    /** The artifact is read again when the window gets the focus back. */
+    const comeBack = async () => {
+      const reads = () =>
+        server.requests.filter((r) => r.method === "GET" && r.path === `/api/v1/artifacts/${ID}`)
+          .length;
+      const before = reads();
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      // The answer reaches the screen before anything is checked.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    };
+    afterEach(() => focusManager.setFocused(undefined));
+
+    it("keeps unsaved text when a version was published meanwhile, and reports it on saving", async () => {
+      renderDashboard(PATH, server);
+      fireEvent.change(await editor(), { target: { value: "mine" } });
+      await seedVersion(server, ID, [{ path: "plan.md", text: "theirs", contentType: MD }]);
+      await comeBack();
+      expect((await editor()).value).toBe("mine");
+      fireEvent.click(screen.getByRole("button", { name: "Save and publish" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("A newer version was published meanwhile");
+      fireEvent.click(
+        within(alert).getByRole("button", { name: "Load the latest version and keep your text" }),
+      );
+      await waitFor(async () => expect((await editor()).value).toBe("theirs"));
+      expect(screen.getByRole("region", { name: "Your unsaved text" }).textContent).toContain(
+        "mine",
+      );
+    });
+
+    it("shows the new version when nothing was typed", async () => {
+      renderDashboard(PATH, server);
+      await editor();
+      await seedVersion(server, ID, [{ path: "plan.md", text: "theirs", contentType: MD }]);
+      await comeBack();
+      await waitFor(async () => expect((await editor()).value).toBe("theirs"));
+    });
+
+    it("keeps unsaved text when the artifact cannot be read again", async () => {
+      renderDashboard(PATH, server);
+      fireEvent.change(await editor(), { target: { value: "mine" } });
+      server.fail("GET", `/api/v1/artifacts/${ID}`, { status: 404, code: "not_found" });
+      await comeBack();
+      expect((await editor()).value).toBe("mine");
+    });
+
+    it("keeps unsaved text when the artifact was archived, and says so", async () => {
+      renderDashboard(PATH, server);
+      fireEvent.change(await editor(), { target: { value: "mine" } });
+      const item = server.artifacts.find((entry) => entry.id === ID);
+      if (item) item.state = "archived";
+      await comeBack();
+      expect((await editor()).value).toBe("mine");
+      expect(screen.getByText(/^This artifact cannot get a new version/)).toBeTruthy();
+    });
+  });
+
+  it("goes on from its own version: what is typed while it saves is kept and saved next", async () => {
+    renderDashboard(PATH, server);
+    fireEvent.change(await editor(), { target: { value: "# Second\n" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and publish" }));
+    fireEvent.change(await editor(), { target: { value: "# Third\n" } });
+    await waitFor(() => expect(status()).toContain("Saved as version 2."));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect((await editor()).value).toBe("# Third\n");
+    fireEvent.click(screen.getByRole("button", { name: "Save and publish" }));
+    await waitFor(() => expect(status()).toContain("Saved as version 3."));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("asks before leaving with unsaved edits, and stays or leaves as chosen", async () => {

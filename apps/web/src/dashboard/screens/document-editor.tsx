@@ -65,6 +65,9 @@ export function DocumentEditorScreen() {
       </Link>
     </p>
   );
+  // The artifact is read again on focus and after every publish. Once the editor is open, nothing
+  // that read says may take it off the page: the text typed in it exists nowhere else.
+  const [opened, setOpened] = useState<string | null>(null);
   if (artifact.isPending) {
     return (
       <>
@@ -73,7 +76,7 @@ export function DocumentEditorScreen() {
       </>
     );
   }
-  if (artifact.isError) {
+  if (artifact.data === undefined) {
     return (
       <>
         {back}
@@ -101,28 +104,35 @@ export function DocumentEditorScreen() {
         title={t("editor.title", { name: current.name })}
         description={t("editor.description")}
       />
-      {blocked ? (
-        <Callout title={blocked} icon={<CircleAlert className="size-5" />} />
-      ) : (
-        <EditorLoader artifact={current} />
-      )}
+      {blocked ? <Callout title={blocked} icon={<CircleAlert className="size-5" />} /> : null}
+      {!blocked || opened === current.id ? (
+        <EditorLoader key={current.id} artifact={current} onOpen={setOpened} />
+      ) : null}
     </>
   );
 }
 
-function EditorLoader({ artifact }: { artifact: ArtifactSummary }) {
+function EditorLoader({
+  artifact,
+  onOpen,
+}: {
+  artifact: ArtifactSummary;
+  onOpen(artifactId: string): void;
+}) {
   const t = useT();
   const { api, storage } = useDashboard();
+  /** The version being edited: a newer one replaces it only when the editor asks (`onVersion`). */
+  const [versionId, setVersionId] = useState(artifact.currentVersionId);
   // The person's text when they loaded the latest version over it, shown beside the new editor.
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const loaded = useQuery({
-    queryKey: documentQuery(artifact.id, artifact.currentVersionId),
+    queryKey: documentQuery(artifact.id, versionId),
     queryFn: async (): Promise<LoadedDocument> => {
-      const versionId = artifact.currentVersionId as string;
-      const manifest = await api.versionManifest(artifact.id, versionId);
+      const version = versionId as string;
+      const manifest = await api.versionManifest(artifact.id, version);
       const download = await api.versionDownload(
         artifact.id,
-        versionId,
+        version,
         "published",
         manifest.entrypoint,
       );
@@ -142,6 +152,12 @@ function EditorLoader({ artifact }: { artifact: ArtifactSummary }) {
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
+  useEffect(() => onOpen(artifact.id), [onOpen, artifact.id]);
+  // Until a version is loaded there is no text to lose, so the newest one is always asked for.
+  const waiting = loaded.data === undefined;
+  useEffect(() => {
+    if (waiting) setVersionId(artifact.currentVersionId);
+  }, [waiting, artifact.currentVersionId]);
   if (loaded.isPending) return <LoadingState label={t("editor.loading")} />;
   if (loaded.isError) {
     return (
@@ -167,6 +183,7 @@ function EditorLoader({ artifact }: { artifact: ArtifactSummary }) {
       loaded={loaded.data}
       unsaved={unsaved}
       onUnsaved={setUnsaved}
+      onVersion={setVersionId}
     />
   );
 }
@@ -176,12 +193,15 @@ function Editor({
   loaded,
   unsaved,
   onUnsaved,
+  onVersion,
 }: {
   artifact: ArtifactSummary;
   loaded: LoadedDocument;
   /** Text kept from before loading the latest version; null when there is none. */
   unsaved: string | null;
   onUnsaved(text: string | null): void;
+  /** Edits this version from now on, dropping what the form holds. */
+  onVersion(versionId: string): void;
 }) {
   const t = useT();
   const announce = useAnnounce();
@@ -191,6 +211,8 @@ function Editor({
   const [preview, setPreview] = useState<{ html: string; source: string } | null>(null);
   /** The text last saved, so leaving right after saving asks nothing. */
   const savedSource = useRef(loaded.source);
+  /** The version the text is based on: the one loaded, then each one saved from here. */
+  const base = useRef(loaded.manifest.id);
 
   const save = useMutation({
     mutationFn: async (source: string) => {
@@ -202,7 +224,7 @@ function Editor({
         type: artifact.type,
         name: artifact.name,
         entrypoint: entry,
-        baseVersionId: loaded.manifest.id,
+        baseVersionId: base.current,
         // The other files (assets and sources) are already stored, so only the text is new.
         files: loaded.manifest.files.map((file) =>
           file.kind === "published" && file.path === entry
@@ -224,6 +246,7 @@ function Editor({
     onMutate: () => announce(t("editor.saving")),
     onSuccess: async (committed, source) => {
       savedSource.current = source;
+      base.current = committed.versionId;
       announce(t("editor.saved", { number: committed.versionNumber }));
       await queryClient.invalidateQueries({ queryKey: ARTIFACTS_QUERY });
       await queryClient.invalidateQueries({ queryKey: versionsQuery(artifact.id) });
@@ -246,7 +269,7 @@ function Editor({
           : undefined,
     },
     onSubmit: async ({ value }) => {
-      if (value.source === loaded.source) {
+      if (value.source === savedSource.current) {
         announce(t("editor.unchanged"));
         return;
       }
@@ -277,9 +300,19 @@ function Editor({
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
   }, []);
-  const loadLatest = () => {
+  // Somebody else published: with nothing typed the editor shows their version, and with unsaved
+  // text it stays as it is, so saving reports the conflict and offers to keep the text.
+  const latest = artifact.currentVersionId;
+  useEffect(() => {
+    const untouched = form.state.values.source === savedSource.current;
+    if (latest && latest !== base.current && untouched) onVersion(latest);
+  }, [latest, form, onVersion]);
+  const loadLatest = async () => {
     onUnsaved(form.state.values.source);
-    void queryClient.invalidateQueries({ queryKey: artifactQuery(artifact.id) });
+    const queryKey = artifactQuery(artifact.id);
+    await queryClient.invalidateQueries({ queryKey });
+    const read = queryClient.getQueryData<ArtifactSummary>(queryKey)?.currentVersionId;
+    if (read) onVersion(read);
   };
   const copyUnsaved = async (text: string) => {
     try {
@@ -337,7 +370,10 @@ function Editor({
                   icon={<CircleAlert className="size-5" />}
                   action={
                     conflict ? (
-                      <Button icon={<RefreshCw className="size-4" />} onClick={loadLatest}>
+                      <Button
+                        icon={<RefreshCw className="size-4" />}
+                        onClick={() => void loadLatest()}
+                      >
                         {t("editor.reload")}
                       </Button>
                     ) : undefined
