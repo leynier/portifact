@@ -134,6 +134,8 @@ export interface LogFields {
   moment?: string;
   error?: ErrorLabel;
   region?: Region | undefined;
+  /** A maintenance scan's name in the run's summary: a key written in the code, never data. */
+  scan?: string;
   /** A queue message's ID. */
   messageId?: string;
   /** Email Service's event ID. */
