@@ -62,6 +62,7 @@ import { hex, objectKey } from "./objects.ts";
 import { ownerEntitlements, ownerPlanRecord } from "./plans.ts";
 import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 import { suggestionVersionJobs } from "./suggestion-versions.ts";
+import { OPEN_UPLOAD_STATES } from "./usage.ts";
 import { markWebhookEvent } from "./webhook-activity.ts";
 
 export { objectKey } from "./objects.ts";
@@ -404,7 +405,11 @@ export async function preparePublish(
     },
     owner.limits,
   );
-  if (!admission.ok) return admission;
+  if (!admission.ok) {
+    return admission.detail === "open_uploads"
+      ? openUploadsRefusal(db, ownerId, input.now, admission.message)
+      : admission;
+  }
 
   // A new artifact starts with the owner's defaults (access, comments, the bar); updates keep
   // the artifact's own policy.
@@ -567,12 +572,11 @@ export async function preparePublish(
       return fail("version_conflict", "Try again.");
     }
     // CHECK constraints guard slots and bytes; a trigger guards the open uploads.
-    if (
-      constraintFailed(error, "CHECK") ||
-      causeIncludes(error, "account_usage_open_uploads_limit")
-    ) {
-      return fail("quota_exceeded", "Your account reached a limit while preparing this publish.");
+    const message = "Your account reached a limit while preparing this publish.";
+    if (causeIncludes(error, "account_usage_open_uploads_limit")) {
+      return openUploadsRefusal(db, ownerId, input.now, message);
     }
+    if (constraintFailed(error, "CHECK")) return fail("quota_exceeded", message);
     throw error;
   }
 
@@ -596,6 +600,30 @@ export async function preparePublish(
     expiresAt,
     uploads: withMultipart(uploads, planned),
   });
+}
+
+/** The refusal of a publish while the owner has as many uploads open as it may. */
+async function openUploadsRefusal(
+  db: Db,
+  ownerId: string,
+  now: number,
+  message: string,
+): Promise<Result<never>> {
+  const u = schema.uploadSessions;
+  const [open] = await db
+    .select({ count: sql<number>`count(*)`, newest: sql<number | null>`max(${u.createdAt})` })
+    .from(u)
+    .where(and(eq(u.ownerId, ownerId), inArray(u.state, OPEN_UPLOAD_STATES)));
+  // One may have closed since the refusal: a slot is free now, however old the others are.
+  const full = Number(open?.count ?? 0) >= LIMITS.concurrentUploads;
+  const newest = full ? Number(open?.newest ?? now) : now;
+  return {
+    ok: false,
+    code: "quota_exceeded",
+    message,
+    detail: "open_uploads",
+    newestUploadSeconds: Math.max(0, Math.floor((now - newest) / 1000)),
+  };
 }
 
 /** The owner's artifact holding a publish key: deleted and purging artifacts hold none. */

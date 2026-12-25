@@ -89,6 +89,8 @@ export const messages = {
     count === 0
       ? `Prepared version ${version}. Every file is already stored, so nothing needs uploading.`
       : `Prepared version ${version}. Uploading ${count} of ${total} ${plural(total, "file", "files")} (${formatBytes(bytes)}).`,
+  waitingForUploads: (minutes: number) =>
+    `Other uploads to this space are still running. Waiting up to ${minutes} minutes for one to finish.`,
   uploaded: (done: number, total: number, bytes: number, totalBytes: number) =>
     `Uploaded ${done} of ${total} (${formatBytes(bytes)} of ${formatBytes(totalBytes)}).`,
   uploadedPart: (path: string, part: number, parts: number, bytes: number, totalBytes: number) =>

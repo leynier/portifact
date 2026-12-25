@@ -2881,9 +2881,27 @@ describe("API and MCP parity for uploads", () => {
     // The account holds at most two open uploads; the third is refused alike.
     await prepareMcp(b, await docManifest("# Open 1"));
     await prepareApi(b, await docManifest("# Open 1b"));
-    const third = await prepareApi(b, await docManifest("# Open 2"));
-    expect(third.body).toMatchObject({ error: { code: "quota_exceeded" } });
+    const third = {
+      ok: false,
+      body: {
+        error: {
+          code: "quota_exceeded",
+          message: "Finish or cancel your other uploads first.",
+          details: { reason: "open_uploads", newestUploadSeconds: expect.any(Number) },
+        },
+      },
+    };
+    expect(await prepareApi(b, await docManifest("# Open 2"))).toEqual(third);
     expect(await prepareMcp(b, await docManifest("# Open 3"))).toEqual(third);
+    // An inline document needs a slot too, and a retry with its key reads the same refusal.
+    const inline = {
+      type: "markdown",
+      name: "Doc",
+      content: "# Open 4",
+      idempotencyKey: "open-uploads-0001",
+    };
+    expect(fromTool(await b.tool("publish_document", inline))).toEqual(third);
+    expect(fromTool(await b.tool("publish_document", inline))).toEqual(third);
   });
 
   it("replays a prepare with the same idempotency key and refuses it for another manifest", async () => {

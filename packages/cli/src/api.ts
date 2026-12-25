@@ -100,7 +100,10 @@ export function downloadApi(
 async function apiError(session: Session, response: Response): Promise<CliError> {
   const body = await readJson(response);
   const parsed = ApiError.safeParse(body);
-  if (parsed.success) return new CliError(parsed.data.error.code, parsed.data.error.message);
+  if (parsed.success) {
+    const { code, message, details } = parsed.data.error;
+    return new CliError(code, message, details);
+  }
   // A token without the scope a route needs is refused before the route runs, in OAuth's shape.
   if (response.status === 403 && isInsufficientScope(body)) {
     return new CliError("forbidden", messages.errors.missingScope);

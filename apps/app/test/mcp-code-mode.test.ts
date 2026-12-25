@@ -185,6 +185,26 @@ describe("run_code", () => {
     expect(text(none)).toBe("Not available in code mode: nope.");
   });
 
+  it("tells a script that a publish was refused for the uploads still open", async () => {
+    const h = createHarness({ env: ON });
+    const client = await connectCode(h, await mcpToken(h, "code-busy@example.test"));
+    const result = await run(
+      client,
+      `async () => {
+        const file = (n) => ({ type: "text", name: "Doc", entrypoint: "index.txt", files: [
+          { path: "index.txt", sha256: String(n).repeat(64), size: 1, contentType: "text/plain" },
+        ] });
+        for (const n of [1, 2, 3]) {
+          await portifact.prepare_upload({ ...file(n), idempotencyKey: "busy-upload-" + n });
+        }
+      }`,
+      ["artifacts:write"],
+    );
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ error: { code: "quota_exceeded" } });
+    expect(text(result)).toContain("open_uploads");
+  });
+
   it("runs a script that publishes and reads, returning only its value", async () => {
     const h = createHarness({ env: ON });
     const client = await connectCode(h, await mcpToken(h, "code-run@example.test"));

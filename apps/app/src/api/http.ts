@@ -3,8 +3,10 @@ import {
   AnnotationThreadView,
   ERROR_STATUS,
   type ErrorCode,
+  type ErrorDetail,
   IdempotencyKey,
   type OAuthScope,
+  type OpenUploadsDetails,
   WorkspaceParam,
 } from "@portifact/contracts";
 import type { RegionalDb } from "@portifact/db";
@@ -33,8 +35,22 @@ export type Guarded = (
   handler: (c: ApiContext, userId: string) => Promise<Response>,
 ) => (c: ApiContext) => Promise<Response>;
 
-export function failure(code: ErrorCode, message: string): StoredResponse {
-  return { status: ERROR_STATUS[code], body: { error: { code, message } } };
+export function failure(
+  code: ErrorCode,
+  message: string,
+  details?: OpenUploadsDetails,
+): StoredResponse {
+  const error = details ? { code, message, details } : { code, message };
+  return { status: ERROR_STATUS[code], body: { error } };
+}
+
+/** The `details` of a refused publish: only an `open_uploads` refusal has them. */
+export function refusalDetails(refusal: {
+  detail?: ErrorDetail;
+  newestUploadSeconds?: number;
+}): OpenUploadsDetails | undefined {
+  if (refusal.detail !== "open_uploads") return undefined;
+  return { reason: refusal.detail, newestUploadSeconds: refusal.newestUploadSeconds ?? 0 };
 }
 
 export function error(c: ApiContext, code: ErrorCode, message: string) {
