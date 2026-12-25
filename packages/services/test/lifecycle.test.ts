@@ -268,6 +268,82 @@ describe("owner lifecycle actions", () => {
   });
 });
 
+describe("two uploads of a new artifact", () => {
+  /** Opens an upload of the artifact with the key "docs": the first one creates it. */
+  async function open(body: string, now = T0) {
+    const prepared = await preparePublish(db(), {
+      userId: OWNER,
+      type: "site",
+      name: "Docs",
+      entrypoint: "index.html",
+      baseVersionId: null,
+      key: "docs",
+      files: await files({ "index.html": body }),
+      now,
+    });
+    if (!prepared.ok) throw new Error(prepared.message);
+    await env.ARTIFACTS.put(`objects/${OWNER}/${await sha256(body)}`, body);
+    return prepared.value;
+  }
+  const commit = (sessionId: string, now = T0) =>
+    commitPublish(db(), env.ARTIFACTS, { userId: OWNER, sessionId, now });
+  const abort = (sessionId: string) => abortPublish(db(), { userId: OWNER, sessionId, now: T0 });
+
+  it("keeps the slot when the abandoned first one expires after the second published", async () => {
+    await open("first");
+    const second = await open("second");
+    expect((await commit(second.sessionId)).ok).toBe(true);
+    expect(await expireUploads(db(), T0 + 2 * DAY)).toEqual({ processed: 1 });
+    expect(await usage()).toMatchObject({ activeArtifacts: 1, openUploads: 0, reservedBytes: 0 });
+    // The archive gives back the slot it still has; a count of 0 would fail its CHECK.
+    expect(await archiveExpired(db(), T0 + 31 * DAY)).toEqual({ processed: 1 });
+    expect(await usage()).toMatchObject({ activeArtifacts: 0 });
+  });
+
+  it("hands the slot over when the first one is cancelled while the second is open", async () => {
+    const first = await open("first");
+    const second = await open("second");
+    expect((await abort(first.sessionId)).ok).toBe(true);
+    expect(await usage()).toMatchObject({ activeArtifacts: 1, openUploads: 1 });
+    expect((await commit(second.sessionId)).ok).toBe(true);
+    expect(await usage()).toMatchObject({ activeArtifacts: 1, openUploads: 0 });
+  });
+
+  it.each([
+    ["the first then the second", [0, 1]],
+    ["the second then the first", [1, 0]],
+  ])("gives the slot back once when both are cancelled, %s", async (_name, order) => {
+    const uploads = [await open("first"), await open("second")];
+    for (const index of order) {
+      const upload = uploads[index];
+      if (upload) expect((await abort(upload.sessionId)).ok).toBe(true);
+    }
+    expect(await usage()).toMatchObject({ activeArtifacts: 0, openUploads: 0, reservedBytes: 0 });
+    expect(await artifact(uploads[0]?.artifactId ?? "")).toBeUndefined();
+  });
+
+  it("gives nothing back when the artifact was published and deleted before the first expires", async () => {
+    await publish({ "index.html": "another" });
+    await open("first");
+    const second = await open("second");
+    expect((await commit(second.sessionId)).ok).toBe(true);
+    expect((await deleteArtifact(db(), env.ARTIFACTS, input(second.artifactId, T0 + 1))).ok).toBe(
+      true,
+    );
+    await expireUploads(db(), T0 + 2 * DAY);
+    expect(await usage()).toMatchObject({ activeArtifacts: 1, openUploads: 0 });
+  });
+
+  it("gives the slot back when the draft was deleted while its upload was open", async () => {
+    const first = await open("first");
+    expect((await deleteArtifact(db(), env.ARTIFACTS, input(first.artifactId, T0 + 1))).ok).toBe(
+      true,
+    );
+    await expireUploads(db(), T0 + 2 * DAY);
+    expect(await usage()).toMatchObject({ activeArtifacts: 0, openUploads: 0 });
+  });
+});
+
 describe("races between requests and jobs", () => {
   it("lets only one of two racing restores take the last active slot", async () => {
     const a = await publish({ "index.html": "<h1>a</h1>" });

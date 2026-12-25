@@ -1005,6 +1005,21 @@ export async function commitPublish(
         updatedAt: input.now,
       })
       .where(and(eq(schema.accountUsage.ownerId, ownerId), switched)),
+    // The first version turns the reserved slot into the active artifact's, whichever upload
+    // reserved it: another one still open (a second publish with the same key) has none to give back.
+    ...(session.baseVersionId === null
+      ? [
+          w
+            .update(schema.uploadSessions)
+            .set({ reservedSlots: 0 })
+            .where(
+              and(
+                otherOpenUploads({ id: session.id, artifactId: session.artifactId, ownerId }),
+                switched,
+              ),
+            ),
+        ]
+      : []),
     w
       .insert(schema.usageEvents)
       .select(sql`select null, ${ownerId}, 'publish', 1, ${input.now} where ${switched}`),
@@ -1268,9 +1283,16 @@ export async function abortPublish(db: RegionalDb, input: CommitInput): Promise<
   );
 }
 
+/** The other uploads of an upload's artifact that are still open, through the owner's index. */
+function otherOpenUploads(session: { id: string; ownerId: string; artifactId: string }): SQL {
+  const u = schema.uploadSessions;
+  return sql`${u.ownerId} = ${session.ownerId} and ${u.state} in ('uploading', 'ready') and ${u.artifactId} = ${session.artifactId} and ${u.id} <> ${session.id}`;
+}
+
 /**
  * Closes an open upload of `ownerId` and releases its reservations, with no role check: for the
- * services' own flows (a failed commit, an expired upload). Idempotent.
+ * services' own flows (a failed commit, an expired upload). A new artifact's slot goes to another
+ * upload of it that is still open, and is given back only with the last one. Idempotent.
  */
 export async function closeUploadSession(
   db: Db,
@@ -1288,16 +1310,25 @@ export async function closeUploadSession(
   // The release reads the reservation from the session only while it is still open, and the
   // session is closed in the same transaction, so concurrent aborts release it exactly once.
   const open = sql`${schema.uploadSessions.id} = ${session.id} and ${schema.uploadSessions.state} in ('uploading', 'ready')`;
+  const slots = sql`coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`;
+  const others = otherOpenUploads(session);
   await db.batch([
     db
       .update(schema.accountUsage)
       .set({
-        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`,
+        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - case when exists (select 1 from ${schema.uploadSessions} where ${others}) then 0 else ${slots} end`,
         reservedBytes: sql`${schema.accountUsage.reservedBytes} - coalesce((select ${schema.uploadSessions.reservedBytes} from ${schema.uploadSessions} where ${open}), 0)`,
         openUploads: sql`${schema.accountUsage.openUploads} - (select count(*) from ${schema.uploadSessions} where ${open})`,
         updatedAt: input.now,
       })
       .where(eq(schema.accountUsage.ownerId, input.ownerId)),
+    // Before this upload closes, while its reservation still reads as open.
+    db
+      .update(schema.uploadSessions)
+      .set({ reservedSlots: sql`${schema.uploadSessions.reservedSlots} + ${slots}` })
+      .where(
+        sql`${schema.uploadSessions.id} = (select ${schema.uploadSessions.id} from ${schema.uploadSessions} where ${others} limit 1)`,
+      ),
     abortMultipartJob(
       db,
       session.id,
