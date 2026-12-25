@@ -15,6 +15,7 @@ import {
   EMPTY_METRICS,
   effectiveProtection,
   type FailedScan,
+  holdAlertKind,
   NO_PROTECTION,
   ok,
   type PlatformMetrics,
@@ -25,9 +26,9 @@ import {
   readMetrics,
   scanAlertKind,
 } from "@portifact/domain";
-import { and, count, desc, eq, gte, inArray, isNull, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, sql, sum } from "drizzle-orm";
 import { emailsSentInCycle } from "./email.ts";
-import { jsonColumn, jsonRows } from "./shapes.ts";
+import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 
 const ROW_ID = "global";
 
@@ -353,9 +354,31 @@ export async function recordScanAlerts(
   failed: readonly FailedScan[],
   now: number,
 ): Promise<void> {
+  await recordAlerts(
+    db,
+    failed.map((scan) => scanAlertKind(scan, now)),
+    now,
+  );
+}
+
+/** Records an alert for each hold about to end without its last warning (`holdAlertKind`). */
+export async function recordHoldAlerts(
+  db: GlobalDb,
+  holds: readonly { ownerId: string; until: number }[],
+  now: number,
+): Promise<void> {
+  await recordAlerts(
+    db,
+    holds.map((hold) => holdAlertKind(hold, now)),
+    now,
+  );
+}
+
+/** Alerts that are not about spend, each kind once per cycle. */
+async function recordAlerts(db: GlobalDb, list: readonly string[], now: number): Promise<void> {
   // Columns in schema order: id, cycle, kind, level, projected, created, notified.
   const cycle = budgetCycle(now).start;
-  for (const kinds of jsonRows(failed.map((scan) => [scanAlertKind(scan, now)]))) {
+  for (const kinds of jsonRows(list.map((kind) => [kind]))) {
     await db
       .insert(schema.budgetAlerts)
       // `where true` keeps SQLite from reading the conflict clause as a join.
@@ -391,5 +414,5 @@ export async function markBudgetAlertsNotified(
   await db
     .update(a)
     .set({ notifiedAt: sql`coalesce(${a.notifiedAt}, ${now})` })
-    .where(inArray(a.id, ids));
+    .where(sql`${a.id} in ${jsonValues(ids)}`);
 }

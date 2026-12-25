@@ -343,6 +343,31 @@ export function scanOfAlert(kind: string): FailedScan | null {
   return prefix === SCAN_FAILED && region && scan ? { region, scan } : null;
 }
 
+/** A hold about to end without its last warning, as an alert's kind names it. */
+export interface UnannouncedHold {
+  /** The owner's opaque ID. */
+  ownerId: string;
+  /** The UTC day its data goes. */
+  until: string;
+}
+
+const GRACE_UNANNOUNCED = "grace_unannounced";
+
+/**
+ * The alert of a hold whose data goes without its last warning (decision 0022): its wait is used
+ * up, or it could not be moved. Once a day until it ends, like a failed scan's.
+ */
+export function holdAlertKind(hold: { ownerId: string; until: number }, now: number): string {
+  const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+  return [GRACE_UNANNOUNCED, hold.ownerId, day(hold.until), day(now)].join(":");
+}
+
+/** The hold an alert is about, or null for any other alert. */
+export function holdOfAlert(kind: string): UnannouncedHold | null {
+  const [prefix, ownerId, until] = kind.split(":");
+  return prefix === GRACE_UNANNOUNCED && ownerId && until ? { ownerId, until } : null;
+}
+
 export interface BudgetAssessment {
   cycleStart: number;
   projectedUsd: number;

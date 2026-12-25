@@ -177,6 +177,7 @@ export function previews(): Preview[] {
           { scan: "shareLinks", region: "default", at: CREATED_AT },
           { scan: "graceNotices", region: "eu", at: CREATED_AT },
         ],
+        unannouncedHolds: [{ ownerId: "ws_1f0c2a7be94d4c58", until: "2026-12-30" }],
       }),
     },
     {

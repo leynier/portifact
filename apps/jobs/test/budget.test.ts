@@ -1,7 +1,13 @@
 import { env } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { CodedError, EMPTY_METRICS } from "@portifact/domain";
-import { emailsSentInCycle, getBudgetState, listBudgetAlerts } from "@portifact/services";
+import {
+  emailsSentInCycle,
+  getBudgetState,
+  listBudgetAlerts,
+  recordHoldAlerts,
+  recordScanAlerts,
+} from "@portifact/services";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnalyticsCollector, AnalyticsMetrics } from "../src/analytics.ts";
 import { alertEmail, type BudgetEmail, notifierFromEnv, runBudget } from "../src/budget.ts";
@@ -127,6 +133,23 @@ describe("budget run", () => {
     expect(sent[1]?.text).toContain(
       "Protection in effect: stop_new_artifacts, block_uploads, pause_data_writes, pause_annotation_writes.",
     );
+  });
+
+  it("emails more alerts than D1 binds parameters once, with the holds that end unannounced", async () => {
+    const { sent, notifier } = recordingNotifier();
+    const failed = Array.from({ length: 150 }, (_, i) => ({ region: "eu", scan: `scan${i}` }));
+    await recordScanAlerts(db().global, failed, MID);
+    await recordHoldAlerts(db().global, [{ ownerId: "ws_1", until: MID + 3 * 86_400_000 }], MID);
+    const deps = { analytics: null, notifier };
+    expect(await runBudget(regionsFromEnv(env), MID, deps)).toMatchObject({ notified: 151 });
+    expect(await runBudget(regionsFromEnv(env), MID + 900_000, deps)).toMatchObject({
+      notified: 0,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.subject).toBe(
+      "Portifact maintenance: 1 hold ends unannounced, 150 scans failed",
+    );
+    expect(sent[0]?.text).toContain("- ws_1, on 2026-11-19");
   });
 
   it("keeps alerts pending when the email fails and retries on the next run", async () => {

@@ -8,12 +8,13 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   GRACE_WAIT_LEFT_MS,
-  graceHoldsAwaitingNotice,
+  GRACE_WAIT_MAX_MS,
   graceNoticeCheck,
   graceNoticeDue,
   graceNoticeMoment,
   graceNoticeRank,
   graceNoticeStillDue,
+  graceWait,
   planGraceNotices,
   readGraceNotices,
 } from "./plan-grace-notices.ts";
@@ -423,50 +424,76 @@ describe("holds another hold covers past their end", () => {
 describe("holds that wait for their last warning", () => {
   /** A hold with `left` until its end at NOW. */
   const ending = (left: number) => slot(NOW + left - PLAN_GRACE_MS);
+  const moves = (...args: Parameters<typeof graceWait>) => graceWait(...args).move !== null;
 
-  it("ends three days from now instead, with the same length, so it still reads", () => {
+  it("ends three days from now instead, with the same length and the date it had", () => {
     const held = ending(DAY);
-    const moved = graceHoldsAwaitingNotice(record([held]), NOW);
-    expect(moved).toEqual([slot(NOW + 3 * DAY - PLAN_GRACE_MS)]);
-    expect(readGrace(record(moved)).unreadable).toBe(false);
-    // The next scan that works announces it: the earlier emails named another date.
-    const told = record(moved, [mark(held, "two_weeks")]);
-    expect(graceNoticeDue(told, NOW + MINUTE)).toMatchObject({
-      moment: "three_days",
-      slot: { until: NOW + 3 * DAY },
+    const { move, unannounced } = graceWait(record([held], [mark(held, "two_weeks")]), NOW);
+    const later = slot(NOW + 3 * DAY - PLAN_GRACE_MS);
+    expect(move).toEqual({
+      slots: [later],
+      marks: [{ ...mark(later, "two_weeks"), original: held.until }],
     });
+    expect(unannounced).toBeNull();
+    const stored = record(move?.slots ?? [], move?.marks);
+    expect(readGrace(stored).unreadable).toBe(false);
+    expect(readGraceNotices(stored.graceNotices)).toEqual(move?.marks);
+    // The next scan that works announces it, and the date it had is forgotten.
+    const due = graceNoticeDue(stored, NOW + MINUTE);
+    expect(due).toMatchObject({ moment: "three_days", slot: { until: NOW + 3 * DAY } });
+    expect(due?.marks).toEqual([mark(later, "three_days")]);
   });
 
   it("starts exactly at the time left and stops at the end", () => {
-    expect(graceHoldsAwaitingNotice(record([ending(GRACE_WAIT_LEFT_MS)]), NOW)).not.toBeNull();
-    expect(graceHoldsAwaitingNotice(record([ending(GRACE_WAIT_LEFT_MS + 1)]), NOW)).toBeNull();
-    expect(graceHoldsAwaitingNotice(record([ending(1)]), NOW)).not.toBeNull();
-    expect(graceHoldsAwaitingNotice(record([ending(0)]), NOW)).toBeNull();
+    expect(moves(record([ending(GRACE_WAIT_LEFT_MS)]), NOW)).toBe(true);
+    expect(moves(record([ending(GRACE_WAIT_LEFT_MS + 1)]), NOW)).toBe(false);
+    expect(moves(record([ending(1)]), NOW)).toBe(true);
+    expect(moves(record([ending(0)]), NOW)).toBe(false);
+  });
+
+  it("waits up to its limit over the date it had, then ends and says so", () => {
+    /** Three days before the limit, whatever was moved before. */
+    const original = NOW + 3 * DAY - GRACE_WAIT_MAX_MS;
+    const held = ending(DAY);
+    const waited = { ...mark(held, "start"), original };
+    expect(graceWait(record([held], [{ ...waited, original: original + 1 }]), NOW)).toMatchObject({
+      move: { slots: [{ until: NOW + 3 * DAY }] },
+      unannounced: null,
+    });
+    expect(graceWait(record([held], [waited]), NOW)).toMatchObject({
+      move: { slots: [{ until: NOW + 3 * DAY }], marks: [{ original }] },
+      unannounced: NOW + 3 * DAY,
+    });
+    // A day later only two days are left of it: no more, and it is still said.
+    const last = graceWait(record([held], [{ ...waited, original: original - 2 * DAY }]), NOW);
+    expect(last).toEqual({ move: null, unannounced: NOW + DAY });
   });
 
   it("is not for a hold already warned about, only for its own dates", () => {
     const held = ending(DAY);
     const last = mark(held, "three_days");
-    expect(graceHoldsAwaitingNotice(record([held], [last]), NOW)).toBeNull();
-    const other = { ...last, until: last.until - 1 };
-    expect(graceHoldsAwaitingNotice(record([held], [other]), NOW)).not.toBeNull();
-    expect(graceHoldsAwaitingNotice(record([held], [mark(held, "start")]), NOW)).not.toBeNull();
+    expect(moves(record([held], [last]), NOW)).toBe(false);
+    expect(moves(record([held], [{ ...last, until: last.until - 1 }]), NOW)).toBe(true);
+    expect(moves(record([held], [mark(held, "start")]), NOW)).toBe(true);
   });
 
   it("is not for a hold whose end lets nothing go, nor for a grace that cannot be read", () => {
-    const covered = [ending(DAY), teamHold(NOW)];
-    expect(graceHoldsAwaitingNotice(record(covered), NOW)).toBeNull();
-    expect(graceHoldsAwaitingNotice(record("not json"), NOW)).toBeNull();
-    expect(graceHoldsAwaitingNotice(record(null), NOW)).toBeNull();
+    expect(moves(record([ending(DAY), teamHold(NOW)]), NOW)).toBe(false);
+    expect(moves(record("not json"), NOW)).toBe(false);
+    expect(moves(record(null), NOW)).toBe(false);
+    // It was covered when its mark was written, and is not any more: nobody was told.
+    const held = ending(DAY);
+    const covered = { ...mark(held, "three_days"), covered: 2 };
+    expect(graceWait(record([held], [covered]), NOW).move?.marks).toMatchObject([
+      { moment: "start", original: held.until },
+    ]);
   });
 
-  it("moves only the hold that waits", () => {
-    const later = teamHold(NOW - 50 * DAY);
-    const pro = { ...ending(DAY), limits: { ...ending(DAY).limits, archiveMonths: 24 } };
-    const team = { ...teamHold(NOW + DAY - PLAN_GRACE_MS) };
-    const moved = graceHoldsAwaitingNotice(record([team, slot(NOW - 50 * DAY)]), NOW);
-    expect(moved?.map((held) => held.until)).toEqual([NOW + 3 * DAY, NOW + 10 * DAY]);
-    // Here the longer hold keeps at least as much, so nothing goes at the first one's end.
-    expect(graceHoldsAwaitingNotice(record([pro, later]), NOW)).toBeNull();
+  it("moves only the hold that waits, and keeps the others' marks", () => {
+    const team = teamHold(NOW + DAY - PLAN_GRACE_MS);
+    const pro = slot(NOW - 50 * DAY);
+    const { move } = graceWait(record([team, pro], [mark(pro, "two_weeks")]), NOW);
+    expect(move?.slots.map((held) => held.until)).toEqual([NOW + 3 * DAY, NOW + 10 * DAY]);
+    expect(move?.marks).toContainEqual(mark(pro, "two_weeks"));
   });
 });

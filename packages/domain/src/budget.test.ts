@@ -16,6 +16,8 @@ import {
   type DataWork,
   EMPTY_METRICS,
   effectiveProtection,
+  holdAlertKind,
+  holdOfAlert,
   levelActions,
   NO_PROTECTION,
   overrideActions,
@@ -472,5 +474,14 @@ describe("the alert of a failed maintenance scan", () => {
   it("is no budget alert, nor the other way around", () => {
     for (const kind of ["spend_25", "admission_emails", "scan_failed", "scan_failed::x:2026-12-25"])
       expect(scanOfAlert(kind)).toBeNull();
+  });
+
+  it("names a hold that ends unannounced by its owner, its day and today", () => {
+    const kind = holdAlertKind({ ownerId: "ws_1", until: NOON + 2 * 86_400_000 }, NOON);
+    expect(kind).toBe("grace_unannounced:ws_1:2026-12-27:2026-12-25");
+    expect(holdOfAlert(kind)).toEqual({ ownerId: "ws_1", until: "2026-12-27" });
+    expect(scanOfAlert(kind)).toBeNull();
+    for (const other of ["spend_25", "scan_failed:eu:shareLinks:2026-12-25", "grace_unannounced"])
+      expect(holdOfAlert(other)).toBeNull();
   });
 });

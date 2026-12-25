@@ -265,6 +265,19 @@ describe("budget alert email", () => {
     expect(bodyText(alone.html)).toContain("maintenance_scan_failed");
   });
 
+  it("puts the accounts whose held data goes unannounced before the scans", () => {
+    const email = budgetAlertEmail({
+      ...sample,
+      alerts: [],
+      failedScans: [{ scan: "graceNotices", region: "default", at: Date.UTC(2026, 10, 8) }],
+      unannouncedHolds: [{ ownerId: "ws_1", until: "2026-12-30" }],
+    });
+    expect(email.subject).toBe("Portifact maintenance: 1 hold ends unannounced, 1 scan failed");
+    expect(email.text).toContain("- ws_1, on 2026-12-30");
+    expect(email.text.indexOf("ws_1")).toBeLessThan(email.text.indexOf("graceNotices (default)"));
+    expect(bodyText(email.html)).toContain("ws_1, on 2026-12-30");
+  });
+
   it("escapes values it did not write", () => {
     const email = budgetAlertEmail({ ...sample, level: "<script>x</script>" });
     expect(elements(email.html).some((e) => e.tagName === "script")).toBe(false);

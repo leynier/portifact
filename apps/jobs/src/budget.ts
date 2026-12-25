@@ -5,6 +5,7 @@ import type { Regions } from "@portifact/db";
 import {
   budgetCycle,
   errorLabel,
+  holdOfAlert,
   logEvent,
   logSummary,
   type PlatformMetrics,
@@ -68,7 +69,7 @@ export interface BudgetRunResult {
 
 /**
  * The alert email (packages/emails): what was crossed, what protection applies, which maintenance
- * scans failed and how to look closer.
+ * scans failed, whose held data goes unannounced and how to look closer.
  */
 export function alertEmail(
   alerts: BudgetAlert[],
@@ -78,13 +79,17 @@ export function alertEmail(
     const failed = scanOfAlert(alert.kind);
     return failed ? [{ ...failed, at: alert.createdAt }] : [];
   });
-  const crossed = alerts.filter((alert) => scanOfAlert(alert.kind) === null);
+  const unannouncedHolds = alerts.flatMap((alert) => holdOfAlert(alert.kind) ?? []);
+  const crossed = alerts.filter(
+    (alert) => scanOfAlert(alert.kind) === null && holdOfAlert(alert.kind) === null,
+  );
   return budgetAlertEmail({
     alerts: crossed,
     projectedUsd: result.projectedUsd,
     level: result.level,
     actions: result.actions,
     failedScans,
+    unannouncedHolds,
   });
 }
 

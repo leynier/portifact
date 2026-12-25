@@ -14,6 +14,7 @@ import {
   GRACE_NOTICE_LEAD_MS,
   GRACE_NOTICE_MARK_WAITS,
   type GraceForecastKind,
+  type GraceNoticeMark,
   type GraceNoticeMoment,
   GraceNoticePayload,
   type GraceSlot,
@@ -35,14 +36,16 @@ import {
   errorLabel,
   GRACE_WAIT_LEFT_MS,
   type GraceNoticeRecord,
-  graceHoldsAwaitingNotice,
   graceNoticeCheck,
+  graceWait,
   logEvent,
   planGraceNotices,
+  readGrace,
 } from "@portifact/domain";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { loadSettings } from "./account-settings.ts";
 import { ownerRetentionJob } from "./analytics.ts";
+import { recordHoldAlerts } from "./budget.ts";
 import {
   emailsSentInCycle,
   isEmailSuppressed,
@@ -135,6 +138,9 @@ export const GRACE_NOTICE_CAPS: ScanCaps = { pageSize: GRACE_NOTICE_OWNERS_PER_R
  * crash in between leaves a job whose token no mark holds, which is moot when it runs, and the
  * next scan schedules it again; of two concurrent scans one mark lands, and the other job is
  * withdrawn (or moot).
+ *
+ * An owner that cannot be scheduled (a row the database refuses to change) never keeps the ones
+ * behind it from their email: it is logged and passed, and the scan fails once it is done.
  */
 export async function scheduleGraceNotices(
   db: RegionalDb,
@@ -163,6 +169,7 @@ export async function scheduleGraceNotices(
   let cursor: string | null = null;
   let started = "";
   let ended = false;
+  let failed: { error: unknown } | null = null;
   for (let pages = 0; pages < caps.maxPages; pages += 1) {
     let rows: Awaited<ReturnType<typeof page>>;
     if (cursor === null) {
@@ -178,7 +185,16 @@ export async function scheduleGraceNotices(
     if (rows.length > 0) cursor = rows.at(-1)?.ownerId ?? cursor;
     else cursor ??= started;
     for (const row of rows) {
-      if (await scheduleOne(db, row, now)) scheduled += 1;
+      const { ownerId } = row;
+      try {
+        if (await scheduleOne(db, row, now)) scheduled += 1;
+      } catch (error) {
+        failed ??= { error };
+        logEvent("error", "plan_grace_notice_not_scheduled", {
+          ownerId,
+          error: errorLabel(error),
+        });
+      }
     }
     if (rows.length < caps.pageSize) {
       ended = true;
@@ -186,6 +202,7 @@ export async function scheduleGraceNotices(
     }
   }
   await resumeAt(global, name, started, ended ? null : cursor, now);
+  if (failed) throw failed.error;
   return { scheduled };
 }
 
@@ -215,8 +232,8 @@ export async function scheduleGraceNoticesOrHold(
 }
 
 /**
- * Moves the end of the holds of `region` that are about to end unannounced
- * (`graceHoldsAwaitingNotice`). Every deletion after a plan reads the end from the hold, except
+ * Moves the end of the holds of `region` that are about to end unannounced (`graceWait`), and
+ * alerts the operator about those that can wait no longer, or could not be moved. Every deletion after a plan reads the end from the hold, except
  * the access log's rows, which carry their own date: an `owner_retention` job gives them the new
  * one. It selects by the hold's end alone, not with the failed scan's query, and one owner that
  * cannot be moved never keeps the others from it.
@@ -224,6 +241,7 @@ export async function scheduleGraceNoticesOrHold(
 async function holdGracesForNotice(db: RegionalDb, now: number, region: Region): Promise<void> {
   const until = sql`json_extract("held"."value", '$.until')`;
   const closing = sql`(${p.grace} is not null and json_valid(${p.grace}) and json_type(${p.grace}) = 'array' and exists (select 1 from json_each(${p.grace}) as "held" where json_type("held"."value") = 'object' and ${until} > ${now} and ${until} <= ${now + GRACE_WAIT_LEFT_MS}))`;
+  const unannounced: { ownerId: string; until: number }[] = [];
   let after = "";
   for (let page = 0; page < GRACE_WAIT_PAGES; page += 1) {
     const rows = await db.global
@@ -241,33 +259,41 @@ async function holdGracesForNotice(db: RegionalDb, now: number, region: Region):
       .orderBy(asc(p.ownerId))
       .limit(GRACE_NOTICE_OWNERS_PER_RUN);
     for (const row of rows) {
-      const slots = graceHoldsAwaitingNotice(row, now);
-      if (slots === null) continue;
       const { ownerId } = row;
+      const wait = graceWait(row, now);
+      if (wait.unannounced !== null) unannounced.push({ ownerId, until: wait.unannounced });
+      if (wait.move === null) continue;
       try {
-        await moveHolds(db, row, slots, now);
+        await moveHolds(db, row, wait.move, now);
         logEvent("warn", "plan_grace_awaits_notice", { ownerId });
       } catch (error) {
         logEvent("error", "plan_grace_hold_failed", { ownerId, error: errorLabel(error) });
+        // It keeps the date it had: the first of its ends still to come.
+        const ends = readGrace(row).slots.flatMap(({ until }) => (until > now ? [until] : []));
+        unannounced.push({ ownerId, until: Math.min(...ends) });
       }
     }
-    if (rows.length < GRACE_NOTICE_OWNERS_PER_RUN) return;
+    if (rows.length < GRACE_NOTICE_OWNERS_PER_RUN) break;
     after = rows.at(-1)?.ownerId ?? after;
   }
+  if (unannounced.length > 0) await recordHoldAlerts(db.global, unannounced, now);
 }
 
 /** Stores an owner's moved holds with the job that dates its access log rows by them. */
 async function moveHolds(
   db: RegionalDb,
   row: { ownerId: string; grace: string | null; graceNotices: string | null },
-  slots: GraceSlot[],
+  held: { slots: GraceSlot[]; marks: GraceNoticeMark[] },
   now: number,
 ): Promise<void> {
   const same = sql`exists (select 1 from ${p} where ${p.ownerId} = ${row.ownerId} and ${p.grace} is ${row.grace} and ${p.graceNotices} is ${row.graceNotices})`;
   const move = (w: Db) =>
     w
       .update(p)
-      .set({ grace: sql`${JSON.stringify(slots)}` })
+      .set({
+        grace: sql`${JSON.stringify(held.slots)}`,
+        graceNotices: sql`${JSON.stringify(held.marks)}`,
+      })
       .where(and(eq(p.ownerId, row.ownerId), same));
   const both = bothSides(db);
   if (both) {

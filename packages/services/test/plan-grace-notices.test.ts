@@ -22,7 +22,9 @@ import {
   schema,
 } from "@portifact/db";
 import {
+  GRACE_WAIT_MAX_MS,
   graceNoticeDue,
+  holdOfAlert,
   NOTICE_EMAILS_PER_CYCLE,
   type OwnerPlanRecord,
   readGrace,
@@ -30,6 +32,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestAccountDeletion } from "../src/account-data.ts";
+import { listBudgetAlerts } from "../src/budget.ts";
 import {
   emailsSentInCycle,
   isEmailSuppressed,
@@ -1405,5 +1408,105 @@ describe("a hold whose last warning cannot be scheduled", () => {
     expect((await holdOf(ws.id))?.until).toBe(NOW + 3 * DAY);
     expect(await retentionJobs(ws.id, eu().db)).toHaveLength(1);
     expect(await retentionJobs(ws.id)).toHaveLength(0);
+  });
+
+  /** Refuses every change of these owners' plan rows, as a row the database cannot update. */
+  const stuck = async (ids: string[], work: () => Promise<void>) => {
+    const names = ids.map((id) => `'${id}'`).join(", ");
+    await env.DB.exec(
+      `CREATE TRIGGER stuck_plan BEFORE UPDATE ON owner_plans WHEN NEW.owner_id IN (${names}) BEGIN SELECT RAISE(ABORT, 'stuck'); END`,
+    );
+    try {
+      await work();
+    } finally {
+      await env.DB.exec("DROP TRIGGER stuck_plan");
+    }
+  };
+  const unannounced = async (ownerId: string) =>
+    (await listBudgetAlerts(db().global, { limit: 500 })).filter(
+      (alert) => holdOfAlert(alert.kind)?.ownerId === ownerId,
+    );
+
+  it("announces the owners behind one whose row cannot be updated, and still fails", async () => {
+    const errors = quiet();
+    const until = NOW + DAY;
+    const [first, ...others] = [await user(), await user(), await user()].map((o) => o.id).sort();
+    const healthy = others as [string, string];
+    const bad = first as string;
+    for (const id of [bad, ...healthy]) await holding(id, [slot(until - PLAN_GRACE_MS, until)]);
+    await stuck([bad], async () => {
+      for (const at of [NOW, NOW + 15 * MINUTE]) {
+        await expect(scheduleGraceNoticesOrHold(db(), at)).rejects.toThrow();
+      }
+    });
+    for (const id of healthy) {
+      expect((await onlyJob(id)).payload).toMatchObject({ moment: "three_days", until });
+      expect((await holdOf(id))?.until).toBe(until);
+      expect(await unannounced(id)).toHaveLength(0);
+    }
+    expect(await jobsFor(bad)).toHaveLength(0);
+    const logged = errors.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(logged).toContainEqual({
+      event: "plan_grace_notice_not_scheduled",
+      ownerId: bad,
+      error: expect.any(String),
+    });
+    // Its hold cannot move either, so the operator hears that its data goes on that date.
+    expect((await holdOf(bad))?.until).toBe(until);
+    expect(await unannounced(bad)).toHaveLength(1);
+  });
+
+  it("waits at most thirty days over the date it had, and tells the operator before it ends", async () => {
+    quiet();
+    const owner = await user();
+    const original = NOW + DAY;
+    await holding(owner.id, [slot(original - PLAN_GRACE_MS, original)]);
+    const limit = original + GRACE_WAIT_MAX_MS;
+    expect(GRACE_WAIT_MAX_MS).toBe(30 * DAY);
+    let at = NOW;
+    let told: number | null = null;
+    for (; at < limit; at += DAY / 2) {
+      await expect(scheduleGraceNoticesOrHold(broken(), at)).rejects.toThrow();
+      const until = (await holdOf(owner.id))?.until ?? 0;
+      expect(until).toBeGreaterThan(at);
+      expect(until).toBeLessThanOrEqual(limit);
+      const alerts = await unannounced(owner.id);
+      if (alerts.length > 0) told ??= at;
+      else expect(until).toBeLessThan(limit);
+    }
+    expect((await holdOf(owner.id))?.until).toBe(limit);
+    // More than two days before the data goes, once a day.
+    expect(limit - (told ?? limit)).toBeGreaterThan(2 * DAY);
+    const alerts = await unannounced(owner.id);
+    expect(alerts.length).toBeGreaterThanOrEqual(3);
+    expect(alerts.length).toBeLessThanOrEqual(4);
+    expect(holdOfAlert(alerts[0]?.kind ?? "")).toEqual({
+      ownerId: owner.id,
+      until: new Date(limit).toISOString().slice(0, 10),
+    });
+    // The limit is an end like any other.
+    await maintainPlanGraces(db().global, limit);
+    expect(await planRow(owner.id)).toBeUndefined();
+  });
+
+  it("sends the last warning of a hold that waited, and forgets the date it had", async () => {
+    quiet();
+    const owner = await user();
+    const original = NOW + DAY;
+    await holding(owner.id, [slot(original - PLAN_GRACE_MS, original)]);
+    await expect(scheduleGraceNoticesOrHold(broken(), NOW)).rejects.toThrow();
+    expect(await marksOf(owner.id)).toEqual([
+      {
+        from: NOW + 3 * DAY - PLAN_GRACE_MS,
+        until: NOW + 3 * DAY,
+        moment: "start",
+        original,
+      },
+    ]);
+    expect(await scheduleGraceNoticesOrHold(db(), NOW + 15 * MINUTE)).toEqual({ scheduled: 1 });
+    const { graceNotifier, sent } = fakeNotifier();
+    expect(await run(await onlyJob(owner.id), NOW + 16 * MINUTE, graceNotifier)).toBe("done");
+    expect(sent[0]).toMatchObject({ moment: "three_days", until: NOW + 3 * DAY });
+    expect((await marksOf(owner.id))[0]).not.toHaveProperty("original");
   });
 });

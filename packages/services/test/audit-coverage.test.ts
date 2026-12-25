@@ -592,6 +592,7 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "reconcileStorage",
   "recordBudgetMeasurement",
   "recordScanAlerts",
+  "recordHoldAlerts",
   "markBudgetAlertsNotified",
   "measurePlatformUsage",
   "recordEmailEvent",
