@@ -248,6 +248,21 @@ describe("live review", () => {
       expect([ada.take(), ben.take(), again.take()]).toEqual([[], [], []]);
     });
 
+    it("shows the same names in the same order whoever renews, above the cap too", async () => {
+      const { join, alarm, readers } = await room();
+      const more = [];
+      for (let i = 10; i < 10 + LIVE_REVIEW.names; i++) more.push(await join(`Reader ${i}`));
+      await arrived();
+      const [ada] = readers;
+      const before = ada.take().at(-1);
+      await alarm(["Ben", "Reader 21"], { expires: 0 });
+      await join("Reader 21");
+      const ben = await join("Ben");
+      await sleep(2200);
+      expect(ada.take()).toEqual([]);
+      expect(ben.take().at(-1)).toEqual(before);
+    });
+
     it("tells the others once when a reader does not renew, and at once when one leaves", async () => {
       const { alarm, readers } = await room();
       const [ada, ben, cleo] = readers;

@@ -103,11 +103,15 @@ export class ReviewRoom extends DurableObject<Env> {
         readers.set(key, guest);
       next = Math.min(next, guest.expires, guest.typingUntil > now ? guest.typingUntil : Infinity);
     }
+    // By name: sockets come newest first, so a renewal would reorder the roster for everyone.
+    const roster = [...readers.values()].sort((a, b) =>
+      (a.name ?? "") < (b.name ?? "") ? -1 : a.name === b.name ? 0 : 1,
+    );
     for (const [socket, guest] of guests) {
       if (!reaches(socket, guest)) continue;
       const people: { name: string; typing: boolean }[] = [];
       if (guest.workspace) {
-        for (const other of readers.values()) {
+        for (const other of roster) {
           if (other.name && other.workspace === guest.workspace)
             people.push({ name: other.name, typing: other.typingUntil > now });
           if (people.length === LIVE_REVIEW.names) break;
