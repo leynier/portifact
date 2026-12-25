@@ -604,6 +604,47 @@ describe("highlights", () => {
     rect.mockRestore();
   });
 
+  it("measures every highlight before drawing any, so a redraw lays the page out once", async () => {
+    const count = 20;
+    const lines = Array.from({ length: count }, (_, i) => `<p id="p${i}">Line ${i} of text</p>`);
+    start(`<main>${lines.join("")}</main>`);
+    fromViewer({ type: "init" });
+    const highlights = await Promise.all(
+      lines.map(async (_, i) => ({ id: `t${i}`, target: await textTarget(`Line ${i} of`) })),
+    );
+    // Each run of reads after a write is one layout of the page in a browser.
+    const steps: ("read" | "write")[] = [];
+    const layer = bridge?.overlay.firstElementChild as HTMLElement;
+    const spies = [
+      ...(["append", "replaceChildren"] as const).map((name) => {
+        const write = layer[name].bind(layer);
+        return vi.spyOn(layer, name).mockImplementation((...nodes) => {
+          steps.push("write");
+          write(...nodes);
+        });
+      }),
+      vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => {
+        steps.push("read");
+        return [new DOMRect(0, 0, 50, 20)] as unknown as DOMRectList;
+      }),
+    ];
+    const layouts = () => steps.filter((s, i) => s === "read" && steps[i - 1] !== "read").length;
+
+    fromViewer({ type: "highlights", selected: [], highlights });
+    expect(highlightsOf()).toHaveLength(count);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+
+    steps.length = 0;
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    await settle(50);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+    // The old highlights go before measuring: they can hold open a scrollbar the page lost.
+    expect(steps[0]).toBe("write");
+    for (const spy of spies) spy.mockRestore();
+  });
+
   it("highlights each thread from the viewer, without markers, and reports where each was found", async () => {
     start('<p id="intro">Hello brave new world</p><p>Second paragraph</p>');
     fromViewer({ type: "init" });

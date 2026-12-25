@@ -21,6 +21,7 @@ import { frameRect } from "./geometry.ts";
 import {
   type Box,
   createOverlay,
+  type DrawnHighlight,
   type HighlightState,
   type HitArea,
   threadsAt,
@@ -356,6 +357,10 @@ export function startBridge(
 
   const draw = (layoutOnly = false) => {
     syncRoute();
+    // One write, then every measurement, then every other write: a write between two measurements
+    // makes the browser lay the whole page out again for each highlight. The old highlights go
+    // first because they can hold open a scrollbar the page itself no longer needs.
+    const next: DrawnHighlight[] = [];
     overlay.clearHighlights();
     drawn.clear();
     areas = [];
@@ -389,15 +394,13 @@ export function startBridge(
               elementBox(window, resolution.element as unknown as Element, region),
             ]);
       if (!boxes.length) continue;
-      const first = overlay.highlight({
-        id: highlight.id,
-        kind,
-        boxes,
-        state: stateOf(highlight.id),
-      });
-      areas.push({ id: highlight.id, boxes });
+      next.push({ id: highlight.id, kind, boxes, state: stateOf(highlight.id) });
+    }
+    for (const highlight of next) {
+      const first = overlay.highlight(highlight);
       if (first) drawn.set(highlight.id, first);
     }
+    areas = next;
     for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
     for (const el of clips) if (!watched.has(el)) resize.observe(el);
     watched = clips;
