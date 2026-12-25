@@ -44,11 +44,14 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  createContext,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   memo,
+  type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -101,6 +104,24 @@ export const humanRefusal = (error: unknown) =>
  */
 export type ThreadNumber = number | "none";
 
+/**
+ * Each thread's number by its ID, empty until every page has landed. It is a context and not a
+ * prop of the card because numbers arrive and shift for the whole list at once, and only the few
+ * places that show one need drawing again.
+ */
+export const ThreadNumbers = createContext<ReadonlyMap<string, number>>(new Map());
+
+/** Draws what names a thread, again whenever its number changes and without the rest of the card. */
+function Numbered({
+  id,
+  children,
+}: {
+  id: string;
+  children(number: ThreadNumber): ReactNode;
+}): ReactNode {
+  return children(useContext(ThreadNumbers).get(id) ?? "none");
+}
+
 /** How a thread is selected: the first selected thread, another selected one, or not at all. */
 export type Selection = "primary" | "selected" | null;
 
@@ -111,7 +132,6 @@ export type Selection = "primary" | "selected" | null;
 export interface ThreadCardProps {
   artifactId: string;
   thread: AnnotationThreadView;
-  number: ThreadNumber;
   /** What the reader is on the artifact, and whether its comments take changes. */
   role: AnnotationRole;
   annotations: AnnotationsState;
@@ -149,7 +169,6 @@ const OWN_CLICKS = "a, button, input, textarea, select, summary, label, form, [r
 export const ThreadCard = memo(function ThreadCard({
   artifactId,
   thread,
-  number,
   role,
   annotations,
   humanCheck,
@@ -184,9 +203,10 @@ export const ThreadCard = memo(function ThreadCard({
   );
 
   const toggle = useMutation({
-    mutationFn: () =>
+    // Takes the number the reader saw when they acted, for the announcement.
+    mutationFn: (_number: ThreadNumber) =>
       api.setThreadState(artifactId, thread.id, thread.state === "open" ? "resolved" : "open"),
-    onSuccess: (updated) => {
+    onSuccess: (updated, number) => {
       applyThread(queryClient, artifactId, updated);
       announce(
         t(
@@ -199,8 +219,8 @@ export const ThreadCard = memo(function ThreadCard({
     },
   });
   const remove = useMutation({
-    mutationFn: () => api.deleteThread(artifactId, thread.id),
-    onSuccess: () => {
+    mutationFn: (_number: ThreadNumber) => api.deleteThread(artifactId, thread.id),
+    onSuccess: (_result, number) => {
       setConfirmingDelete(false);
       onDeleted?.(thread.id);
       dropThread(queryClient, artifactId, thread.id);
@@ -302,15 +322,21 @@ export const ThreadCard = memo(function ThreadCard({
               selection === "primary" ? "selection-band border-transparent" : ""
             }`}
           >
-            <span className="sr-only">
-              {number === "none"
-                ? t("review.thread.title", { number })
-                : t("review.thread.titlePrefix")}
-            </span>
+            <Numbered id={thread.id}>
+              {(number) => (
+                <span className="sr-only">
+                  {number === "none"
+                    ? t("review.thread.title", { number })
+                    : t("review.thread.titlePrefix")}
+                </span>
+              )}
+            </Numbered>
             {resolved ? (
               <CircleCheck aria-hidden="true" className="mr-1 size-3.5 text-text-muted" />
             ) : null}
-            {number === "none" ? <span aria-hidden="true">…</span> : number}
+            <Numbered id={thread.id}>
+              {(number) => (number === "none" ? <span aria-hidden="true">…</span> : number)}
+            </Numbered>
           </h3>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             {/* The state, for screen readers; the check, the dashed border and Reopen show it. */}
@@ -364,19 +390,31 @@ export const ThreadCard = memo(function ThreadCard({
               />
             ) : null}
             {canResolve ? (
-              <IconButton
-                size="xs"
-                align="end"
-                label={t(resolved ? "review.thread.reopen" : "review.thread.resolve")}
-                icon={
-                  resolved ? <RotateCcw className="size-4" /> : <CircleCheck className="size-4" />
-                }
-                busy={toggle.isPending}
-                onClick={() => toggle.mutate()}
-              />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <IconButton
+                    size="xs"
+                    align="end"
+                    label={t(resolved ? "review.thread.reopen" : "review.thread.resolve")}
+                    icon={
+                      resolved ? (
+                        <RotateCcw className="size-4" />
+                      ) : (
+                        <CircleCheck className="size-4" />
+                      )
+                    }
+                    busy={toggle.isPending}
+                    onClick={() => toggle.mutate(number)}
+                  />
+                )}
+              </Numbered>
             ) : null}
             {threadActions.length > 0 ? (
-              <Menu label={t("review.thread.more", { number })} items={threadActions} />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <Menu label={t("review.thread.more", { number })} items={threadActions} />
+                )}
+              </Numbered>
             ) : null}
           </div>
         </div>
@@ -462,14 +500,18 @@ export const ThreadCard = memo(function ThreadCard({
           ) : null}
           {writable && !folded && showReplies ? (
             replying ? (
-              <ReplyForm
-                artifactId={artifactId}
-                threadId={thread.id}
-                byOwner={thread.byOwner}
-                number={number}
-                humanNeeded={humanCheck}
-                onDone={stopReplying}
-              />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <ReplyForm
+                    artifactId={artifactId}
+                    threadId={thread.id}
+                    byOwner={thread.byOwner}
+                    number={number}
+                    humanNeeded={humanCheck}
+                    onDone={stopReplying}
+                  />
+                )}
+              </Numbered>
             ) : (
               <Button
                 ref={replyButton}
@@ -486,29 +528,37 @@ export const ThreadCard = memo(function ThreadCard({
         </div>
       </article>
       {issuesOffered && issueChoices ? (
-        <CreateIssueDialog
-          open={creatingIssue}
-          onClose={() => setCreatingIssue(false)}
-          artifactId={artifactId}
-          artifactName={artifactName}
-          thread={thread}
-          number={number}
-          choices={issueChoices}
-        />
+        <Numbered id={thread.id}>
+          {(number) => (
+            <CreateIssueDialog
+              open={creatingIssue}
+              onClose={() => setCreatingIssue(false)}
+              artifactId={artifactId}
+              artifactName={artifactName}
+              thread={thread}
+              number={number}
+              choices={issueChoices}
+            />
+          )}
+        </Numbered>
       ) : null}
-      <ConfirmDialog
-        open={confirmingDelete}
-        title={t("review.thread.confirmDelete.title", { number })}
-        confirmLabel={t("review.thread.confirmDelete.confirm")}
-        cancelLabel={t("review.thread.confirmDelete.cancel")}
-        confirmIcon={<Trash2 className="size-4" />}
-        tone="danger"
-        busy={remove.isPending}
-        onConfirm={() => remove.mutate()}
-        onCancel={() => setConfirmingDelete(false)}
-      >
-        {t("review.thread.confirmDelete.body")}
-      </ConfirmDialog>
+      <Numbered id={thread.id}>
+        {(number) => (
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={t("review.thread.confirmDelete.title", { number })}
+            confirmLabel={t("review.thread.confirmDelete.confirm")}
+            cancelLabel={t("review.thread.confirmDelete.cancel")}
+            confirmIcon={<Trash2 className="size-4" />}
+            tone="danger"
+            busy={remove.isPending}
+            onConfirm={() => remove.mutate(number)}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            {t("review.thread.confirmDelete.body")}
+          </ConfirmDialog>
+        )}
+      </Numbered>
     </li>
   );
 });

@@ -6,6 +6,7 @@
 import { REVIEW_CHANNEL, REVIEW_PROTOCOL } from "@portifact/bridge";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { landedThreads, type ThreadsState } from "./review/use-threads.ts";
 import {
   artifact,
   type FakeAnnotations,
@@ -20,6 +21,8 @@ import {
 
 /** The messages drawn, one entry per render, by message ID. */
 const drawn = vi.hoisted((): string[] => []);
+/** How many times a card was drawn: each draws what its thread points at once. */
+const cardDraws = vi.hoisted(() => ({ count: 0 }));
 vi.mock("./review/thread-parts.tsx", async (original) => {
   const parts = await original<typeof import("./review/thread-parts.tsx")>();
   return {
@@ -27,6 +30,10 @@ vi.mock("./review/thread-parts.tsx", async (original) => {
     MessageContent: (props: Parameters<typeof parts.MessageContent>[0]) => {
       drawn.push(props.message.id);
       return parts.MessageContent(props);
+    },
+    TargetSummary: (props: Parameters<typeof parts.TargetSummary>[0]) => {
+      cardDraws.count += 1;
+      return parts.TargetSummary(props);
     },
   };
 });
@@ -84,6 +91,7 @@ beforeEach(() => {
   // Relative times are drawn again each minute; these tests stay within one.
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(NOW) });
   drawn.length = 0;
+  cardDraws.count = 0;
   allowed = Number.POSITIVE_INFINITY;
   waiting = [];
   frameWindow = { postMessage: vi.fn() };
@@ -156,6 +164,30 @@ async function finish() {
   await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull());
 }
 
+/** Plays the bridge in the frame up to its handshake; the result sends what it says next. */
+async function connect() {
+  const deliver = (data: Record<string, unknown>) => {
+    const event = new MessageEvent("message", {
+      data: { channel: REVIEW_CHANNEL, v: REVIEW_PROTOCOL, ...data },
+      origin: ORIGIN,
+    });
+    Object.defineProperty(event, "source", { value: frameWindow });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+  };
+  deliver({ type: "ready", page: { path: "index.html" }, sessionTag: TAG });
+  const sent = (type: string) =>
+    waitFor(() => {
+      const found = frameWindow.postMessage.mock.calls.find(([m]) => m.type === type);
+      if (!found) throw new Error(`no ${type}`);
+      return found[0];
+    });
+  const { nonce } = await sent("init");
+  await sent("highlights");
+  return (body: Record<string, unknown>) => deliver({ nonce, ...body });
+}
+
 function choose(label: string, option: string) {
   fireEvent.click(screen.getByRole("combobox", { name: label }));
   fireEvent.click(screen.getByRole("option", { name: option }));
@@ -188,10 +220,12 @@ describe("comments while their pages arrive", () => {
     expect(names()).toEqual(ids(1, 119).map((id) => `Thread ${id.slice(1)}`));
     expect(screen.getByText("119 comment threads")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Comments/ }).textContent).toContain("119");
-    // The largest page the server allows, one after another, and every message drawn once.
+    // The largest page the server allows, one after another, and every card drawn once: the
+    // numbers, which arrive for all of them at the end, draw only what shows one.
     expect(cursors()).toEqual([null, "51", "101"]);
     expect(server.requests.filter((r) => r.path.includes(`${LIST}?limit=50`))).toHaveLength(3);
     expect(drawn).toHaveLength(119);
+    expect(cardDraws.count).toBe(119);
   });
 
   it("selects a linked thread when its page lands, unless the reader chose another", async () => {
@@ -262,6 +296,49 @@ describe("comments while their pages arrive", () => {
     expect(screen.getByRole("combobox", { name: "Author" }).textContent).toContain("Cy");
     await finish();
     expect(names()).toEqual(["Thread 61"]);
+  });
+
+  it("does not count the threads on a clicked text while more may be there", async () => {
+    const target: Stored["target"] = {
+      schema: 1,
+      path: "index.html",
+      anchor: {
+        kind: "text",
+        quote: { exact: "Ship on Friday", prefix: "", suffix: "" },
+        position: { start: 0, end: 14 },
+      },
+    };
+    seed(threads(60).map((t) => ([1, 2, 60].includes(t.seq) ? { ...t, target } : t)));
+    await open(1);
+    const say = await connect();
+    say({ type: "select", ids: ["t1", "t2"] });
+    const group = await screen.findByRole("region", { name: "Threads on the text you clicked" });
+    expect(within(group).getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByText("Several threads selected.")).toBeTruthy();
+    await finish();
+    // The click only named two of the three, so the count stays away until the next one.
+    expect(screen.queryByText("2 threads on the text you clicked")).toBeNull();
+    await waitFor(() =>
+      expect(
+        frameWindow.postMessage.mock.calls.filter(([m]) => m.type === "highlights").at(-1)?.[0]
+          .highlights,
+      ).toHaveLength(3),
+    );
+    say({ type: "select", ids: ["t60", "t2", "t1"] });
+    expect(await screen.findByText("3 threads on the text you clicked")).toBeTruthy();
+    expect(screen.getByText("Threads 60, 2, 1 selected.")).toBeTruthy();
+  });
+
+  it("lets no code take the loaded threads for all of them without asking", () => {
+    // Compiled by the typecheck: each line below stops being an error if the guard goes away.
+    const count = (state: ThreadsState) => {
+      // @ts-expect-error `threads` exists only once `complete` was checked.
+      const unchecked = state.threads;
+      return state.complete ? state.threads.length : unchecked;
+    };
+    const partial = { complete: false, landed: threads(2) } as unknown as ThreadsState;
+    expect(count(partial)).toBeUndefined();
+    expect(landedThreads(partial)).toHaveLength(2);
   });
 
   it("keeps what the reader does to a loaded thread while later pages arrive", async () => {
@@ -338,23 +415,8 @@ describe("a walk that is interrupted", () => {
   it("goes on whatever the page in the frame says", async () => {
     seed(threads(60));
     await open(1);
-    const deliver = (data: Record<string, unknown>) => {
-      const event = new MessageEvent("message", {
-        data: { channel: REVIEW_CHANNEL, v: REVIEW_PROTOCOL, ...data },
-        origin: ORIGIN,
-      });
-      Object.defineProperty(event, "source", { value: frameWindow });
-      act(() => {
-        window.dispatchEvent(event);
-      });
-    };
-    deliver({ type: "ready", page: { path: "index.html" }, sessionTag: TAG });
-    const init = await waitFor(() => {
-      const found = frameWindow.postMessage.mock.calls.find(([m]) => m.type === "init");
-      if (!found) throw new Error("no init");
-      return found[0];
-    });
-    for (let i = 0; i < 5; i++) deliver({ nonce: init.nonce, type: "status", status: "ended" });
+    const say = await connect();
+    for (let i = 0; i < 5; i++) say({ type: "status", status: "ended" });
     await finish();
     await shows(60);
     expect(cursors().filter((cursor) => cursor === "50")).toHaveLength(1);

@@ -1586,6 +1586,7 @@ export const de = {
     "{numbers, select, none {Mehrere Threads ausgewählt.} other {Threads {numbers} ausgewählt.}}",
   "review.group.heading":
     "{count, plural, one {# Thread zum angeklickten Text} other {# Threads zum angeklickten Text}}",
+  "review.group.headingPartial": "Threads zum angeklickten Text",
   "review.group.clear": "Alle Threads zeigen",
   "review.thread.confirmDelete.title":
     "{number, select, none {Diesen Thread löschen?} other {Thread {number} löschen?}}",

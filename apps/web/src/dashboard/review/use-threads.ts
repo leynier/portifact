@@ -24,7 +24,8 @@ import { useDashboard } from "../context.tsx";
 import { REFRESH_INTERVAL_MS, refreshOptions } from "../refresh.ts";
 import { ACCOUNT_QUERY } from "../screens/shell.tsx";
 
-export interface ThreadsState {
+/** What the last page read said about the list, whichever pages have landed. */
+export interface ThreadsTerms {
   annotations: AnnotationsState;
   currentVersionId: string | null;
   role: AnnotationRole;
@@ -34,17 +35,37 @@ export interface ThreadsState {
   humanCheck: boolean;
   /** Which version's threads these are: `current`, `all` or a version ID. */
   version: AnnotationVersionFilter;
-  /** Oldest first, so a thread keeps its number. */
-  threads: AnnotationThreadView[];
   cursor: string;
-  /**
-   * False until the walk has read its last page. Pages come in change order, so until then any
-   * earlier thread may still be missing: no count, number or "none" may be shown from the list.
-   */
-  complete: boolean;
   /** Whose threads these are, once known: `own` and what is listed depend on it. */
   account: string | null;
 }
+
+/** Every thread there is: it may be counted and numbered. */
+export interface CompleteThreads extends ThreadsTerms {
+  complete: true;
+  /** Oldest first, so a thread keeps its number. */
+  threads: AnnotationThreadView[];
+}
+
+/**
+ * The pages read so far. They come in change order, so any earlier thread may still be missing: no
+ * count, number or "none" may be shown from them. That is why they are not called `threads`:
+ * code that reads `threads` compiles only after checking `complete`.
+ */
+export interface PartialThreads extends ThreadsTerms {
+  complete: false;
+  /** Oldest first. */
+  landed: AnnotationThreadView[];
+}
+
+export type ThreadsState = CompleteThreads | PartialThreads;
+
+/** The threads to show or look one up in, all of them or not. Never count or number these. */
+export const landedThreads = (state: ThreadsState | undefined): AnnotationThreadView[] =>
+  state === undefined ? [] : state.complete ? state.threads : state.landed;
+
+const withThreads = (state: ThreadsState, threads: AnnotationThreadView[]): ThreadsState =>
+  state.complete ? { ...state, threads } : { ...state, landed: threads };
 
 /**
  * Without `version`, the prefix of every version's query of the artifact, for invalidating and
@@ -133,21 +154,23 @@ function addPage(
   version: AnnotationVersionFilter,
   account: string | null,
 ): ThreadsState {
-  const threads = new Map(base?.threads.map((thread) => [thread.id, thread]));
+  const threads = new Map(landedThreads(base).map((thread) => [thread.id, thread]));
   for (const id of page.removed) threads.delete(id);
   for (const thread of page.threads) threads.set(thread.id, thread);
-  return {
+  const terms: ThreadsTerms = {
     annotations: page.annotations,
     currentVersionId: page.currentVersionId,
     role: page.role,
     commentScope: page.commentScope,
     humanCheck: page.humanCheck,
     version,
-    threads: [...threads.values()].sort(byCreation),
     cursor: page.cursor,
-    complete: base?.complete === true || !page.hasMore,
     account: account ?? base?.account ?? null,
   };
+  const listed = [...threads.values()].sort(byCreation);
+  return base?.complete || !page.hasMore
+    ? { ...terms, complete: true, threads: listed }
+    : { ...terms, complete: false, landed: listed };
 }
 
 /**
@@ -170,11 +193,16 @@ function shareThreads(old: unknown, next: unknown): ThreadsState {
   const held = old as ThreadsState | undefined;
   const state = next as ThreadsState;
   if (!held) return state;
-  const before = new Map(held.threads.map((thread) => [thread.id, thread]));
-  const threads = state.threads.map((thread) => replaceEqualDeep(before.get(thread.id), thread));
+  const shownBefore = landedThreads(held);
+  const before = new Map(shownBefore.map((thread) => [thread.id, thread]));
+  const threads = landedThreads(state).map((thread) =>
+    replaceEqualDeep(before.get(thread.id), thread),
+  );
   const same =
-    threads.length === held.threads.length && threads.every((t, i) => t === held.threads[i]);
-  return same ? replaceEqualDeep(held, { ...state, threads: held.threads }) : { ...state, threads };
+    threads.length === shownBefore.length && threads.every((t, i) => t === shownBefore[i]);
+  return same
+    ? replaceEqualDeep(held, withThreads(state, shownBefore))
+    : withThreads(state, threads);
 }
 
 export function useThreads(
@@ -244,15 +272,13 @@ export function applyThread(
 ): void {
   queryClient.setQueriesData<ThreadsState>({ queryKey: threadsQuery(artifactId) }, (state) => {
     if (!state) return state;
-    const old = state.threads.find((t) => t.id === thread.id);
+    const listed = landedThreads(state);
+    const old = listed.find((t) => t.id === thread.id);
     if (!old && !belongs(state.version, thread)) return state;
     // A reply or a resolution answers the plain thread view: a suggestion keeps its fields.
     const next =
       old && "kind" in old && !("kind" in thread) ? { ...withKind(old), ...thread } : thread;
-    return {
-      ...state,
-      threads: [...state.threads.filter((t) => t.id !== thread.id), next].sort(byCreation),
-    };
+    return withThreads(state, [...listed.filter((t) => t.id !== thread.id), next].sort(byCreation));
   });
 }
 
@@ -268,22 +294,27 @@ export function applySuggestion(
 ): void {
   queryClient.setQueriesData<ThreadsState>({ queryKey: threadsQuery(artifactId) }, (state) => {
     if (!state) return state;
-    return {
-      ...state,
-      threads: state.threads.map((thread) => {
+    return withThreads(
+      state,
+      landedThreads(state).map((thread) => {
         const suggestion = (thread as { suggestion?: Record<string, unknown> | null }).suggestion;
         return thread.id === threadId && suggestion
           ? ({ ...thread, suggestion: { ...suggestion, ...change } } as AnnotationThreadView)
           : thread;
       }),
-    };
+    );
   });
 }
 
 /** Drops a thread that was deleted. */
 export function dropThread(queryClient: QueryClient, artifactId: string, threadId: string): void {
   queryClient.setQueriesData<ThreadsState>({ queryKey: threadsQuery(artifactId) }, (state) =>
-    state ? { ...state, threads: state.threads.filter((t) => t.id !== threadId) } : state,
+    state
+      ? withThreads(
+          state,
+          landedThreads(state).filter((t) => t.id !== threadId),
+        )
+      : state,
   );
 }
 
