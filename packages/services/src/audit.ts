@@ -742,7 +742,9 @@ async function* merged(
  * them (`recorded_at`, then the ID; decision 0019): the kinds that database holds
  * (`GLOBAL_AUDIT_KINDS` or the rest), recorded at least `settleMs` ago by the database's own clock,
  * read in this same query, so no Worker's clock is involved. One indexed read on
- * `(owner_id, recorded_at, id)`. A position without a time reads from the oldest row.
+ * `(owner_id, recorded_at, id)`, which the position's time bounds on its own: SQLite cannot seek
+ * by the `or` and would read all the owner's history before it. A position without a time reads
+ * from the oldest row.
  */
 export async function streamEventsAfter(
   handle: Db,
@@ -765,7 +767,10 @@ export async function streamEventsAfter(
         sql`${ae.kind} in ${ids(kinds)}`,
         at === null
           ? undefined
-          : or(gt(ae.recordedAt, at), and(eq(ae.recordedAt, at), gt(ae.id, id))),
+          : and(
+              gte(ae.recordedAt, at),
+              or(gt(ae.recordedAt, at), and(eq(ae.recordedAt, at), gt(ae.id, id))),
+            ),
         sql`${ae.recordedAt} <= ${schema.recordedNow} - ${input.settleMs}`,
       ),
     )
