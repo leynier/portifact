@@ -66,6 +66,8 @@ export function createHarness(
     ssoFetch?: AuthDeps["ssoFetch"];
     /** GitHub and Linear for issue integrations; omitted, every call fails. */
     integrationFetch?: AuthDeps["integrationFetch"];
+    /** Runs while a Client ID Metadata Document is being fetched. */
+    duringMetadataFetch?: () => Promise<unknown> | undefined;
     /** GitHub's OIDC key set for the Actions federation; omitted, every call fails. */
     githubOidcFetch?: AuthDeps["githubOidcFetch"];
   } = {},
@@ -105,6 +107,7 @@ export function createHarness(
     fetchClientMetadata: createClientMetadataFetch(async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString();
       fetchedMetadata.push(url);
+      await options.duringMetadataFetch?.();
       const document = clientMetadata.get(url);
       if (!document) return new Response("not found", { status: 404 });
       const headers = { "cache-control": "max-age=300", etag: `W/"${etagOf(document)}"` };
