@@ -149,6 +149,8 @@ export interface LogFields {
    * (decision 0022, an unreadable plan grace); never a name or an address.
    */
   ownerId?: string;
+  /** A version's opaque ID, for a document the re-render scan passed over; never its name or path. */
+  versionId?: string;
   artifacts?: number;
   threads?: number;
   recipients?: number;

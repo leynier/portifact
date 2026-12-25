@@ -78,6 +78,7 @@ export const ALLOWED_FIELDS: Record<string, { holds: string; value: RegExp }> = 
     holds: "an owner's opaque ID (an account or a workspace)",
     value: re(`ownerId|${PATH}\\.ownerId`),
   },
+  versionId: { holds: "a version's opaque ID", value: re(`versionId|${PATH}\\.versionId`) },
   connectionId: {
     holds: "an integration connection's opaque ID (`ic_`), or null when the path named none",
     value: re(`connectionId|${PATH}\\.id`),
