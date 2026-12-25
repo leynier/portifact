@@ -610,30 +610,35 @@ describe("several holds of one owner that wait at once", () => {
     ["every hour", DAY / 24, 3],
     ["every three hours", DAY / 8, 12],
     ["every eight hours", DAY / 3, 30],
-  ])("holds whatever they keep and whenever they end, with scans %s", async (_name, step, numRuns) => {
-    const one = fc.record({
-      day: fc.integer({ min: 1, max: 55 }),
-      odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
-    });
-    await fc.assert(
-      fc.property(
-        fc.uniqueArray(one, {
-          minLength: 2,
-          maxLength: 5,
-          selector: ({ day, odd }) => day * DAY + odd,
-        }),
-        fc.boolean(),
-        (list, falling) => {
-          const ends = list.map(({ day, odd }) => midnight + day * DAY + odd).sort((a, b) => a - b);
-          unaccepted(
-            ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
-            step,
-          );
-        },
-      ),
-      { numRuns },
-    );
-  });
+  ])(
+    "holds whatever they keep and whenever they end, with scans %s",
+    async (_name, step, numRuns) => {
+      const one = fc.record({
+        day: fc.integer({ min: 1, max: 55 }),
+        odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
+      });
+      await fc.assert(
+        fc.property(
+          fc.uniqueArray(one, {
+            minLength: 2,
+            maxLength: 5,
+            selector: ({ day, odd }) => day * DAY + odd,
+          }),
+          fc.boolean(),
+          (list, falling) => {
+            const ends = list
+              .map(({ day, odd }) => midnight + day * DAY + odd)
+              .sort((a, b) => a - b);
+            unaccepted(
+              ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
+              step,
+            );
+          },
+        ),
+        { numRuns },
+      );
+    },
+  );
 
   it("never gives a moved hold the dates of one that is there, stored or not", () => {
     // Both end now + 3 days; the third is there already on those very dates.
