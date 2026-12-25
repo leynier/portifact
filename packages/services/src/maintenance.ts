@@ -256,6 +256,29 @@ export const PRUNE_FREE_CAPS: ScanCaps = { pageSize: 200, maxPages: 1 };
 const ABANDONED_UPLOAD = sql`+${schema.versions.state} = 'uploading' and ${schema.versions.id} in (select ${schema.uploadSessions.versionId} from ${schema.uploadSessions} where ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
 
 /**
+ * True for a version its own artifact points at. Part of every delete of the prune, so the current
+ * version is never deleted, even if it changed after the choice.
+ */
+const CURRENT_IN_ITS_ARTIFACT = sql`exists (select 1 from "artifacts" as "own" where "own"."id" = "versions"."artifact_id" and "own"."current_version_id" = "versions"."id")`;
+
+/**
+ * The versions of `ids` that any artifact points at, its own or, by mistake, another one. No index
+ * finds an artifact by its current version, so the whole table is read once for the run instead of
+ * once per delete. Every write that switches an artifact's version takes one of its own
+ * (`commitPublish`, `rollbackArtifact`), so only a mistake from before the run needs this, and
+ * `CURRENT_IN_ITS_ARTIFACT` holds the rest at the delete itself.
+ */
+async function currentSomewhere(db: Db, ids: string[]): Promise<Set<string | null>> {
+  if (ids.length === 0) return new Set();
+  const a = schema.artifacts;
+  const rows = await db
+    .select({ id: a.currentVersionId })
+    .from(a)
+    .where(sql`${a.currentVersionId} in ${jsonValues(ids)}`);
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
  * Deletes versions nobody can reach any more: previous versions their owner's plan no longer
  * keeps (past its days, or older than its number of previous versions), read at `now`, and
  * versions whose upload was abandoned. Then releases the objects only they referenced. Owners
@@ -372,6 +395,10 @@ async function pruneOneDatabase(
   }
   if (cursor !== null) await resumeAt(w, name, started, ended ? null : resume, now);
 
+  const pointedAt = await currentSomewhere(
+    w,
+    victims.map((version) => version.id),
+  );
   let processed = 0;
   for (const version of victims) {
     const owners = await w
@@ -384,13 +411,8 @@ async function pruneOneDatabase(
         and(
           eq(v.id, version.id),
           version.guard,
-          // Never delete the version an artifact points at, even if it changed meanwhile.
-          notExists(
-            w
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
@@ -558,6 +580,7 @@ async function pruneSeparateRegion(
     await resumeAt(db, name, started, ended ? null : resume, now);
   }
 
+  const pointedAt = await currentSomewhere(db, [...victims.keys()]);
   let processed = 0;
   for (const version of victims.values()) {
     if (version.ownerId !== null) {
@@ -578,12 +601,8 @@ async function pruneSeparateRegion(
         and(
           eq(v.id, version.id),
           version.guard,
-          notExists(
-            db
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
