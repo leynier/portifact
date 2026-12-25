@@ -7,6 +7,8 @@
   "name": "portifact-data",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
+  // For `node:crypto`'s synchronous SHA-256 (src/hash.ts), as every other Portifact Worker sets it.
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
   // Stops runaway work; it does not bound billed wall time (decision 0026, "Engineering choices").
