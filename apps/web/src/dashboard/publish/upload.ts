@@ -12,6 +12,7 @@ import type {
   UploadTarget,
 } from "@portifact/contracts";
 import type { DashboardApi } from "../api.ts";
+import { runTransfers, type Transfer } from "./transfers.ts";
 
 /** One presigned request to storage: a whole object, or one part of a multipart object. */
 export type StorageRequest = SingleUploadTarget | UploadPartTarget;
@@ -34,8 +35,16 @@ export interface StorageTransport {
     onProgress: (sentBytes: number) => void,
     signal: AbortSignal,
   ): Promise<StorageAnswer>;
-  /** Reads a presigned download link; rejects when it cannot. */
-  get(url: string, signal?: AbortSignal): Promise<Blob>;
+  /**
+   * Reads a presigned download link; rejects when it cannot. Calls `moved` when the
+   * answer begins and, with `follow`, each time bytes arrive, holding them in memory: for small
+   * files only.
+   */
+  get(
+    url: string,
+    signal?: AbortSignal,
+    progress?: { moved: () => void; follow: boolean },
+  ): Promise<Blob>;
 }
 
 export type UploadFailureReason =
@@ -65,8 +74,8 @@ export class UploadCancelled extends Error {
   }
 }
 
-/** Uploads (objects or parts) in flight at once. */
-export const UPLOAD_CONCURRENCY = 3;
+/** Uploads (objects or parts) of any size in flight at once; small ones widen (`runTransfers`). */
+export const UPLOAD_LANES = 3;
 /** URLs this close to expiry are replaced before use. */
 export const URL_EXPIRY_MARGIN_MS = 30_000;
 /** Attempts per object or part on network errors, 5xx and 429. */
@@ -182,7 +191,7 @@ export async function uploadObjects(job: UploadJob): Promise<void> {
     job.onProgress({ sentBytes, totalBytes, doneObjects, totalObjects: targets.length });
   };
 
-  const uploadOne = async (unit: Unit): Promise<void> => {
+  const uploadOne = async (unit: Unit, { signal, moved, mayRetry }: Transfer): Promise<void> => {
     const object = job.objects.get(unit.sha256) as { blob: Blob; path: string };
     const key = unitKey(unit);
     let renewed = false;
@@ -201,16 +210,19 @@ export async function uploadObjects(job: UploadJob): Promise<void> {
           ? object.blob.slice(request.offset, request.offset + request.size)
           : object.blob;
       inFlight.set(key, 0);
-      const answer = await job.transport.put(
-        request,
-        body,
-        (sent) => {
-          inFlight.set(key, Math.min(sent, request.size));
-          report();
-        },
-        job.signal,
-      );
-      inFlight.delete(key);
+      const answer = await job.transport
+        .put(
+          request,
+          body,
+          (sent) => {
+            moved();
+            inFlight.set(key, Math.min(sent, request.size));
+            report();
+          },
+          signal,
+        )
+        .finally(() => inFlight.delete(key));
+      moved();
       const { status } = answer;
       if (status >= 200 && status < 300) {
         if ("partNumber" in request) {
@@ -233,7 +245,7 @@ export async function uploadObjects(job: UploadJob): Promise<void> {
       if (status === 400) throw new UploadFailure("integrity", object.path);
       const transient = status === 0 || status >= 500 || status === 429;
       failures += 1;
-      if (transient && failures < UPLOAD_ATTEMPTS) {
+      if (transient && failures < UPLOAD_ATTEMPTS && mayRetry()) {
         await sleep(RETRY_BASE_MS * 2 ** (failures - 1));
         continue;
       }
@@ -242,27 +254,26 @@ export async function uploadObjects(job: UploadJob): Promise<void> {
   };
 
   report();
-  let next = 0;
-  let failure: { error: unknown } | undefined;
-  const worker = async () => {
-    while (!failure && next < units.length) {
-      const unit = units[next] as Unit;
-      next += 1;
-      try {
-        await uploadOne(unit);
+  try {
+    await runTransfers(units, {
+      lanes: UPLOAD_LANES,
+      bytesOf: (unit) => unit.size,
+      signal: job.signal,
+      now,
+      sleep,
+      async transfer(unit, use) {
+        await uploadOne(unit, use);
         doneBytes += unit.size;
         const left = (remaining.get(unit.sha256) ?? 1) - 1;
         remaining.set(unit.sha256, left);
         if (left === 0) doneObjects += 1;
         report();
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, units.length) }, worker));
+      },
+    });
+  } catch (error) {
+    if (!job.signal.aborted) throw error;
+  }
   if (job.signal.aborted) throw new UploadCancelled();
-  if (failure) throw failure.error;
 }
 
 export type PublishPhase = "preparing" | "uploading" | "committing";
