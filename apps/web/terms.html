@@ -31,7 +31,7 @@
 
     <main id="main" class="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-14">
       <h1 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Terms of Service</h1>
-      <p class="mt-3 text-sm text-text-muted">Version <span data-terms-version>2026-12-06</span>. Effective <time datetime="2026-12-06">December 6, 2026</time>.</p>
+      <p class="mt-3 text-sm text-text-muted">Version <span data-terms-version>{{TERMS_VERSION}}</span>. Effective <time datetime="{{TERMS_VERSION}}">{{TERMS_DATE}}</time>.</p>
       <p class="mt-6 leading-7">These terms are an agreement between you and the operator of Portifact. They cover the hosted service at portifact.com and portifact.dev: the website, the dashboard, the command-line tool (CLI), the remote MCP server and the API. Please read them together with the <a href="/privacy">Privacy Policy</a>, which explains what data we keep, the <a href="/acceptable-use">Acceptable Use Policy</a>, which lists what you may not publish, and the <a href="/dpa">Data Processing Addendum</a> when we process personal data on your behalf, including in a personal space used for work, whether the plan is free or paid.</p>
 
       <nav aria-labelledby="toc-heading" class="mt-8 rounded-lg border border-border bg-surface p-4 sm:p-6">
@@ -77,7 +77,12 @@
 
       <section id="what-changed" aria-labelledby="what-changed-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="what-changed-heading" class="text-xl font-semibold tracking-tight">What changed in this version</h2>
-        <p class="mt-4 leading-7">This version replaces the version of November 17, 2026 and takes effect on December 6, 2026. It makes custom domains available, as the earlier versions described them under "Features not yet available", and moves their terms into the main text. In short:</p>
+        <p class="mt-4 leading-7">This version replaces the version of December 6, 2026 and takes effect on {{TERMS_DATE}}. It changes one thing: how long we can keep what an earlier plan kept after that plan ends, is removed or is lowered. In short:</p>
+        <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
+        <li>We still keep it for 60 days and delete it on the date we told you. If we cannot send our last reminder to anyone, we now keep it for up to 30 more days while we try again. See <a href="#plans">Paid plans</a>.</li>
+        <li>This is a maximum, not a right to more time. Until the data is deleted you can still download it, and you can delete your artifacts or your account at any time.</li>
+        </ul>
+        <p class="mt-4 leading-7">The version of December 6, 2026, which replaced the version of November 17, 2026, made custom domains available, as the earlier versions described them under "Features not yet available", and moved their terms into the main text. In short:</p>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>On a plan with custom domains, the people who manage an artifact can serve it from a domain name they control, in addition to its Portifact address. You are responsible for that name's DNS, and what the name shows while it points elsewhere is not served by Portifact. See <a href="#custom-domains">Custom domains</a>.</li>
         <li>The plans' features list custom domains in Pro and Team, and the export register says how to export your domains.</li>

@@ -4,8 +4,11 @@ import { PLAN_GRACE_DAYS } from "@portifact/contracts/plans";
 import { TERMS_VERSION } from "@portifact/contracts/terms-version";
 import { GRACE_WAIT_MAX_MS } from "@portifact/domain";
 import { describe, expect, it } from "vitest";
+import { fillTermsVersion, TERMS_DATE } from "./terms-version.ts";
 
-const read = (name: string) => readFileSync(new URL(`../${name}.html`, import.meta.url), "utf8");
+const source = (name: string) => readFileSync(new URL(`../${name}.html`, import.meta.url), "utf8");
+/** A page as it is published, with the version and date of the terms filled in. */
+const read = (name: string) => fillTermsVersion(source(name));
 
 const LEGAL = [
   { slug: "terms", title: "Terms of Service" },
@@ -13,13 +16,6 @@ const LEGAL = [
   { slug: "acceptable-use", title: "Acceptable Use Policy" },
   { slug: "dpa", title: "Data Processing Addendum" },
 ];
-
-const EFFECTIVE = new Date(`${TERMS_VERSION}T00:00:00Z`).toLocaleDateString("en-US", {
-  month: "long",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
 
 function legalLinks(html: string): string[] {
   const nav = /<nav\b[^>]*\baria-label="Legal"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
@@ -45,7 +41,14 @@ describe("legal pages", () => {
       it("shows the current version and date, with no draft notice", () => {
         expect(html).not.toContain("Draft pending legal review");
         expect(html).toContain(`<span data-terms-version>${TERMS_VERSION}</span>`);
-        expect(html).toContain(`<time datetime="${TERMS_VERSION}">${EFFECTIVE}</time>`);
+        expect(html).toContain(`<time datetime="${TERMS_VERSION}">${TERMS_DATE}</time>`);
+      });
+
+      it("takes them from the code alone, and never repeats the current date by hand", () => {
+        expect(source(slug)).toContain("<span data-terms-version>{{TERMS_VERSION}}</span>");
+        expect(source(slug)).not.toContain(TERMS_VERSION);
+        expect(source(slug)).not.toContain(TERMS_DATE);
+        expect(html).not.toMatch(/\{\{|\}\}/);
       });
 
       it("links every table of contents entry to a section heading", () => {
@@ -362,7 +365,7 @@ describe("legal pages", () => {
     };
     const terms = read("terms");
     expect(terms).toContain(
-      "This version replaces the version of November 17, 2026 and takes effect on December 6, 2026.",
+      "The version of December 6, 2026, which replaced the version of November 17, 2026, made custom domains available",
     );
     expect(section(terms, "not-yet-available")).not.toContain("<strong>Custom domains.</strong>");
     const domains = section(terms, "custom-domains");
@@ -380,7 +383,7 @@ describe("legal pages", () => {
 
     const privacy = read("privacy");
     expect(privacy).toContain(
-      "This version replaces the version of November 17, 2026 and takes effect on December 6, 2026.",
+      "The version of December 6, 2026, which replaced the version of November 17, 2026, activated custom domains",
     );
     expect(section(privacy, "not-yet-available")).not.toContain("<strong>Custom domains.</strong>");
     expect(section(privacy, "collect")).toContain("<strong>Custom domains.</strong>");
@@ -462,6 +465,22 @@ describe("legal links", () => {
         "https://portifact.com/acceptable-use",
         "https://portifact.com/dpa",
       ]);
+    }
+  });
+});
+
+describe("the version of the terms", () => {
+  it("is a date after the version it replaces, which every page names", () => {
+    expect(TERMS_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(TERMS_VERSION > "2026-12-06").toBe(true);
+    expect(TERMS_DATE).not.toBe("Invalid Date");
+    for (const name of ["terms", "privacy", "acceptable-use"]) {
+      const text = read(name).replace(/<[^>]+>/g, "");
+      expect(text, name).toMatch(
+        new RegExp(
+          `replaces the version of December 6, 2026,? and takes effect on ${TERMS_DATE}\\.`,
+        ),
+      );
     }
   });
 });

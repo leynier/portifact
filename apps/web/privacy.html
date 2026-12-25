@@ -31,7 +31,7 @@
 
     <main id="main" class="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-14">
       <h1 class="text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Privacy Policy</h1>
-      <p class="mt-3 text-sm text-text-muted">Version <span data-terms-version>2026-12-06</span>. Effective <time datetime="2026-12-06">December 6, 2026</time>.</p>
+      <p class="mt-3 text-sm text-text-muted">Version <span data-terms-version>{{TERMS_VERSION}}</span>. Effective <time datetime="{{TERMS_VERSION}}">{{TERMS_DATE}}</time>.</p>
       <p class="mt-6 leading-7">This policy explains what personal data Portifact collects, why, how long we keep it and what you can do about it. It covers the hosted service at portifact.com and portifact.dev. Words such as "artifact", "workspace" and "comment" mean the same as in the <a href="/terms">Terms of Service</a>.</p>
 
       <nav aria-labelledby="toc-heading" class="mt-8 rounded-lg border border-border bg-surface p-4 sm:p-6">
@@ -62,7 +62,12 @@
 
       <section id="what-changed" aria-labelledby="what-changed-heading" class="mt-10 scroll-mt-6 border-t border-border pt-6">
         <h2 id="what-changed-heading" class="text-xl font-semibold tracking-tight">What changed in this version</h2>
-        <p class="mt-4 leading-7">This version replaces the version of November 17, 2026 and takes effect on December 6, 2026. It activates custom domains, which earlier versions described under "Features not yet available", and updates their disclosures. This policy explains processing; it is not a request for consent. In short:</p>
+        <p class="mt-4 leading-7">This version replaces the version of December 6, 2026 and takes effect on {{TERMS_DATE}}. It changes one retention period. This policy explains processing; it is not a request for consent. In short:</p>
+        <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
+        <li>When a plan ends, is removed or is lowered, we keep what the earlier plan kept for 60 days. If we cannot send our last reminder before deleting it to anyone, we now keep it for up to 30 more days while we try again (see <a href="#grace">When a plan ends or is lowered</a>).</li>
+        <li>We collect nothing new, use nothing differently and share nothing with anyone new because of it.</li>
+        </ul>
+        <p class="mt-4 leading-7">The version of December 6, 2026, which replaced the version of November 17, 2026, activated custom domains, which earlier versions described under "Features not yet available", and updated their disclosures. This policy explains processing; it is not a request for consent. In short:</p>
         <ul class="mt-4 list-disc space-y-2 pl-6 leading-7">
         <li>Custom domains: what we keep about a domain name a space attaches to an artifact, how we check it, and that its name is shared with Cloudflare (see <a href="#publish-and-share">About what you publish and share</a> and <a href="#retention">How long we keep it</a>).</li>
         <li>Visiting an artifact on a custom domain: the domain's owner controls where its name points, and the artifact's cookies are also set on that domain (see <a href="#publish-and-share">About what you publish and share</a> and <a href="#cookies">Cookies</a>).</li>
