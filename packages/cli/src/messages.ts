@@ -565,8 +565,9 @@ export const messages = {
       `The server sent a file path that cannot be written safely here (${JSON.stringify(oneLine(path))}: ${oneLine(reason)}). The export stopped before writing it; what was verified is kept.`,
     mismatch: (path: string) =>
       `${oneLine(path)} did not match its size or SHA-256 on disk after downloading, so the export stopped and removed it. Run the same command again to resume.`,
-    skipped: (id: string, reason: string) =>
-      `Skipped ${id}: ${EXPORT_SKIP_LABELS[reason] ?? reason}.`,
+    /** `refusal`: the server's own words, when it gave them. */
+    skipped: (id: string, reason: string, refusal?: string) =>
+      `Skipped ${id}: ${refusal === undefined ? `${EXPORT_SKIP_LABELS[reason] ?? reason}.` : oneLine(refusal)}`,
     skippedVersion: (id: string, version: number) =>
       `Skipped version ${version} of ${id}: it stopped being kept while the export ran.`,
     leftOut: (count: number, what: string, reason: string) =>
