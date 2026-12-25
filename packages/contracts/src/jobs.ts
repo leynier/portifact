@@ -71,9 +71,11 @@ export const JobMessage = z.strictObject({
 });
 export type JobMessage = z.infer<typeof JobMessage>;
 
+/** Keys one `delete_objects` job may name; a larger release writes several. */
+export const DELETE_OBJECTS_KEYS_MAX = 100;
 /** Payload of a `delete_objects` job: the R2 keys whose rows its batch deleted. */
 export const DeleteObjectsPayload = z.object({
-  keys: z.array(z.string().min(1).max(200)).max(100),
+  keys: z.array(z.string().min(1).max(200)).max(DELETE_OBJECTS_KEYS_MAX),
 });
 
 /**

@@ -2,7 +2,12 @@
 // run concurrently: state changes are conditional on the lifecycle generation, and storage is
 // released only by the statement that actually deletes the object rows.
 
-import { DEFAULT_REGION, LIMITS, type WorkspacePolicy } from "@portifact/contracts";
+import {
+  DEFAULT_REGION,
+  DELETE_OBJECTS_KEYS_MAX,
+  LIMITS,
+  type WorkspacePolicy,
+} from "@portifact/contracts";
 import {
   bothSides,
   type Db,
@@ -76,7 +81,7 @@ import { previousPrunableChoiceSql, previousPrunableSql } from "./retention.ts";
 import { pruneReviewSessions } from "./review-access.ts";
 import { runScans } from "./scan-runner.ts";
 import { pruneDirectoryUsers } from "./scim.ts";
-import { jsonValues, ownerOfRegion } from "./shapes.ts";
+import { chunked, jsonValues, ownerOfRegion } from "./shapes.ts";
 import { pruneShareLinks } from "./share-links.ts";
 import { syncSsoRequirementStates } from "./sso-required.ts";
 import {
@@ -93,7 +98,8 @@ import { enforceWorkspacePolicies, ownerEntitlementsAndPolicy } from "./workspac
 import { type DeletionRegions, processWorkspaceDeletions, singleRegion } from "./workspaces.ts";
 
 const DEFAULT_BATCH = 50;
-const RELEASE_CHUNK = 40;
+/** In the statement's text: D1 binds numbers as reals, and the division must be an integer's. */
+const KEYS_PER_JOB = sql.raw(String(DELETE_OBJECTS_KEYS_MAX));
 
 export interface JobResult {
   processed: number;
@@ -767,18 +773,13 @@ export async function releaseOrphans(
   const vf = schema.versionFiles;
   for (const [ownerId, hashes] of byOwner) {
     const list = [...hashes];
-    // Each statement repeats the chunk at most twice and D1 binds at most 100 values.
-    for (let i = 0; i < list.length; i += RELEASE_CHUNK) {
-      const chunk = list.slice(i, i + RELEASE_CHUNK);
-      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in (${sql.join(
-        chunk.map((hash) => sql`${hash}`),
-        sql`, `,
-      )}) and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
-      const [job, , removed] = await db.batch([
+    for (const chunk of chunked(list)) {
+      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in ${jsonValues(chunk)} and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
+      const [jobs, , removed] = await db.batch([
         db
           .insert(schema.outbox)
           .select(
-            sql`select null, 'delete_objects', json_object('keys', json_group_array(${o.r2Key})), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from ${o} where ${orphan} having count(*) > 0`,
+            sql`select null, 'delete_objects', json_object('keys', json_group_array(r2_key)), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from (select ${o.r2Key} as r2_key, (row_number() over () - 1) / ${KEYS_PER_JOB} as part from ${o} where ${orphan}) group by part`,
           )
           .returning({ id: schema.outbox.id }),
         db
@@ -795,16 +796,18 @@ export async function releaseOrphans(
       // (transfer.ts): a key goes only once no row of any owner has it.
       const keys = removed.map((object) => object.r2Key);
       const kept = new Set(
-        (await db.select({ key: o.r2Key }).from(o).where(inArray(o.r2Key, keys))).map(
-          (row) => row.key,
-        ),
+        (
+          await db
+            .select({ key: o.r2Key })
+            .from(o)
+            .where(sql`${o.r2Key} in ${jsonValues(keys)}`)
+        ).map((row) => row.key),
       );
       const gone = keys.filter((key) => !kept.has(key));
       if (gone.length > 0) await bucket.delete(gone);
-      const jobId = job[0]?.id;
-      if (jobId !== undefined) {
-        await db.delete(schema.outbox).where(eq(schema.outbox.id, jobId));
-      }
+      // Every removed row had its key in one of these jobs, `DELETE_OBJECTS_KEYS_MAX` to a job.
+      const done = jobs.map((job) => job.id);
+      await db.delete(schema.outbox).where(inArray(schema.outbox.id, done));
     }
   }
 }
