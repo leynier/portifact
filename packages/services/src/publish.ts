@@ -279,12 +279,7 @@ export async function preparePublish(
   const name = input.name.trim();
   if (name.length === 0 || name.length > 200)
     return fail("invalid_input", "Name must be 1 to 200 characters.");
-  if (await accountSuspension(db, input.userId)) {
-    return fail(
-      "forbidden",
-      "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
-    );
-  }
+  if (await accountSuspension(db, input.userId)) return suspendedAccount();
 
   let artifactId = input.artifactId;
   let versionNumber = 1;
@@ -636,6 +631,11 @@ export interface CommitInput {
 
 const missingUpload = () => fail<never>("not_found", "Upload not found.");
 const missingArtifact = () => fail<never>("not_found", "Artifact not found.");
+const suspendedAccount = () =>
+  fail<never>(
+    "forbidden",
+    "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
+  );
 
 /**
  * Whether the user may act on an upload of `ownerId`: an upload of an owner the user has no role
@@ -734,12 +734,15 @@ export async function commitPublish(
   /** Only for a server publish (`publishFromPlan`); a client commit never passes it. */
   server?: ServerCommit,
 ): Promise<Result<CommittedPublish>> {
-  const [session] = await db
-    .select()
+  const su = schema.suspensions;
+  const suspended = sql<number>`exists (select 1 from ${su} where ${su.kind} = 'account' and ${su.targetId} = ${input.userId} and ${su.liftedAt} is null)`;
+  const [loaded] = await db
+    .select({ session: schema.uploadSessions, suspended })
     .from(schema.uploadSessions)
     .where(eq(schema.uploadSessions.id, input.sessionId))
     .limit(1);
-  if (!session) return missingUpload();
+  if (!loaded) return missingUpload();
+  const session = loaded.session;
   const allowed = await authorizeUpload(db, input.userId, session);
   if (!allowed.ok) return allowed;
   const ownerId = session.ownerId;
@@ -769,6 +772,9 @@ export async function commitPublish(
   }
   if (input.now >= session.expiresAt)
     return fail("upload_incomplete", "This upload expired; start a new one.");
+  // The account may have been suspended since it prepared the upload, which stays open: a
+  // reinstated account can still finish it within its 24 hours.
+  if (Number(loaded.suspended) === 1) return suspendedAccount();
 
   const pending = await db
     .select({
@@ -938,6 +944,8 @@ export async function commitPublish(
           session.baseVersionId === null
             ? sql`${schema.artifacts.currentVersionId} is null`
             : eq(schema.artifacts.currentVersionId, session.baseVersionId),
+          // A suspension that lands after the check above: whichever batch is second sees the other.
+          sql`not ${suspended}`,
           server?.held ?? sql`1`,
         ),
       )
@@ -1005,6 +1013,21 @@ export async function commitPublish(
         updatedAt: input.now,
       })
       .where(and(eq(schema.accountUsage.ownerId, ownerId), switched)),
+    // The first version turns the reserved slot into the active artifact's, whichever upload
+    // reserved it: another one still open (a second publish with the same key) has none to give back.
+    ...(session.baseVersionId === null
+      ? [
+          w
+            .update(schema.uploadSessions)
+            .set({ reservedSlots: 0 })
+            .where(
+              and(
+                otherOpenUploads({ id: session.id, artifactId: session.artifactId, ownerId }),
+                switched,
+              ),
+            ),
+        ]
+      : []),
     w
       .insert(schema.usageEvents)
       .select(sql`select null, ${ownerId}, 'publish', 1, ${input.now} where ${switched}`),
@@ -1100,6 +1123,7 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
+    if (await accountSuspension(db, input.userId)) return suspendedAccount();
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
     return fail(
       "version_conflict",
@@ -1268,9 +1292,16 @@ export async function abortPublish(db: RegionalDb, input: CommitInput): Promise<
   );
 }
 
+/** The other uploads of an upload's artifact that are still open, through the owner's index. */
+function otherOpenUploads(session: { id: string; ownerId: string; artifactId: string }): SQL {
+  const u = schema.uploadSessions;
+  return sql`${u.ownerId} = ${session.ownerId} and ${u.state} in ('uploading', 'ready') and ${u.artifactId} = ${session.artifactId} and ${u.id} <> ${session.id}`;
+}
+
 /**
  * Closes an open upload of `ownerId` and releases its reservations, with no role check: for the
- * services' own flows (a failed commit, an expired upload). Idempotent.
+ * services' own flows (a failed commit, an expired upload). A new artifact's slot goes to another
+ * upload of it that is still open, and is given back only with the last one. Idempotent.
  */
 export async function closeUploadSession(
   db: Db,
@@ -1288,16 +1319,25 @@ export async function closeUploadSession(
   // The release reads the reservation from the session only while it is still open, and the
   // session is closed in the same transaction, so concurrent aborts release it exactly once.
   const open = sql`${schema.uploadSessions.id} = ${session.id} and ${schema.uploadSessions.state} in ('uploading', 'ready')`;
+  const slots = sql`coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`;
+  const others = otherOpenUploads(session);
   await db.batch([
     db
       .update(schema.accountUsage)
       .set({
-        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`,
+        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - case when exists (select 1 from ${schema.uploadSessions} where ${others}) then 0 else ${slots} end`,
         reservedBytes: sql`${schema.accountUsage.reservedBytes} - coalesce((select ${schema.uploadSessions.reservedBytes} from ${schema.uploadSessions} where ${open}), 0)`,
         openUploads: sql`${schema.accountUsage.openUploads} - (select count(*) from ${schema.uploadSessions} where ${open})`,
         updatedAt: input.now,
       })
       .where(eq(schema.accountUsage.ownerId, input.ownerId)),
+    // Before this upload closes, while its reservation still reads as open.
+    db
+      .update(schema.uploadSessions)
+      .set({ reservedSlots: sql`${schema.uploadSessions.reservedSlots} + ${slots}` })
+      .where(
+        sql`${schema.uploadSessions.id} = (select ${schema.uploadSessions.id} from ${schema.uploadSessions} where ${others} limit 1)`,
+      ),
     abortMultipartJob(
       db,
       session.id,

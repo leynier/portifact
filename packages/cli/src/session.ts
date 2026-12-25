@@ -5,6 +5,7 @@ import { CliError } from "./errors.ts";
 import { githubCredential, githubOidcWorkspace } from "./github-oidc.ts";
 import { messages } from "./messages.ts";
 import { refreshTokens, type TokenSet } from "./oauth.ts";
+import type { ReadLane } from "./reads.ts";
 import type { Runtime } from "./runtime.ts";
 import type { Server } from "./server.ts";
 
@@ -43,6 +44,8 @@ export interface Session {
   runtime: Runtime;
   server: Server;
   store: CredentialStore;
+  /** For a command that reads side by side: what `withRetries` runs its calls through. */
+  reads?: ReadLane;
 }
 
 export type Authorized<T> = { kind: "ok"; value: T } | { kind: "unauthorized" };
@@ -111,9 +114,24 @@ export async function withAccessToken<T>(
   throw new CliError("unauthenticated", messages.errors.sessionEnded(server.origin));
 }
 
-async function refresh(session: Session, credentials: Credentials): Promise<Credentials> {
+/** The refresh under way for each store. */
+const refreshing = new WeakMap<CredentialStore, Promise<Credentials>>();
+
+/** Calls that need a refresh at the same time share one: a refresh token works only once. */
+function refresh(session: Session, credentials: Credentials): Promise<Credentials> {
+  const running = refreshing.get(session.store);
+  if (running) return running;
+  const started = refreshOnce(session, credentials).finally(() => refreshing.delete(session.store));
+  refreshing.set(session.store, started);
+  return started;
+}
+
+async function refreshOnce(session: Session, credentials: Credentials): Promise<Credentials> {
   const { runtime, server, store } = session;
   const used = credentials.refreshToken ?? "";
+  // A call refused with the token before this one: the refresh it needs was already done.
+  const current = await store.load(server.origin);
+  if (current && current.accessToken !== credentials.accessToken) return current;
   const result = await refreshTokens(runtime, server, used);
   if (result.kind === "tokens") {
     const next = credentialsFrom(result.tokens, runtime.now(), credentials);

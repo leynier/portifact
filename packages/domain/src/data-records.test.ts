@@ -175,13 +175,14 @@ describe("collectArtifactRecords", () => {
     });
     if (isSkipped(records.analytics)) throw new Error("analytics skipped");
     expect(records.analytics.days).toHaveLength(31);
+    // Every part is asked for before any answers; within a part, one page after another.
     expect(calls).toEqual([
       "stats:default",
-      "stats:2026-10-13..2026-11-12",
       "comments:all",
       "history:start",
-      "history:c2",
       "changes:start",
+      "stats:2026-10-13..2026-11-12",
+      "history:c2",
       "changes:n2",
     ]);
     expect(records.changeList).toEqual([item("chg_1"), item("chg_2"), item("chg_3")]);

@@ -67,6 +67,31 @@ test("the landing's plans are prerendered in every language", async ({ page }) =
   ).toBeVisible();
 });
 
+test("a press on a sidebar link counts when the account loads before the release", async ({
+  page,
+  context,
+}) => {
+  await signIn(context, await createUser("Planner"));
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/auth/get-session", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${APP_ORIGIN}/`);
+  const nav = page.getByRole("navigation", { name: "Main" }).first();
+  await nav.getByRole("link", { name: "Plan", exact: true }).hover();
+  await page.mouse.down();
+  answer();
+  // The account is drawn, so its Inbox link, above Plan, is due too.
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(`${APP_ORIGIN}/plan`);
+  await expect(nav.getByRole("link", { name: "Inbox" })).toBeVisible();
+});
+
 test("the dashboard's Plan page shows the account's plan and requests the others by email", async ({
   page,
   context,

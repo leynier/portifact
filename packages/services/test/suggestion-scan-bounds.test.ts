@@ -299,3 +299,16 @@ describe("the retention sweeps seek past what they read", () => {
     },
   );
 });
+
+describe("the retention sweeps' deletion", () => {
+  it.each(SWEEPS)("deletes more due rows at once than D1 binds parameters: %s", async (name) => {
+    const { artifactId } = await due(name, 150, OLD);
+    // Another test's rows may share the page: the cursors go around in a few runs.
+    for (let pass = 0; pass < 4; pass += 1) await pruneSuggestionRecords(db(), NOW);
+    const { table } = sweepOf(name);
+    const [left] = await db().all<{ n: number }>(
+      sql`select count(*) as n from ${table} where artifact_id = ${artifactId}`,
+    );
+    expect(left?.n).toBe(0);
+  });
+});

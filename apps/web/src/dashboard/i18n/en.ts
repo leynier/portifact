@@ -1359,6 +1359,9 @@ export const en = {
   "review.mode.locked.body": "You can read the comments but not add new ones.",
   "review.comments.heading": "Comments",
   "review.comments.loading": "Loading comments",
+  "review.comments.missing.loading":
+    "Loading more comments. Threads get their numbers once all of them are here.",
+  "review.comments.missing.stopped": "Some comments are missing: loading stopped before the end.",
   "review.comments.error.title": "Comments could not be loaded",
   "review.comments.refreshFailed":
     "Comments could not be refreshed. Portifact tries again shortly.",
@@ -1484,9 +1487,11 @@ export const en = {
   "review.target.region": "Region of {path}, {left}% to {right}% across, {top}% to {bottom}% down",
   "review.thread.imageUnchanged": "Same image now",
   "review.thread.imageChanged": "Image changed since",
-  "review.thread.title": "Thread {number}",
+  "review.thread.title":
+    "{number, select, none {Thread, not numbered yet} other {Thread {number}}}",
   "review.thread.titlePrefix": "Thread ",
-  "review.thread.more": "More actions for thread {number}",
+  "review.thread.more":
+    "{number, select, none {More actions for this thread} other {More actions for thread {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Show the comment} other {Show the # comments}}",
   "review.thread.hideMessages": "Fold the comments",
@@ -1502,15 +1507,21 @@ export const en = {
   "review.thread.reopen": "Reopen",
   "review.thread.reply": "Reply",
   "review.thread.delete": "Delete thread",
-  "review.thread.resolvedDone": "Thread {number} resolved.",
-  "review.thread.reopenedDone": "Thread {number} reopened.",
-  "review.thread.deletedDone": "Thread {number} deleted.",
-  "review.thread.activated": "Thread {number} selected.",
-  "review.thread.activatedMany": "Threads {numbers} selected.",
+  "review.thread.resolvedDone":
+    "{number, select, none {Thread resolved.} other {Thread {number} resolved.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Thread reopened.} other {Thread {number} reopened.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Thread deleted.} other {Thread {number} deleted.}}",
+  "review.thread.activated":
+    "{number, select, none {Thread selected.} other {Thread {number} selected.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Several threads selected.} other {Threads {numbers} selected.}}",
   "review.group.heading":
     "{count, plural, one {# thread on the text you clicked} other {# threads on the text you clicked}}",
   "review.group.clear": "Show all threads",
-  "review.thread.confirmDelete.title": "Delete thread {number}?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {Delete this thread?} other {Delete thread {number}?}}",
   "review.thread.confirmDelete.body":
     "Every message in it is removed for everyone. This cannot be undone.",
   "review.thread.confirmDelete.confirm": "Delete thread",
@@ -1532,7 +1543,8 @@ export const en = {
   "review.message.edited.done": "Message edited.",
   "review.message.editConflict":
     "This message changed somewhere else meanwhile. The latest version is shown; edit it again.",
-  "review.reply.label": "Reply to thread {number}",
+  "review.reply.label":
+    "{number, select, none {Reply to this thread} other {Reply to thread {number}}}",
   "review.reply.body": "Reply",
   "review.reply.hint.owner":
     "The owner started this thread, so everyone who can see the comments sees your reply.",
@@ -3134,7 +3146,8 @@ export const en = {
   "integrations.confirm.slackBody":
     "The bot token and signing secret are deleted from Portifact, and Portifact revokes the bot token at Slack. Delete the app in Slack too.",
   "issues.create": "Create issue",
-  "issues.dialog.title": "Create an issue from thread {number}",
+  "issues.dialog.title":
+    "{number, select, none {Create an issue from this thread} other {Create an issue from thread {number}}}",
   "issues.dialog.close": "Close",
   "issues.dialog.connection": "Connection",
   "issues.dialog.target": "Repository, team or project",

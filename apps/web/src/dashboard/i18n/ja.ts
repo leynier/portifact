@@ -1375,6 +1375,10 @@ export const ja = {
   "review.mode.locked.body": "コメントは閲覧できますが、新しく追加することはできません。",
   "review.comments.heading": "コメント",
   "review.comments.loading": "コメントを読み込んでいます",
+  "review.comments.missing.loading":
+    "残りのコメントを読み込んでいます。すべて読み込むとスレッドに番号が付きます。",
+  "review.comments.missing.stopped":
+    "一部のコメントが表示されていません。読み込みが途中で止まりました。",
   "review.comments.error.title": "コメントを読み込めませんでした",
   "review.comments.refreshFailed":
     "コメントを更新できませんでした。Portifactはまもなく再試行します。",
@@ -1505,9 +1509,11 @@ export const ja = {
   "review.target.region": "{path} の範囲、横 {left}% から {right}%、縦 {top}% から {bottom}%",
   "review.thread.imageUnchanged": "画像は同じ",
   "review.thread.imageChanged": "画像は変更済み",
-  "review.thread.title": "スレッド{number}",
+  "review.thread.title":
+    "{number, select, none {スレッド（番号はまだありません）} other {スレッド{number}}}",
   "review.thread.titlePrefix": "スレッド",
-  "review.thread.more": "スレッド{number}のその他の操作",
+  "review.thread.more":
+    "{number, select, none {このスレッドのその他の操作} other {スレッド{number}のその他の操作}}",
   "review.thread.showMessages": "{count, plural, one {コメントを表示} other {#件のコメントを表示}}",
   "review.thread.hideMessages": "コメントを折りたたむ",
   "review.thread.open": "未解決",
@@ -1522,15 +1528,21 @@ export const ja = {
   "review.thread.reopen": "再開",
   "review.thread.reply": "返信",
   "review.thread.delete": "スレッドを削除",
-  "review.thread.resolvedDone": "スレッド{number}を解決しました。",
-  "review.thread.reopenedDone": "スレッド{number}を再開しました。",
-  "review.thread.deletedDone": "スレッド{number}を削除しました。",
-  "review.thread.activated": "スレッド{number}を選択しました。",
-  "review.thread.activatedMany": "スレッド{numbers}を選択しました。",
+  "review.thread.resolvedDone":
+    "{number, select, none {スレッドを解決しました。} other {スレッド{number}を解決しました。}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {スレッドを再開しました。} other {スレッド{number}を再開しました。}}",
+  "review.thread.deletedDone":
+    "{number, select, none {スレッドを削除しました。} other {スレッド{number}を削除しました。}}",
+  "review.thread.activated":
+    "{number, select, none {スレッドを選択しました。} other {スレッド{number}を選択しました。}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {複数のスレッドを選択しました。} other {スレッド{numbers}を選択しました。}}",
   "review.group.heading":
     "{count, plural, one {クリックしたテキストのスレッド#件} other {クリックしたテキストのスレッド#件}}",
   "review.group.clear": "すべてのスレッドを表示",
-  "review.thread.confirmDelete.title": "スレッド{number}を削除しますか？",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {このスレッドを削除しますか？} other {スレッド{number}を削除しますか？}}",
   "review.thread.confirmDelete.body":
     "スレッド内のすべてのメッセージが全員に対して削除されます。この操作は元に戻せません。",
   "review.thread.confirmDelete.confirm": "スレッドを削除",
@@ -1552,7 +1564,8 @@ export const ja = {
   "review.message.edited.done": "メッセージを編集しました。",
   "review.message.editConflict":
     "その間に別の場所でこのメッセージが変更されました。最新の内容を表示しています。もう一度編集してください。",
-  "review.reply.label": "スレッド{number}に返信",
+  "review.reply.label":
+    "{number, select, none {このスレッドに返信} other {スレッド{number}に返信}}",
   "review.reply.body": "返信",
   "review.reply.hint.owner":
     "このスレッドはオーナーが始めたため、コメントを見られるすべての人にあなたの返信が表示されます。",
@@ -3163,7 +3176,8 @@ export const ja = {
   "integrations.confirm.slackBody":
     "bot token と signing secret は Portifact から削除され、Portifact は Slack で bot token を取り消します。Slack でもアプリを削除してください。",
   "issues.create": "issue を作成",
-  "issues.dialog.title": "スレッド {number} から issue を作成",
+  "issues.dialog.title":
+    "{number, select, none {このスレッドから issue を作成} other {スレッド {number} から issue を作成}}",
   "issues.dialog.close": "閉じる",
   "issues.dialog.connection": "接続",
   "issues.dialog.target": "リポジトリ、チームまたはプロジェクト",

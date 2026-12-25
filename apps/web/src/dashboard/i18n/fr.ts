@@ -1423,6 +1423,10 @@ export const fr = {
   "review.mode.locked.body": "Vous pouvez lire les commentaires, mais pas en ajouter de nouveaux.",
   "review.comments.heading": "Commentaires",
   "review.comments.loading": "Chargement des commentaires",
+  "review.comments.missing.loading":
+    "Chargement d’autres commentaires. Les fils reçoivent leur numéro une fois qu’ils sont tous là.",
+  "review.comments.missing.stopped":
+    "Il manque des commentaires : le chargement s’est arrêté avant la fin.",
   "review.comments.error.title": "Les commentaires n’ont pas pu être chargés",
   "review.comments.refreshFailed":
     "Les commentaires n’ont pas pu être actualisés. Portifact réessaie dans un instant.",
@@ -1556,9 +1560,10 @@ export const fr = {
     "Zone de {path}, de {left} % à {right} % en largeur, de {top} % à {bottom} % en hauteur",
   "review.thread.imageUnchanged": "Image inchangée",
   "review.thread.imageChanged": "Image modifiée depuis",
-  "review.thread.title": "Fil {number}",
+  "review.thread.title": "{number, select, none {Fil, pas encore numéroté} other {Fil {number}}}",
   "review.thread.titlePrefix": "Fil ",
-  "review.thread.more": "Plus d’actions pour le fil {number}",
+  "review.thread.more":
+    "{number, select, none {Plus d’actions pour ce fil} other {Plus d’actions pour le fil {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Afficher le commentaire} other {Afficher les # commentaires}}",
   "review.thread.hideMessages": "Replier les commentaires",
@@ -1574,15 +1579,20 @@ export const fr = {
   "review.thread.reopen": "Rouvrir",
   "review.thread.reply": "Répondre",
   "review.thread.delete": "Supprimer le fil",
-  "review.thread.resolvedDone": "Fil {number} résolu.",
-  "review.thread.reopenedDone": "Fil {number} rouvert.",
-  "review.thread.deletedDone": "Fil {number} supprimé.",
-  "review.thread.activated": "Fil {number} sélectionné.",
-  "review.thread.activatedMany": "Fils {numbers} sélectionnés.",
+  "review.thread.resolvedDone": "{number, select, none {Fil résolu.} other {Fil {number} résolu.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Fil rouvert.} other {Fil {number} rouvert.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Fil supprimé.} other {Fil {number} supprimé.}}",
+  "review.thread.activated":
+    "{number, select, none {Fil sélectionné.} other {Fil {number} sélectionné.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Plusieurs fils sélectionnés.} other {Fils {numbers} sélectionnés.}}",
   "review.group.heading":
     "{count, plural, one {# fil sur le texte cliqué} other {# fils sur le texte cliqué}}",
   "review.group.clear": "Afficher tous les fils",
-  "review.thread.confirmDelete.title": "Supprimer le fil {number} ?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {Supprimer ce fil ?} other {Supprimer le fil {number} ?}}",
   "review.thread.confirmDelete.body":
     "Tous ses messages sont supprimés pour tout le monde. Cette action est irréversible.",
   "review.thread.confirmDelete.confirm": "Supprimer le fil",
@@ -1604,7 +1614,8 @@ export const fr = {
   "review.message.edited.done": "Message modifié.",
   "review.message.editConflict":
     "Ce message a été modifié ailleurs entre-temps. La dernière version est affichée ; modifiez-la de nouveau.",
-  "review.reply.label": "Répondre au fil {number}",
+  "review.reply.label":
+    "{number, select, none {Répondre à ce fil} other {Répondre au fil {number}}}",
   "review.reply.body": "Réponse",
   "review.reply.hint.owner":
     "Le propriétaire a lancé ce fil, donc toutes les personnes qui peuvent voir les commentaires voient votre réponse.",
@@ -3262,7 +3273,8 @@ export const fr = {
   "integrations.confirm.slackBody":
     "Le bot token et le signing secret sont supprimés de Portifact, et Portifact révoque le bot token chez Slack. Supprimez aussi l'app dans Slack.",
   "issues.create": "Créer un ticket",
-  "issues.dialog.title": "Créer un ticket depuis le fil {number}",
+  "issues.dialog.title":
+    "{number, select, none {Créer un ticket depuis ce fil} other {Créer un ticket depuis le fil {number}}}",
   "issues.dialog.close": "Fermer",
   "issues.dialog.connection": "Connexion",
   "issues.dialog.target": "Dépôt, équipe ou projet",

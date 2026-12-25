@@ -887,19 +887,78 @@ export function orphanPage(db: Db, after: SQL, until: string | null, size: numbe
 }
 
 /**
- * Re-renders retained document versions whose rendering is older than the oldest secure
- * renderer, or missing. Documents are otherwise never re-rendered, so this does nothing until a
- * security fix raises `SECURE_RENDERER_VERSION`. The fix applies even to an account at its
- * storage limit: the new bytes are counted up to the limit, never refused.
+ * How many artifacts the re-render scan reads per run, sites included: a pass over a million
+ * takes 100 runs, about a day, and a run stops sooner only at its limit of due documents.
  */
-export async function rerenderDocuments(
-  db: Db,
-  bucket: R2Bucket,
-  now: number,
-  limit = 10,
-): Promise<JobResult> {
-  const due = await db
+export const RERENDER_CAPS: ScanCaps = { pageSize: 2_000, maxPages: 5 };
+const RERENDER_CURSOR = "rerender_documents";
+
+/** What makes a version's rendering due: older than the oldest secure renderer, or missing. */
+const OUTDATED_RENDERING = sql`(${schema.versions.rendererVersion} is null or cast(${schema.versions.rendererVersion} as integer) < ${Number(SECURE_RENDERER_VERSION)})`;
+
+/**
+ * The `size` artifacts after a position, in ID order, each with whether it is a document with an
+ * outdated version. A position is an artifact's ID (10 characters), alone once the artifact was
+ * done, or followed by the ID of its last version taken when the limit cut it short, so that
+ * artifact is read again. Every row is returned, as in `orphanPage`.
+ */
+export function documentPage(db: Db, after: SQL, size: number) {
+  const a = schema.artifacts;
+  const v = schema.versions;
+  return db
     .select({
+      id: a.id,
+      outdated: sql<number>`case when ${inArray(a.type, ["markdown", "text"])} and ${inArray(a.state, ["active", "archived", "suspended"])} then exists (select 1 from ${v} where ${v}."artifact_id" = ${a}."id" and ${v}."state" = 'committed' and ${OUTDATED_RENDERING}) else 0 end`,
+    })
+    .from(a)
+    .where(
+      sql`${a.id} >= substr(${after}, 1, 10) and (length(${after}) > 10 or ${a.id} <> ${after})`,
+    )
+    .orderBy(asc(a.id))
+    .limit(size);
+}
+
+/**
+ * The next document versions to re-render, at most `limit`, walking the artifacts from where the
+ * last run stopped, and where the next run resumes (null once the pass reached the end).
+ */
+export async function outdatedDocuments(db: Db, limit: number, caps: ScanCaps = RERENDER_CAPS) {
+  const due: Awaited<ReturnType<typeof outdatedVersions>> = [];
+  let started = "";
+  let position: string | null = null;
+  for (let pages = 0; pages < caps.maxPages; pages += 1) {
+    let page: Awaited<ReturnType<typeof documentPage>>;
+    if (position === null) {
+      const [saved, first] = await db.batch([
+        cursorRead(db, RERENDER_CURSOR),
+        documentPage(db, savedCursorSql(RERENDER_CURSOR), caps.pageSize),
+      ]);
+      started = saved[0]?.cursor ?? "";
+      position = started;
+      page = first;
+    } else {
+      page = await documentPage(db, sql`${position}`, caps.pageSize);
+    }
+    const outdated = page.filter((row) => row.outdated === 1).map((row) => row.id);
+    if (outdated.length > 0) {
+      due.push(...(await outdatedVersions(db, outdated, position, limit - due.length)));
+      const last = due.at(-1);
+      if (last && due.length >= limit) {
+        return { due, started, resume: last.artifactId + last.versionId };
+      }
+    }
+    const end = page[caps.pageSize - 1];
+    if (!end) return { due, started, resume: null };
+    position = end.id;
+  }
+  return { due, started, resume: position };
+}
+
+/** The outdated versions of `artifacts` after `position`, by artifact and version. */
+function outdatedVersions(db: Db, artifacts: string[], position: string, limit: number) {
+  return db
+    .select({
+      artifactId: schema.artifacts.id,
       versionId: schema.versions.id,
       entrypoint: schema.versions.entrypoint,
       rendererVersion: schema.versions.rendererVersion,
@@ -928,13 +987,34 @@ export async function rerenderDocuments(
     )
     .where(
       and(
+        sql`${schema.artifacts.id} in ${jsonValues(artifacts)}`,
+        sql`(${schema.artifacts.id}, ${schema.versions.id}) > (${position.slice(0, 10)}, ${position.slice(10)})`,
         inArray(schema.artifacts.type, ["markdown", "text"]),
         inArray(schema.artifacts.state, ["active", "archived", "suspended"]),
         eq(schema.versions.state, "committed"),
-        sql`(${schema.versions.rendererVersion} is null or cast(${schema.versions.rendererVersion} as integer) < ${Number(SECURE_RENDERER_VERSION)})`,
+        OUTDATED_RENDERING,
       ),
     )
+    .orderBy(asc(schema.artifacts.id), asc(schema.versions.id))
     .limit(limit);
+}
+
+/**
+ * Re-renders retained document versions whose rendering is older than the oldest secure
+ * renderer, or missing. Documents are otherwise never re-rendered, so this does nothing until a
+ * security fix raises `SECURE_RENDERER_VERSION`. The fix applies even to an account at its
+ * storage limit: the new bytes are counted up to the limit, never refused. Each run walks the
+ * artifacts from where the last one stopped (`RERENDER_CAPS`), and the cursor is saved last, so a
+ * run that dies is repeated.
+ */
+export async function rerenderDocuments(
+  db: Db,
+  bucket: R2Bucket,
+  now: number,
+  limit = 10,
+  caps: ScanCaps = RERENDER_CAPS,
+): Promise<JobResult> {
+  const { due, started, resume } = await outdatedDocuments(db, limit, caps);
 
   let processed = 0;
   for (const version of due) {
@@ -996,6 +1076,7 @@ export async function rerenderDocuments(
     await releaseOrphans(db, bucket, previous, now);
     processed += 1;
   }
+  await resumeAt(db, RERENDER_CURSOR, started, resume, now);
   return { processed };
 }
 

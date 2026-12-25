@@ -638,6 +638,8 @@ const READ_NAMES = new Set([
   "browseGallery",
   "reviewMembership",
   "semanticSearch",
+  // The re-render scan's selection: `rerenderDocuments` is what writes.
+  "outdatedDocuments",
   // What the admin panel's notice preview reads (decision 0030): reads.
   "adminArtifactNoticeFacts",
   "decisionNamesAuthors",
