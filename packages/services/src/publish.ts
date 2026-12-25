@@ -1249,7 +1249,8 @@ export async function uploadProgress(
     .innerJoin(
       schema.versionFiles,
       and(
-        eq(schema.versionFiles.ownerId, schema.objects.ownerId),
+        // `+` keeps SQLite on the version's files: by owner it would read every file they have.
+        sql`+${schema.versionFiles.ownerId} = ${schema.objects.ownerId}`,
         eq(schema.versionFiles.sha256, schema.objects.sha256),
       ),
     )
