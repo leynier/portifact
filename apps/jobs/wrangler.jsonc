@@ -13,7 +13,8 @@
   "triggers": { "crons": ["*/15 * * * *", "* * * * *"] },
   // Both queues must exist before the first deploy that binds them (docs/releasing.md):
   // `wrangler queues create portifact-jobs` and `wrangler queues create portifact-email-events`.
-  // The schedule relays outbox rows to `portifact-jobs` and the consumer runs them; Cloudflare
+  // The schedule relays outbox rows to `portifact-jobs` and the consumer runs them; the app Worker
+  // also sends the row of a job someone waits for, so a batch waits one second at most. Cloudflare
   // Email Service publishes bounces and complaints to `portifact-email-events` through an event
   // subscription the maintainer creates in the dashboard.
   "queues": {
@@ -22,7 +23,7 @@
       {
         "queue": "portifact-jobs",
         "max_batch_size": 10,
-        "max_batch_timeout": 5,
+        "max_batch_timeout": 1,
         "max_retries": 10
       },
       {
