@@ -92,12 +92,12 @@ async function twins(shape: (typeof SHAPES)[number]) {
     .set({ storedBytes: (await usage()) + old.size })
     .where(eq(au.ownerId, team.id));
 
-  const rerender = async (handle = db()) => {
+  const rerender = async (handle = db(), storage = bucket) => {
     await db().delete(schema.maintenanceCursors);
-    return rerenderDocuments(handle, bucket, NOW);
+    return rerenderDocuments(handle, storage, NOW);
   };
-  const remove = (storage = bucket) =>
-    deleteArtifact(db(), storage, { userId, artifactId: first.artifactId, now: NOW });
+  const remove = (storage = bucket, artifactId = first.artifactId) =>
+    deleteArtifact(db(), storage, { userId, artifactId, now: NOW });
   /** The second document's files: which renderer, and whether their bytes are stored. */
   const state = async () => {
     const files = await db()
@@ -119,7 +119,8 @@ async function twins(shape: (typeof SHAPES)[number]) {
   };
   const whole = { renderer: RENDERER_VERSION, oldPage: false, missing: [], drift: 0 };
   const waiting = { renderer: "0", oldPage: true, missing: [], drift: 0 };
-  return { db, d1, bucket, team, second, rerender, remove, state, whole, waiting, makeDue };
+  const made = { team, second, publish, whole, waiting };
+  return { db, d1, bucket, ...made, rerender, remove, state, makeDue };
 }
 
 describe.each(SHAPES)("a page another document has too (%s)", (shape) => {
@@ -198,8 +199,79 @@ describe.each(SHAPES)("a page another document has too (%s)", (shape) => {
   });
 });
 
+describe.each(SHAPES)("a page whose bytes went before the switch (%s)", (shape) => {
+  /** A twin published and deleted, whole, between the re-render's read and its batch. */
+  async function crossed() {
+    const t = await twins(shape);
+    value(await t.remove());
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let raced = false;
+    const handle = raceBeforeBatchWith(
+      SWITCH,
+      async () => {
+        raced = true;
+        const { artifactId } = await t.publish();
+        value(await t.remove(t.bucket, artifactId));
+      },
+      t.d1,
+    );
+    return { ...t, handle, log, raced: () => raced };
+  }
+
+  it("is found missing, counted out and rendered on the next pass", async () => {
+    const t = await crossed();
+    expect(await t.rerender(t.handle)).toMatchObject({ processed: 0, failed: 1 });
+    expect(t.raced()).toBe(true);
+    expect(t.log.mock.calls.flat().join()).toContain("RENDERING_LEAVING");
+    // Due again, its page not counted as stored any more, and the older one released.
+    expect(await t.state()).toEqual({ ...t.whole, renderer: "0", missing: ["rendered"] });
+    expect(await t.rerender()).toMatchObject({ processed: 1, failed: 0 });
+    expect(await t.state()).toEqual(t.whole);
+    expect(await t.rerender()).toMatchObject({ processed: 0, failed: 0 });
+  });
+
+  it("comes back for every document that has it", async () => {
+    const t = await twins(shape);
+    value(await t.remove());
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // The bytes go although a document has the page: storage lost them, whatever the reason.
+    const losing = new Proxy(t.bucket, {
+      get(target, property) {
+        if (property === "head") return async () => null;
+        const real = Reflect.get(target, property, target);
+        return typeof real === "function" ? real.bind(target) : real;
+      },
+    });
+    const { versionId: third } = await t.publish();
+    expect(await t.rerender(t.db(), losing)).toMatchObject({ processed: 0, failed: 1 });
+    const v = schema.versions;
+    const [other] = await t.db().select().from(v).where(eq(v.id, third));
+    expect(other?.rendererVersion).toBe("0");
+    expect((await t.state()).drift).toBe(0);
+    expect(await t.rerender()).toMatchObject({ processed: 2, failed: 0 });
+    expect(await t.state()).toEqual(t.whole);
+  });
+
+  it("is due again when storage does not answer, and loses nothing", async () => {
+    const t = await twins(shape);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const silent = new Proxy(t.bucket, {
+      get(target, property) {
+        if (property === "head") return () => Promise.reject(new Error("R2 is down"));
+        const real = Reflect.get(target, property, target);
+        return typeof real === "function" ? real.bind(target) : real;
+      },
+    });
+    expect(await t.rerender(t.db(), silent)).toMatchObject({ processed: 0, failed: 1 });
+    expect(await t.state()).toEqual({ ...t.whole, renderer: "0" });
+    expect(await t.rerender()).toMatchObject({ processed: 1, failed: 0 });
+    expect(await t.state()).toEqual(t.whole);
+  });
+});
+
 describe.each(SHAPES)("a page damaged before this was fixed (%s)", (shape) => {
-  it("comes back with the statements of docs/operations.md, and not by itself", async () => {
+  /** The page rendered, and then its bytes gone while its row says they are stored. */
+  async function damaged() {
     const t = await twins(shape);
     await t.rerender();
     const [page] = await t
@@ -220,13 +292,23 @@ describe.each(SHAPES)("a page damaged before this was fixed (%s)", (shape) => {
         ),
       );
     await t.bucket.delete(page?.key ?? "");
-    expect(await t.rerender()).toMatchObject({ processed: 0 });
-    // Due again, but its row still says the bytes are stored.
-    await t.makeDue();
-    expect(await t.rerender()).toMatchObject({ processed: 1 });
-    expect((await t.state()).missing).toEqual(["rendered"]);
+    // Nothing looks at it again by itself.
+    expect(await t.rerender()).toMatchObject({ processed: 0, failed: 0 });
+    return { ...t, key: `'${page?.key}'` };
+  }
 
-    const key = `'${page?.key}'`;
+  it("comes back once its version is due: one pass finds it, the next renders it", async () => {
+    const t = await damaged();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await t.makeDue();
+    expect(await t.rerender()).toMatchObject({ processed: 0, failed: 1 });
+    expect(await t.rerender()).toMatchObject({ processed: 2, failed: 0 });
+    expect(await t.state()).toEqual(t.whole);
+  });
+
+  it("comes back with the statements of docs/operations.md", async () => {
+    const t = await damaged();
+    const { key } = t;
     await t.d1.batch(
       [
         `update account_usage set stored_bytes = stored_bytes - (select size from objects where r2_key = ${key} and owner_id = account_usage.owner_id and state = 'verified') where owner_id in (select owner_id from objects where r2_key = ${key} and state = 'verified')`,
