@@ -32,6 +32,7 @@ import {
   schema,
 } from "@portifact/db";
 import {
+  acceptedMarks,
   checkNoticeCapacity,
   errorLabel,
   GRACE_WAIT_LEFT_MS,
@@ -41,6 +42,7 @@ import {
   logEvent,
   planGraceNotices,
   readGrace,
+  readGraceNotices,
 } from "@portifact/domain";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { loadSettings } from "./account-settings.ts";
@@ -210,33 +212,36 @@ export async function scheduleGraceNotices(
 const GRACE_WAIT_PAGES = 10;
 
 /**
- * `scheduleGraceNotices` for the maintenance run. When it fails, the holds about to end without
- * their last warning wait for it (`holdGracesForNotice`), so what they keep is never deleted
- * because an email could not be scheduled; the failure is still the scan's.
+ * `scheduleGraceNotices` for the maintenance run, after the holds about to end without their last
+ * warning were made to wait for it (`holdGracesForNotice`): what they keep is never deleted
+ * because an email could not be scheduled, or because the provider does not accept it, and a
+ * warning that goes out late names a date three days away. Either step that fails is the scan's
+ * failure, once both ran.
  */
 export async function scheduleGraceNoticesOrHold(
   db: RegionalDb,
   now: number,
   region: Region = DEFAULT_REGION,
 ): Promise<GraceNoticeScanResult> {
+  let failed: { error: unknown } | null = null;
   try {
-    return await scheduleGraceNotices(db, now, region);
-  } catch (failure) {
-    try {
-      await holdGracesForNotice(db, now, region);
-    } catch (error) {
-      logEvent("error", "plan_grace_hold_failed", { region, error: errorLabel(error) });
-    }
-    throw failure;
+    await holdGracesForNotice(db, now, region);
+  } catch (error) {
+    failed = { error };
+    logEvent("error", "plan_grace_hold_failed", { region, error: errorLabel(error) });
   }
+  const result = await scheduleGraceNotices(db, now, region);
+  if (failed) throw failed.error;
+  return result;
 }
 
 /**
  * Moves the end of the holds of `region` that are about to end unannounced (`graceWait`), and
- * alerts the operator about those that can wait no longer, or could not be moved. Every deletion after a plan reads the end from the hold, except
- * the access log's rows, which carry their own date: an `owner_retention` job gives them the new
- * one. It selects by the hold's end alone, not with the failed scan's query, and one owner that
- * cannot be moved never keeps the others from it.
+ * alerts the operator about those that can wait no longer, or could not be moved. Every deletion
+ * after a plan reads the end from the hold, except the access log's rows, which carry their own
+ * date: an `owner_retention` job gives them the new one. It selects by the hold's end alone, not
+ * with the scan's query, so it works when that one fails; one owner that cannot be moved never
+ * keeps the others from it.
  */
 async function holdGracesForNotice(db: RegionalDb, now: number, region: Region): Promise<void> {
   const until = sql`json_extract("held"."value", '$.until')`;
@@ -401,6 +406,35 @@ function skipped(reason: Skip, moment: GraceNoticeMoment | "unknown"): JobOutcom
   return "stale";
 }
 
+/** How many times the marks are read again when something else changed them meanwhile. */
+const ACCEPTED_TRIES = 3;
+
+/**
+ * Records that the provider accepted the last warning of the job with this token
+ * (`acceptedMarks`). The email is out, so a failure here is only logged: the hold then waits as
+ * if it was not, and its owner gets one more email, with a later date.
+ */
+async function recordAccepted(global: GlobalDb, ownerId: string, claim: string): Promise<void> {
+  try {
+    for (let tries = 0; tries < ACCEPTED_TRIES; tries += 1) {
+      const [row] = await global
+        .select({ graceNotices: sql<string | null>`${p.graceNotices}` })
+        .from(p)
+        .where(eq(p.ownerId, ownerId));
+      const marks = acceptedMarks(readGraceNotices(row?.graceNotices), claim);
+      if (!row || marks === null) return;
+      const written = await global
+        .update(p)
+        .set({ graceNotices: sql`${JSON.stringify(marks)}` })
+        .where(and(eq(p.ownerId, ownerId), sql`${p.graceNotices} is ${row.graceNotices}`))
+        .returning({ ownerId: p.ownerId });
+      if (written.length > 0) return;
+    }
+  } catch (error) {
+    logEvent("error", "plan_grace_notice_not_recorded", { ownerId, error: errorLabel(error) });
+  }
+}
+
 /** The owner's plan row with the marks of its grace emails, in one read. */
 async function planWithMarks(global: GlobalDb, ownerId: string): Promise<GraceNoticeRecord | null> {
   const [row] = await global
@@ -468,8 +502,9 @@ async function graceRecipients(
 /**
  * Runs a `plan_grace_notice` job: claims it, checks the email is still due (the hold still held,
  * ending on that date, at that moment), then sends it to the owner, or to each admin of a
- * workspace, past suppressions and the notices' capacity. A failed send puts the job back only
- * when nobody got it yet, so nobody gets it twice. A capacity refusal drops `start` and
+ * workspace, past suppressions and the notices' capacity. One the provider refuses never keeps the
+ * others from it; the job goes back, for the same people, only when nobody got it, so nobody gets
+ * it twice. A capacity refusal drops `start` and
  * `two_weeks`, as expiry notices do; the `three_days` email is the last warning before the data
  * goes, so it waits (`GRACE_NOTICE_CAPACITY_RETRY_MS`) and is tried again while it is still due,
  * which ends at the hold's end, for the recipients not told yet (decision 0022, "Capacity"). A job
@@ -530,6 +565,7 @@ export async function sendGraceNotice(
   let sent = 0;
   let skip: Skip = "suppressed";
   let untold: string[] = [];
+  const refused: { error: unknown }[] = [];
   for (const [index, recipient] of recipients.entries()) {
     if (await isEmailSuppressed(db.global, recipient.email, now)) {
       skip = "suppressed";
@@ -556,17 +592,19 @@ export async function sendGraceNotice(
         skip = "suppressed";
         continue;
       }
-      if (sent > 0) {
-        // Others already got it: a retry would send them a second copy, so this one is lost.
-        logEvent("log", "plan_grace_notice_failed", { moment: notice.moment });
-        continue;
-      }
-      // Back in the outbox for the next delivery, which checks everything again.
-      await putBack(notice, now);
-      throw error;
+      refused.push({ error });
+      continue;
+    }
+    // One person of the owner's side was told: the warning is given.
+    if (sent === 0 && notice.moment === "three_days") {
+      await recordAccepted(db.global, ownerId, notice.claim);
     }
     await recordEmailsSent(db.global, now);
     sent += 1;
+  }
+  if (sent > 0) {
+    // Others already got it: a retry would send them a second copy, so these are lost.
+    for (const _ of refused) logEvent("log", "plan_grace_notice_failed", { moment: notice.moment });
   }
   if (untold.length > 0 && notice.moment === "three_days") {
     // The last warning waits for capacity instead of being dropped: back in the outbox for later,
@@ -578,6 +616,12 @@ export async function sendGraceNotice(
     );
     logEvent("warn", "plan_grace_notice_waiting", { reason: "capacity", moment: notice.moment });
     return sent > 0 ? "done" : "kept";
+  }
+  const [first] = refused;
+  if (sent === 0 && first) {
+    // Back in the outbox for the next delivery, which checks everything again.
+    await putBack(notice, now);
+    throw first.error;
   }
   return sent > 0 ? "done" : skipped(skip, notice.moment);
 }

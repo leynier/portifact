@@ -5,10 +5,14 @@ import {
   PLAN_GRACE_MS,
   PLANS,
 } from "@portifact/contracts";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  acceptedMarks,
+  GRACE_SEND_PATIENCE_MS,
   GRACE_WAIT_LEFT_MS,
   GRACE_WAIT_MAX_MS,
+  type GraceNoticeRecord,
   graceNoticeCheck,
   graceNoticeDue,
   graceNoticeMoment,
@@ -18,7 +22,7 @@ import {
   planGraceNotices,
   readGraceNotices,
 } from "./plan-grace-notices.ts";
-import { graceForecastSteps, graceHoldEndDrops, readGrace } from "./plans.ts";
+import { graceForecastSteps, graceHoldEndDrops, graceScanStep, readGrace } from "./plans.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 11, 12);
@@ -441,7 +445,13 @@ describe("holds that wait for their last warning", () => {
     // The next scan that works announces it, and the date it had is forgotten.
     const due = graceNoticeDue(stored, NOW + MINUTE);
     expect(due).toMatchObject({ moment: "three_days", slot: { until: NOW + 3 * DAY } });
-    expect(due?.marks).toEqual([mark(later, "three_days")]);
+    // The date it had goes only when the provider accepts the email.
+    const scheduled = planGraceNotices(stored, NOW + MINUTE, "c").marks;
+    expect(scheduled).toEqual([
+      { ...mark(later, "three_days"), claim: "c", pending: NOW + MINUTE, original: held.until },
+    ]);
+    expect(acceptedMarks(scheduled, "other")).toBeNull();
+    expect(acceptedMarks(scheduled, "c")).toEqual([{ ...mark(later, "three_days"), claim: "c" }]);
   });
 
   it("starts exactly at the time left and stops at the end", () => {
@@ -495,5 +505,164 @@ describe("holds that wait for their last warning", () => {
     const { move } = graceWait(record([team, pro], [mark(pro, "two_weeks")]), NOW);
     expect(move?.slots.map((held) => held.until)).toEqual([NOW + 3 * DAY, NOW + 10 * DAY]);
     expect(move?.marks).toContainEqual(mark(pro, "two_weeks"));
+  });
+
+  it("counts a scheduled warning as given only while it may still be accepted in time", () => {
+    const held = ending(DAY);
+    const asked = (pending: number) => [{ ...mark(held, "three_days"), claim: "c", pending }];
+    expect(moves(record([held], asked(NOW - GRACE_SEND_PATIENCE_MS + 1)), NOW)).toBe(false);
+    expect(graceWait(record([held], asked(NOW - GRACE_SEND_PATIENCE_MS)), NOW).move).toEqual({
+      slots: [slot(NOW + 3 * DAY - PLAN_GRACE_MS)],
+      marks: [
+        {
+          from: NOW + 3 * DAY - PLAN_GRACE_MS,
+          until: NOW + 3 * DAY,
+          moment: "two_weeks",
+          original: held.until,
+        },
+      ],
+    });
+    // One scheduled just now for a hold that ends sooner than it may take is no warning.
+    const near = ending(GRACE_SEND_PATIENCE_MS);
+    const late = { ...mark(near, "three_days"), claim: "c", pending: NOW };
+    expect(moves(record([near], [late]), NOW)).toBe(true);
+    const enough = ending(GRACE_SEND_PATIENCE_MS + 1);
+    expect(
+      moves(record([enough], [{ ...late, until: enough.until, from: enough.from }]), NOW),
+    ).toBe(false);
+  });
+
+  it("marks only a last warning as waiting to be accepted", () => {
+    for (const [left, moment] of [
+      [40 * DAY, "start"],
+      [10 * DAY, "two_weeks"],
+      [3 * DAY, "three_days"],
+    ] as const) {
+      const [told] = planGraceNotices(record([ending(left)]), NOW, "c").marks;
+      expect(told?.moment).toBe(moment);
+      expect(told?.pending).toBe(moment === "three_days" ? NOW : undefined);
+    }
+  });
+});
+
+describe("several holds of one owner that wait at once", () => {
+  /** What tells the holds apart whatever their dates are; an earlier hold keeps more. */
+  const kept = (held: GraceSlot) => held.limits.previousVersionRetentionDays;
+  const hold = (until: number, days: number): GraceSlot => {
+    const held = slot(until - PLAN_GRACE_MS);
+    return { ...held, limits: { ...held.limits, previousVersionRetentionDays: days } };
+  };
+  const midnight = Date.UTC(2026, 10, 14);
+
+  /**
+   * Runs the scans while no email is ever accepted, and checks when each hold ends: never before
+   * its own date nor past its own limit, and before that limit only when another hold still keeps
+   * as much, so that its end lets nothing go. Returns the ends, by what each hold kept.
+   */
+  function unaccepted(holds: GraceSlot[], step: number) {
+    let row: GraceNoticeRecord = record(holds);
+    const ended = new Map<number, number>();
+    for (let at = NOW; ended.size < holds.length && at < NOW + 120 * DAY; at += step) {
+      const scan = graceScanStep(row, at);
+      const stored = scan ? readGrace(row).slots : [];
+      for (const held of scan?.ended ?? []) {
+        const original = holds.find((one) => kept(one) === kept(held))?.until ?? 0;
+        const limit = original + GRACE_WAIT_MAX_MS;
+        const covered = stored.some((one) => one.until > held.until && kept(one) >= kept(held));
+        expect(held.until).toBeGreaterThanOrEqual(original);
+        if (covered) expect(held.until).toBeLessThanOrEqual(limit);
+        else expect(held.until).toBe(limit);
+        ended.set(kept(held), held.until);
+      }
+      if (scan) row = { ...row, grace: JSON.stringify(scan.slots) };
+      const { move } = graceWait(row, at);
+      if (move) {
+        const { slots, marks } = move;
+        row = { ...row, grace: JSON.stringify(slots), graceNotices: JSON.stringify(marks) };
+      }
+      if (scan || move) {
+        const { slots, unreadable } = readGrace(row);
+        expect(unreadable).toBe(false);
+        expect(new Set(slots.map((held) => `${held.from}:${held.until}`)).size).toBe(slots.length);
+      }
+      const plan = planGraceNotices(row, at, `c${at}`);
+      if (plan.changed) row = { ...row, graceNotices: JSON.stringify(plan.marks) };
+    }
+    expect(ended.size).toBe(holds.length);
+    return ended;
+  }
+
+  it.each([
+    ["a day apart", [midnight, midnight + DAY]],
+    ["weeks apart", [midnight, midnight + 25 * DAY]],
+    ["exactly as long as the wait", [midnight, midnight + 30 * DAY]],
+    ["three of them", [midnight, midnight + 3 * DAY, midnight + 22 * DAY]],
+  ])("each wait for thirty days over their own date: %s", (_name, ends) => {
+    // The later hold keeps more, so each end lets something go.
+    const holds = ends.map((until, i) => hold(until, 200 + i));
+    const ended = unaccepted(holds, DAY / 4);
+    expect(ended.get(200 + ends.length - 1)).toBe((ends.at(-1) ?? 0) + GRACE_WAIT_MAX_MS);
+  });
+
+  // One test for each pace of the scans, with fewer runs the more scans a run has: together they
+  // took longer than a test may on CI.
+  it.each([
+    ["every hour", DAY / 24, 3],
+    ["every three hours", DAY / 8, 12],
+    ["every eight hours", DAY / 3, 30],
+  ])(
+    "holds whatever they keep and whenever they end, with scans %s",
+    async (_name, step, numRuns) => {
+      const one = fc.record({
+        day: fc.integer({ min: 1, max: 55 }),
+        odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
+      });
+      await fc.assert(
+        fc.property(
+          fc.uniqueArray(one, {
+            minLength: 2,
+            maxLength: 5,
+            selector: ({ day, odd }) => day * DAY + odd,
+          }),
+          fc.boolean(),
+          (list, falling) => {
+            const ends = list
+              .map(({ day, odd }) => midnight + day * DAY + odd)
+              .sort((a, b) => a - b);
+            unaccepted(
+              ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
+              step,
+            );
+          },
+        ),
+        { numRuns },
+      );
+    },
+  );
+
+  it("never gives a moved hold the dates of one that is there, stored or not", () => {
+    // Both end now + 3 days; the third is there already on those very dates.
+    const there = hold(NOW + 3 * DAY, 298);
+    const { move } = graceWait(
+      record([hold(NOW + DAY, 300), hold(NOW + 2 * DAY, 299), there]),
+      NOW,
+    );
+    expect(move?.slots.map((held) => held.until)).toEqual(Array(3).fill(NOW + 3 * DAY));
+    const starts = move?.slots.map((held) => held.from) ?? [];
+    expect(new Set(starts).size).toBe(3);
+    expect(starts[2]).toBe(there.from);
+    expect(move?.marks.map((told) => told.from).sort()).toEqual(starts.slice(0, 2).sort());
+    // A plan's own expiry, on its limit's dates, which the grace scan has not stored yet.
+    const original = NOW + 3 * DAY - GRACE_WAIT_MAX_MS;
+    const near = hold(NOW + DAY, 400);
+    const waited = { ...mark(near, "start"), original };
+    const expired = {
+      ...record([near], [waited]),
+      plan: "pro",
+      validUntil: NOW + 3 * DAY - PLAN_GRACE_MS,
+    };
+    const [moved] = graceWait(expired, NOW).move?.slots ?? [];
+    expect(moved?.until).toBe(NOW + 3 * DAY);
+    expect(moved?.from).not.toBe(expired.validUntil);
   });
 });
