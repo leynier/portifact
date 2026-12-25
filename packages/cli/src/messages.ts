@@ -567,6 +567,12 @@ export const messages = {
       `${oneLine(path)} did not match its size or SHA-256 on disk after downloading, so the export stopped and removed it. Run the same command again to resume.`,
     skipped: (id: string, reason: string) =>
       `Skipped ${id}: ${EXPORT_SKIP_LABELS[reason] ?? reason}.`,
+    skippedVersion: (id: string, version: number) =>
+      `Skipped version ${version} of ${id}: it stopped being kept while the export ran.`,
+    leftOut: (count: number, what: string, reason: string) =>
+      `Left out ${count} ${plural(count, what, `${what}s`)}: ${EXPORT_SKIP_LABELS[reason] ?? reason}.`,
+    missing: (what: string) => `Missing: ${oneLine(what)}.`,
+    missingMore: (count: number) => `Missing: ${count} more, all of them listed with --json.`,
     stopped: (out: string) =>
       `The export was stopped. What was verified is kept in ${out}; run the same command again to resume.`,
     tooLarge: (path: string, size: number) =>
