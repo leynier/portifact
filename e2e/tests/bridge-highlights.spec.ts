@@ -20,12 +20,22 @@ const TOPICS = [
 ];
 const sentence = (i: number) =>
   `Note ${i} on ${TOPICS[i % 8]} says item ${i * 7} needs another look.`;
+// Two paragraphs with the same words: only an attribute tells which one a thread is on, so a place
+// kept past a change to that attribute is drawn on the wrong one.
+const TWIN = "These words appear twice.";
+const TWINS = ["one", "two"]
+  .map((n) => `<p data-pair id="${n}" class="${n}" data-testid="${n}" name="${n}">${TWIN}</p>`)
+  .join("");
+const TWIN_SELECTORS = ["#one", "p.two", 'p[data-testid="one"]', 'p[name="two"]'];
+
 const PARAGRAPHS = Array.from({ length: 24 }, (_, i) => {
   const text = `<p id="p-${i}" class="c-${i}" data-testid="t-${i}" name="n-${i}">${sentence(i)} <b>End ${i}.</b></p>`;
   if (i % 6 === 2) return `<div style="height:30px;overflow:auto">${text}</div>`;
   if (i % 6 === 4) return `<details open><summary>More</summary>${text}</details>`;
   return text;
-}).join("");
+})
+  .concat(TWINS)
+  .join("");
 
 function target(i: number) {
   const exact = i % 5 === 1 ? `${sentence(i)} End` : sentence(i).slice(0, 30).trim();
@@ -47,8 +57,19 @@ function target(i: number) {
     element(`main > p:nth-of-type(${i + 1})`),
   ];
   const anchor = anchors[i % anchors.length];
-  return { id: `h${i}`, target: { schema: 1, path: "index.html", route: "/", anchor } };
+  // A few threads belong to one route, so a route change moves some highlights and not all.
+  const route = i % 4 === 0 ? { route: "/" } : {};
+  return { id: `h${i}`, target: { schema: 1, path: "index.html", ...route, anchor } };
 }
+
+const twinTarget = (selector: string) => ({
+  id: `twin-${TWIN_SELECTORS.indexOf(selector)}`,
+  target: {
+    schema: 1,
+    path: "index.html",
+    anchor: { kind: "element", selectors: [selector], tagName: "p", fingerprint: TWIN },
+  },
+});
 
 const HARNESS = `
 const roots = [], handlers = [];
@@ -63,6 +84,16 @@ window.addEventListener = (type, handler, options) => {
   if (type === "message") handlers.push(handler);
   else listen(type, handler, options);
 };
+// What each bridge starts, so a fresh one can be ended once compared: nothing else can stop it.
+let started = [];
+for (const name of ["MutationObserver", "ResizeObserver"]) {
+  const Observer = window[name];
+  window[name] = class extends Observer {
+    constructor(callback) { super(callback); started.push(() => this.disconnect()); }
+  };
+}
+const every = window.setInterval.bind(window);
+window.setInterval = (...args) => { const id = every(...args); started.push(() => clearInterval(id)); return id; };
 const frames = (n) => new Promise((done) => {
   const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
   next();
@@ -70,6 +101,7 @@ const frames = (n) => new Promise((done) => {
 const boxes = (root) => [...root.querySelectorAll(".highlight, .element")].map((e) => e.className + " " + e.style.cssText);
 async function startBridge(highlights) {
   const at = roots.length;
+  started = [];
   const script = document.createElement("script");
   script.src = "/bridge.js";
   Object.assign(script.dataset, { appOrigin: "${VIEWER}", path: "index.html", sessionTag: "A".repeat(22) });
@@ -78,21 +110,23 @@ async function startBridge(highlights) {
     origin: "${VIEWER}", source: window.parent,
     data: { channel: "portifact-review", v: 2, nonce: "N".repeat(22), ...body },
   });
+  const mine = started;
   tell({ type: "init" });
   tell({ type: "highlights", highlights, selected: [] });
-  return { root: roots[at], stop() { tell({ type: "highlights", highlights: [], selected: [] }); roots[at].host.remove(); } };
+  return { root: roots[at], stop() { tell({ type: "highlights", highlights: [], selected: [] }); for (const end of mine) end(); roots[at].host.remove(); script.remove(); } };
 }
 let running, moved = 0;
 const moveLayout = () => { document.querySelector("#space").style.height = (moved++ % 7) + 10 + "px"; };
 const PARTS = () => [...document.querySelectorAll("main p, main b, main div")];
 const textIn = (e) => document.createTreeWalker(e, 4).nextNode();
 const swap = (a, b, name) => { const kept = a.getAttribute(name); a.setAttribute(name, b.getAttribute(name) ?? ""); b.setAttribute(name, kept ?? ""); };
+const swapAll = (a, b, name) => { swap(a, b, name); const pair = document.querySelectorAll("[data-pair]"); if (pair.length === 2) swap(...pair, name); };
 const CHANGES = {
   "nothing but the layout": () => {},
-  "swapped ids": (a, b) => swap(a, b, "id"),
-  "swapped classes": (a, b) => swap(a, b, "class"),
-  "swapped test ids": (a, b) => swap(a, b, "data-testid"),
-  "swapped names": (a, b) => swap(a, b, "name"),
+  "swapped ids": (a, b) => swapAll(a, b, "id"),
+  "swapped classes": (a, b) => swapAll(a, b, "class"),
+  "swapped test ids": (a, b) => swapAll(a, b, "data-testid"),
+  "swapped names": (a, b) => swapAll(a, b, "name"),
   "hidden part": (a) => a.toggleAttribute("hidden"),
   "ignored part": (a) => a.toggleAttribute("data-portifact-ignore"),
   "changed text": (a) => { const t = textIn(a); if (t) t.data = "New " + t.data.slice(3); },
@@ -107,7 +141,8 @@ const CHANGES = {
   "removed part": (a) => a.remove(),
   "other route": () => history.pushState(null, "", location.pathname === "/" ? "/next" : "/"),
 };
-async function change(name, seed, highlights) {
+async function change(name, seed, highlights, restore) {
+  if (restore) { document.querySelector("main").innerHTML = ${JSON.stringify(PARAGRAPHS)}; history.replaceState(null, "", "/"); }
   running ??= await startBridge(highlights);
   // The running bridge draws from kept places first, so the change meets something to go stale.
   for (let i = 0; i < 2; i++) { moveLayout(); await frames(2); }
@@ -145,23 +180,27 @@ test("highlights match a fresh bridge's after every change under them", async ({
   const frame = page.frame({ url: `${PAGE}/` });
   if (!frame) throw new Error("the page's frame did not load");
   await frame.waitForLoadState();
-  const highlights = Array.from({ length: 24 }, (_, i) => target(i));
+  const highlights = [
+    ...Array.from({ length: 24 }, (_, i) => target(i)),
+    ...TWIN_SELECTORS.map(twinTarget),
+  ];
   const names = await frame.evaluate<string[]>("Object.keys(CHANGES)");
 
-  // Every change once on its own, then a repeatable random run in which they build on each other.
+  // Every change on its own, then a repeatable random run in which up to eight build on each other.
   let seed = 11;
   const steps = names.map((name, i) => ({ name, seed: i * 5 }));
   for (let i = 0; i < 40; i++) {
     seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
     steps.push({ name: names[Math.floor(seed / 65_536) % names.length] as string, seed: i * 13 });
   }
-  let most = 0;
+  let compared = 0;
   for (const [i, step] of steps.entries()) {
     const { drawn, expected } = await frame.evaluate<{ drawn: string[]; expected: string[] }>(
-      `change(${JSON.stringify(step.name)}, ${step.seed}, ${JSON.stringify(highlights)})`,
+      `change(${JSON.stringify(step.name)}, ${step.seed}, ${JSON.stringify(highlights)}, ${i < names.length || i % 8 === 0})`,
     );
     expect(drawn, `step ${i}: ${step.name}`).toEqual(expected);
-    most = Math.max(most, drawn.length);
+    compared += drawn.length;
   }
-  expect(most).toBeGreaterThan(15);
+  // Not a comparison of empty pages: most threads are drawn at most steps.
+  expect(compared / steps.length).toBeGreaterThan(15);
 });

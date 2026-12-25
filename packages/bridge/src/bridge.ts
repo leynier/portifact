@@ -23,6 +23,7 @@ import {
   ANCHOR_SCHEMA_VERSION,
   type Anchor,
   AnnotationTarget,
+  STABLE_SELECTOR_ATTRIBUTES,
 } from "@portifact/contracts";
 import { bridgeEnvelope, readViewerMessage } from "./channel.ts";
 import { frameRect } from "./geometry.ts";
@@ -87,6 +88,8 @@ export const ROUTE_POLL_MS = 500;
 export const REDRAW_SETTLE_MS = 300;
 /** How often, at most, the bridge reports that the offered selection moved. */
 export const RECT_THROTTLE_MS = 50;
+/** Every attribute that can change where a target is found: a selector names it or it hides text. */
+export const PLACE_ATTRIBUTES = ["id", "class", ...STABLE_SELECTOR_ATTRIBUTES, ...SKIP_ATTRIBUTES];
 
 /** The page's SPA route, when it is a route the contracts accept. */
 export function currentRoute(location: Pick<Location, "pathname" | "hash">): string | undefined {
@@ -370,7 +373,23 @@ export function startBridge(
     return selected.includes(id) ? "selected" : null;
   };
 
-  const draw = (layoutOnly = false) => {
+  const find = (highlight: Highlight): TargetResolution => {
+    const { target } = highlight;
+    const resolution = anchors().resolve(target, route === undefined ? {} : { route });
+    found.set(highlight, { resolution, read: readAt(window, target.anchor, resolution) });
+    return resolution;
+  };
+
+  // Once the layout rests, every kept place is found again, so none outlives a change the bridge
+  // missed. One thread per task: a page that moves again draws first and starts this over.
+  const recheck = (left: Highlight[]) => {
+    const highlight = left.pop();
+    if (!highlight) return draw(true, true);
+    find(highlight);
+    recheckTimer = setTimeout(recheck, 0, left);
+  };
+
+  const draw = (layoutOnly = false, rechecked = false) => {
     syncRoute();
     // One write, then every measurement, then every other write: a write between two measurements
     // makes the browser lay the whole page out again for each highlight. The old highlights go
@@ -385,19 +404,14 @@ export function startBridge(
         snapshot = null;
         break;
       }
-    const doc = anchors();
-    const kept = found.size > 0;
+    anchors();
+    const kept = [...found.keys()];
     const results: HighlightResolution[] = [];
     const clips = new Set<Element>();
     const visible = visibleBoxes(window, clips);
     for (const highlight of highlights) {
       if (highlight.target.path !== config.path) continue;
-      let resolution = found.get(highlight)?.resolution;
-      if (!resolution) {
-        resolution = doc.resolve(highlight.target, route === undefined ? {} : { route });
-        const read = readAt(window, highlight.target.anchor, resolution);
-        found.set(highlight, { resolution, read });
-      }
+      const resolution = found.get(highlight)?.resolution ?? find(highlight);
       if (resolution.confidence === "orphaned") {
         results.push({ id: highlight.id, confidence: "orphaned", reason: resolution.reason });
         continue;
@@ -431,13 +445,8 @@ export function startBridge(
     for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
     for (const el of clips) if (!watched.has(el)) resize.observe(el);
     watched = clips;
-    // Once the layout rests, the kept places are found again, so none outlives a missed change.
     clearTimeout(recheckTimer);
-    if (kept)
-      recheckTimer = setTimeout(() => {
-        found.clear();
-        draw(true);
-      }, REDRAW_SETTLE_MS);
+    if (kept.length && !rechecked) recheckTimer = setTimeout(recheck, REDRAW_SETTLE_MS, kept);
     if (!layoutOnly) send({ type: "resolved", results });
   };
 
@@ -564,16 +573,13 @@ export function startBridge(
       "data-state",
     ],
   });
-  // Anything but a style may change where a target is found: no selector can name `style`, and
-  // the text index does not read it. Records arrive before the next frame's draw.
-  const contentObserver = new window.MutationObserver((records) => {
-    if (records.some((r) => r.attributeName !== "style")) found.clear();
-  });
+  // Records arrive before the next frame's draw, so no draw uses a place found before a change.
+  const contentObserver = new window.MutationObserver(() => found.clear());
   contentObserver.observe(document, {
-    attributes: true,
     childList: true,
     subtree: true,
     characterData: true,
+    attributeFilter: PLACE_ATTRIBUTES,
   });
   document.addEventListener("transitionend", layout, true);
   document.addEventListener("animationend", layout, true);

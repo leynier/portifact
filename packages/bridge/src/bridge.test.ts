@@ -5,6 +5,7 @@ import {
   type Bridge,
   type BridgeWindow,
   currentRoute,
+  PLACE_ATTRIBUTES,
   RECT_THROTTLE_MS,
   REDRAW_SETTLE_MS,
   ROUTE_POLL_MS,
@@ -733,13 +734,27 @@ describe("highlights", () => {
     document.dispatchEvent(new Event("transitionend"));
     await settle(50);
     expect(bridge?.overlay.querySelector(".element")).toBeNull();
-    await settle(REDRAW_SETTLE_MS);
+    await settle(REDRAW_SETTLE_MS * 2);
     expect(bridge?.overlay.querySelector(".element")).not.toBeNull();
   });
 
-  it("may ignore style changes because no selector can name a style", () => {
-    expect(isSafeSelector('p[name="a"]')).toBe(true);
-    expect(isSafeSelector('p[style="a"]')).toBe(false);
+  it("watches every attribute that resolution reads", () => {
+    // The text index: whatever it asks an element for.
+    document.body.innerHTML = "<main><p>One</p><input value='x'><img alt='y'></main>";
+    const read = vi.spyOn(Element.prototype, "getAttribute");
+    new AnchorDocument(document.body as unknown as AnchorElement);
+    const asked = new Set(read.mock.calls.map(([name]) => name));
+    read.mockRestore();
+    expect(asked.size).toBeGreaterThan(0);
+    // The selector grammar: whatever attribute it lets a selector name.
+    const names =
+      "abbr accept accesskey action align alt aria-controls aria-describedby aria-label aria-labelledby aria-level autocomplete charset checked cite cols colspan content contenteditable coords data data-component data-id data-key data-name data-role data-state data-testid data-value datetime dir disabled download draggable enctype for form headers height href hreflang item itemid itemprop itemref itemscope itemtype key kind label lang list loading media method name open part pattern placeholder rel role rows rowspan scope selected shape sizes slot span src srcset start style summary tabindex target title translate type usemap value width xml:lang";
+    for (const name of [...names.split(" "), ...PLACE_ATTRIBUTES]) {
+      if (isSafeSelector(`p[${name}="a"]`) || isSafeSelector(`p[${name}]`)) asked.add(name);
+    }
+    expect(asked).toContain("data-testid");
+    expect([...asked].filter((name) => !PLACE_ATTRIBUTES.includes(name))).toEqual([]);
+    expect(PLACE_ATTRIBUTES).toEqual(expect.arrayContaining(["id", "class"]));
   });
 
   it.each<[string, () => void]>([
@@ -757,10 +772,6 @@ describe("highlights", () => {
     [
       "an ignored part",
       () => document.querySelector("#a")?.setAttribute("data-portifact-ignore", ""),
-    ],
-    [
-      "an attribute nothing reads yet",
-      () => document.querySelector("#a")?.setAttribute("data-future", ""),
     ],
     ["a class outside the body", () => document.documentElement.classList.toggle("theme")],
     ["the route", () => window.history.pushState(null, "", "/next")],
