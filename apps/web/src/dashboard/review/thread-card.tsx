@@ -6,6 +6,8 @@
 import {
   AnnotationBody,
   type AnnotationMessageView,
+  type AnnotationRole,
+  type AnnotationsState,
   type AnnotationThreadView,
   HUMAN_VERIFICATION_REQUIRED,
   type IntegrationChoiceList,
@@ -45,6 +47,7 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -58,7 +61,7 @@ import { CreateIssueDialog, usableConnections } from "./create-issue.tsx";
 import { useHumanCheck } from "./human-check.tsx";
 import { SuggestionBlock, suggestionOf, undecided } from "./suggestions.tsx";
 import { MessageContent, TargetSummary } from "./thread-parts.tsx";
-import { applyThread, dropThread, type ThreadsState, threadsQuery } from "./use-threads.ts";
+import { applyThread, dropThread, threadsQuery } from "./use-threads.ts";
 
 type T = ReturnType<typeof useT>;
 
@@ -95,14 +98,22 @@ export const humanRefusal = (error: unknown) =>
 /** How a thread is selected: the first selected thread, another selected one, or not at all. */
 export type Selection = "primary" | "selected" | null;
 
+/**
+ * The card is memoized, so every prop is a primitive or keeps its identity while nothing the card
+ * shows changed: an object or function made on each render would draw every card again.
+ */
 export interface ThreadCardProps {
   artifactId: string;
   thread: AnnotationThreadView;
   number: number;
-  state: ThreadsState;
+  /** What the reader is on the artifact, and whether its comments take changes. */
+  role: AnnotationRole;
+  annotations: AnnotationsState;
+  /** Whether the visitor's next comment needs the human check. */
+  humanCheck: boolean;
   selection: Selection;
-  /** Where the page placed the thread's target, when the frame reported it. */
-  resolution: { confidence: string } | undefined;
+  /** How surely the page placed the thread's target, when the frame reported it. */
+  confidence: string | undefined;
   /** The file the frame shows. */
   path: string;
   /** Whether the frame runs the bridge, so it can show places. */
@@ -129,13 +140,15 @@ export const threadArticleId = (threadId: string) => `thread-${threadId}`;
 /** Controls inside a card that keep their own clicks: the card only selects on the rest. */
 const OWN_CLICKS = "a, button, input, textarea, select, summary, label, form, [role='menu']";
 
-export function ThreadCard({
+export const ThreadCard = memo(function ThreadCard({
   artifactId,
   thread,
   number,
-  state,
+  role,
+  annotations,
+  humanCheck,
   selection,
-  resolution,
+  confidence,
   path,
   located,
   onSelect,
@@ -190,15 +203,15 @@ export function ThreadCard({
     onError: () => setConfirmingDelete(false),
   });
 
-  const owner = state.role === "owner";
+  const owner = role === "owner";
   const suggestion = suggestionOf(thread);
-  const writable = state.annotations === "open" && thread.current;
+  const writable = annotations === "open" && thread.current;
   // An undecided suggestion is accepted, rejected or withdrawn, never resolved.
   const canResolve =
-    !undecided(suggestion) && (owner ? state.annotations !== "off" : thread.own && writable);
+    !undecided(suggestion) && (owner ? annotations !== "off" : thread.own && writable);
   const kind = thread.target.anchor.kind;
   const elsewhere = kind !== "document" && thread.target.path !== path;
-  const orphaned = !elsewhere && resolution?.confidence === "orphaned";
+  const orphaned = !elsewhere && confidence === "orphaned";
   // A region of an earlier version whose image is unchanged is drawn on this page too (decision 0028).
   const placedFromHistory = thread.region?.currentImage === "unchanged";
   const showable =
@@ -206,7 +219,7 @@ export function ThreadCard({
     (thread.current || placedFromHistory) &&
     kind !== "document" &&
     !elsewhere &&
-    resolution !== undefined &&
+    confidence !== undefined &&
     !orphaned;
   const titleId = `thread-${thread.id}-title`;
   const resolved = thread.state === "resolved";
@@ -444,7 +457,7 @@ export function ThreadCard({
                 threadId={thread.id}
                 byOwner={thread.byOwner}
                 number={number}
-                humanNeeded={state.humanCheck}
+                humanNeeded={humanCheck}
                 onDone={stopReplying}
               />
             ) : (
@@ -488,7 +501,7 @@ export function ThreadCard({
       </ConfirmDialog>
     </li>
   );
-}
+});
 
 /**
  * The issues created from the thread (everyone who sees the thread sees them) and the reader's

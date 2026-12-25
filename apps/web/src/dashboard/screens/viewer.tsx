@@ -91,7 +91,15 @@ import {
   SquareDashedMousePointer,
   UserRound,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import symbol from "../../../../../assets/brand/symbol.svg";
 import symbolDark from "../../../../../assets/brand/symbol-dark.svg";
 import { loginUrl } from "../../auth/query.ts";
@@ -125,7 +133,7 @@ import {
   ThreadCard,
   threadArticleId,
 } from "../review/thread-card.tsx";
-import { TargetSummary } from "../review/thread-parts.tsx";
+import { MinuteContext, TargetSummary } from "../review/thread-parts.tsx";
 import { type BridgeState, useBridge } from "../review/use-bridge.ts";
 import { applyThread, type ThreadsState, threadsQuery, useThreads } from "../review/use-threads.ts";
 import { useDocumentTitle } from "../use-document-title.ts";
@@ -1480,6 +1488,19 @@ function ReviewSession({
     }
   };
 
+  // The cards are memoized: they get callbacks that never change and call the latest ones.
+  const cardEvents = useRef({ select, hover });
+  cardEvents.current = { select, hover };
+  const onSelect = useCallback(
+    (id: string, show: boolean) => cardEvents.current.select(id, show),
+    [],
+  );
+  const onHover = useCallback((id: string | null) => cardEvents.current.hover(id), []);
+  const register = useCallback((id: string, element: HTMLElement | null) => {
+    if (element) items.current.set(id, element);
+    else items.current.delete(id);
+  }, []);
+
   // Where the browser keeps no session in the frame, a public artifact is still shown as it is,
   // without review tools; a protected one cannot be, so the frame keeps the notice.
   const plain = state === "unavailable" && info.accessMode === "public";
@@ -1890,15 +1911,12 @@ function ReviewSession({
           resolutions={bridge.resolutions}
           path={path}
           located={state === "connected"}
-          onSelect={select}
-          onHover={hover}
+          onSelect={onSelect}
+          onHover={onHover}
           onReveal={(id) => items.current.get(id)?.scrollIntoView?.({ block: "nearest" })}
           onLocate={(id) => send({ type: "focus", id })}
           onClearSelection={() => setSelection(NO_SELECTION)}
-          register={(id, element) => {
-            if (element) items.current.set(id, element);
-            else items.current.delete(id);
-          }}
+          register={register}
         />
         {ownerSide && start.suggestions === true ? (
           <>
@@ -2603,11 +2621,14 @@ function ThreadList({
     const next = pending.next ? document.getElementById(threadArticleId(pending.next)) : null;
     (next ?? count.current)?.focus();
   });
-  const deleted = (id: string) => {
-    const index = visible.findIndex((thread) => thread.id === id);
-    const next = visible[index + 1] ?? visible[index - 1];
+  // Stable for the memoized cards, over the threads on screen when one is deleted.
+  const onScreen = useRef(visible);
+  onScreen.current = visible;
+  const deleted = useCallback((id: string) => {
+    const index = onScreen.current.findIndex((thread) => thread.id === id);
+    const next = onScreen.current[index + 1] ?? onScreen.current[index - 1];
     afterDelete.current = { deleted: id, next: next?.id ?? null };
-  };
+  }, []);
   if (threads.isPending) return <LoadingState label={t("review.comments.loading")} />;
   if (threads.isError && !threads.data) {
     return (
@@ -2664,7 +2685,9 @@ function ThreadList({
       artifactId={start.artifactId}
       thread={thread}
       number={numbers.get(thread.id) ?? 0}
-      state={data}
+      role={data.role}
+      annotations={data.annotations}
+      humanCheck={data.humanCheck}
       selection={
         selection.ids[0] === thread.id
           ? "primary"
@@ -2672,7 +2695,7 @@ function ThreadList({
             ? "selected"
             : null
       }
-      resolution={rest.resolutions.get(thread.id)}
+      confidence={rest.resolutions.get(thread.id)?.confidence}
       path={rest.path}
       located={rest.located}
       onSelect={rest.onSelect}
@@ -2684,7 +2707,7 @@ function ThreadList({
     />
   );
   return (
-    <>
+    <MinuteContext.Provider value={Math.floor(Date.now() / 60_000)}>
       {threads.isError ? (
         <p role="status" className="text-sm text-text-muted">
           {t("review.comments.refreshFailed")}
@@ -2741,7 +2764,7 @@ function ThreadList({
       <ol className="flex flex-col gap-3">
         {visible.filter((thread) => !grouped.has(thread.id)).map(card)}
       </ol>
-    </>
+    </MinuteContext.Provider>
   );
 }
 
