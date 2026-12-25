@@ -14,8 +14,14 @@ import {
   IGNORE_ATTRIBUTE,
   imagePath,
   regionBox,
+  type TargetResolution,
 } from "@portifact/anchors";
-import { ANCHOR_SCHEMA_VERSION, type Anchor, AnnotationTarget } from "@portifact/contracts";
+import {
+  ANCHOR_SCHEMA_VERSION,
+  type Anchor,
+  AnnotationTarget,
+  STABLE_SELECTOR_ATTRIBUTES,
+} from "@portifact/contracts";
 import { bridgeEnvelope, readViewerMessage } from "./channel.ts";
 import { frameRect } from "./geometry.ts";
 import {
@@ -114,6 +120,8 @@ export function startBridge(
   let areas: HitArea[] = [];
   let picking: { hint: string } | null = null;
   let snapshot: AnchorDocument | null = null;
+  /** Where each highlight was found, until anything that can change the answer does. */
+  const found = new Map<Highlight, TargetResolution>();
   let route = currentRoute(window.location);
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let redrawTimer: ReturnType<typeof setTimeout> | undefined;
@@ -139,7 +147,10 @@ export function startBridge(
 
   /** The text model of the page now; rebuilt after the page changes. */
   const anchors = (): AnchorDocument => {
-    snapshot ??= new AnchorDocument(document.body as unknown as AnchorElement);
+    if (!snapshot) {
+      snapshot = new AnchorDocument(document.body as unknown as AnchorElement);
+      found.clear();
+    }
     return snapshot;
   };
 
@@ -152,6 +163,7 @@ export function startBridge(
     const next = currentRoute(window.location);
     if (next === route) return false;
     route = next;
+    found.clear();
     send({ type: "location", page: page() });
     return true;
   };
@@ -370,7 +382,9 @@ export function startBridge(
     const visible = visibleBoxes(window, clips);
     for (const highlight of highlights) {
       if (highlight.target.path !== config.path) continue;
-      const resolution = doc.resolve(highlight.target, route === undefined ? {} : { route });
+      const resolution =
+        found.get(highlight) ?? doc.resolve(highlight.target, route === undefined ? {} : { route });
+      found.set(highlight, resolution);
       if (resolution.confidence === "orphaned") {
         results.push({ id: highlight.id, confidence: "orphaned", reason: resolution.reason });
         continue;
@@ -442,6 +456,7 @@ export function startBridge(
         return;
       case "highlights":
         highlights = message.highlights;
+        found.clear();
         selected = message.selected;
         draw();
         return;
@@ -525,6 +540,16 @@ export function startBridge(
       "data-state",
     ],
   });
+  // All a resolution reads: the page's nodes and text, the attributes that leave an element out of
+  // the text, and those `isSafeSelector` lets a selector name. Records arrive before the next
+  // frame's draw, so no draw uses a place found before a change.
+  const contentObserver = new window.MutationObserver(() => found.clear());
+  contentObserver.observe(document, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributeFilter: ["id", "class", "hidden", IGNORE_ATTRIBUTE, ...STABLE_SELECTOR_ATTRIBUTES],
+  });
   document.addEventListener("transitionend", layout, true);
   document.addEventListener("animationend", layout, true);
   document.addEventListener("scroll", onScroll, true);
@@ -569,6 +594,7 @@ export function startBridge(
       clearTimeout(rectTimer);
       clearInterval(routeTimer);
       observer.disconnect();
+      contentObserver.disconnect();
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       resize.disconnect();
       document.removeEventListener("transitionend", layout, true);
