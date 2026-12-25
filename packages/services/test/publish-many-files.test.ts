@@ -65,10 +65,19 @@ describe("a publish with many files", () => {
         files: manifest,
       });
       if (!prepared.ok) throw new Error(prepared.message);
-      // Uploads keep the manifest's order, and every file is stored exactly as declared.
-      expect(prepared.value.uploads.map((upload) => upload.sha256)).toEqual(
-        manifest.map((file) => file.sha256),
+      // One upload per file: published files first, then sources, each in the order sent.
+      const ordered = (["published", "source"] as const).flatMap((kind) =>
+        manifest.filter((file) => file.kind === kind),
       );
+      expect(new Set(ordered.map((file) => file.sha256)).size).toBe(count);
+      expect(prepared.value.uploads).toEqual(
+        ordered.map((file) => ({
+          sha256: file.sha256,
+          size: file.size,
+          r2Key: `objects/${ownerId}/${file.sha256}`,
+        })),
+      );
+      // Every file is stored exactly as declared.
       expect(await filesOf(prepared.value.versionId)).toEqual(
         manifest.map((file) => ({ ...file, ownerId })).sort(byPath),
       );
@@ -138,7 +147,8 @@ describe("a publish with many files", () => {
         .where(and(eq(o.ownerId, ownerId), eq(o.state, "pending")));
       expect(pending).toEqual([]);
     },
-    120_000,
+    // The largest case makes thousands of storage calls; the limit only catches a hang.
+    300_000,
   );
 
   it("stores a manifest with the longest paths and content types a client may send", async () => {
