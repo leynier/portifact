@@ -17,6 +17,7 @@ import {
   schema,
 } from "@portifact/db";
 import {
+  CodedError,
   type Entitlements,
   entitlements,
   errorLabel,
@@ -44,7 +45,7 @@ import { dropLapsedSearchIndexes, scheduleSearchIndexing } from "./content-searc
 import { domainDbsOf, releaseArtifactDomains } from "./custom-domains.ts";
 import { endSignedOutDataGrants, pruneDataGrants } from "./data-grants.ts";
 import { pruneDataRightsRequests } from "./data-rights.ts";
-import { renderDocument, renderingStatements, storeRenderings } from "./documents.ts";
+import { putRenderings, renderDocument, renderingRows, renderingStatements } from "./documents.ts";
 import { pruneEmailCounters, pruneEmailSuppressions } from "./email.ts";
 import { scheduleExpiryNotices } from "./expiry-notices.ts";
 import { pruneFederatedCredentials, pruneUsedGitHubTokens } from "./github-trust.ts";
@@ -66,6 +67,7 @@ import {
   savedCursorSql,
 } from "./maintenance-cursors.ts";
 import { giveBackTarget } from "./max-life.ts";
+import { objectKey } from "./objects.ts";
 import { closeJobs, OUTBOX_INLINE_GRACE_MS, purgeJobs } from "./outbox.ts";
 import { scheduleGraceNoticesOrHold } from "./plan-grace-notices.ts";
 import {
@@ -1138,18 +1140,52 @@ async function rerenderVersion(
   });
   // A committed source rendered once, so this only fails if its bytes are gone; skip it.
   if (!rendered.ok) return false;
-  const previous = await db
-    .select({ ownerId: schema.versionFiles.ownerId, sha256: schema.versionFiles.sha256 })
-    .from(schema.versionFiles)
-    .where(
-      and(
-        eq(schema.versionFiles.versionId, version.versionId),
-        inArray(schema.versionFiles.kind, ["rendered", "block_map"]),
+  const { ownerId } = version;
+  const { files } = rendered.value;
+  const o = schema.objects;
+  const names = JSON.stringify(files.map((file) => [file.sha256, objectKey(ownerId, file.sha256)]));
+  // Together, before any byte is written: a delete of these bytes writes its job with the rows it
+  // deletes and closes it once they are gone, so either the rows or the job are seen here.
+  const [previous, rows, leaving] = await db.batch([
+    db
+      .select({ ownerId: schema.versionFiles.ownerId, sha256: schema.versionFiles.sha256 })
+      .from(schema.versionFiles)
+      .where(
+        and(
+          eq(schema.versionFiles.versionId, version.versionId),
+          inArray(schema.versionFiles.kind, ["rendered", "block_map"]),
+        ),
       ),
-    );
-  await storeRenderings(db, bucket, version.ownerId, rendered.value.files);
-  // Only the run that still sees the old renderer version applies its rendering.
-  const unchanged = sql`exists (select 1 from ${schema.versions} where ${schema.versions.id} = ${version.versionId} and ${schema.versions.rendererVersion} is ${version.rendererVersion})`;
+    renderingRows(db, ownerId, files),
+    db
+      .select({ id: schema.outbox.id })
+      .from(schema.outbox)
+      .where(
+        and(
+          eq(schema.outbox.topic, "delete_objects"),
+          sql`exists (select 1 from json_each(${schema.outbox.payload}, '$.keys') as "gone", json_each(${names}) as "file" left join ${o} on ${o.ownerId} = ${ownerId} and ${o.sha256} = json_extract("file"."value", '$[0]') where "gone"."value" = coalesce(${o.r2Key}, json_extract("file"."value", '$[1]')) and ${o.state} is not 'verified')`,
+        ),
+      )
+      .limit(1),
+  ]);
+  if (leaving.length > 0) throw new CodedError("RENDERING_LEAVING");
+  await putRenderings(bucket, ownerId, files, rows);
+  // Only the run that still sees the old renderer version applies its rendering, and only on
+  // bytes that stay: a file found stored still is, and one just written has its row as it was and
+  // no delete of its key owed. The rows of this batch keep every later delete away.
+  const due = sql`exists (select 1 from ${schema.versions} where ${schema.versions.id} = ${version.versionId} and ${schema.versions.rendererVersion} is ${version.rendererVersion})`;
+  const read = JSON.stringify(
+    files.map((file) => {
+      const row = rows.find((known) => known.sha256 === file.sha256);
+      return [file.sha256, row?.r2Key ?? objectKey(ownerId, file.sha256), row?.state ?? null];
+    }),
+  );
+  const [hash, key, was] = [0, 1, 2].map((i) =>
+    sql.raw(`json_extract("file"."value", '$[${i}]')`),
+  ) as [SQL, SQL, SQL];
+  const row = sql`from ${o} where ${o.ownerId} = ${ownerId} and ${o.sha256} = ${hash}`;
+  const stays = sql`not exists (select 1 from json_each(${read}) as "file" where (${was} is not null and not exists (select 1 ${row})) or exists (select 1 ${row} and ${o.state} <> 'verified' and (${was} is 'verified' or ${o.r2Key} <> ${key})) or (${was} is not 'verified' and exists (select 1 from ${schema.outbox}, json_each(${schema.outbox.payload}, '$.keys') as "gone" where ${schema.outbox.topic} = 'delete_objects' and "gone"."value" = ${key})))`;
+  const unchanged = sql`(${due} and ${stays})`;
   const accountUpdates = rendered.value.files.map((file) =>
     db
       .update(schema.accountUsage)
@@ -1168,6 +1204,10 @@ async function rerenderVersion(
   // Bytes are counted before the objects become verified, so each new object counts once,
   // and the version moves to the new renderer last.
   const statements: BatchItem<"sqlite">[] = [
+    db
+      .select({ id: schema.versions.id })
+      .from(schema.versions)
+      .where(sql`${schema.versions.id} = ${version.versionId} and ${due} and not ${stays}`),
     ...accountUpdates,
     ...renderingStatements(db, {
       ownerId: version.ownerId,
@@ -1183,7 +1223,9 @@ async function rerenderVersion(
       .set({ rendererVersion: rendered.value.rendererVersion })
       .where(and(eq(schema.versions.id, version.versionId), unchanged)),
   ];
-  await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  const [refused] = await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  // The version stays due, with its old page: the next pass finds the delete done.
+  if ((refused as unknown[]).length > 0) throw new CodedError("RENDERING_LEAVING");
   await releaseOrphans(db, bucket, previous, now);
   return true;
 }
