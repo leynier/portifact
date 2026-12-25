@@ -238,7 +238,7 @@ export const writesFollowUps = (topic: JobMessage["topic"]): boolean =>
  * deliberate delay keeps it, and one put back after a failure (it keeps when it was first written)
  * waits for the scheduled relay, so a failing job never loops faster than it did.
  */
-export function relayFollowUps(
+export async function relayFollowUps(
   db: Db,
   queue: Queue<JobMessage>,
   now: number,
