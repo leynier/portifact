@@ -1,7 +1,8 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types"]
+    // node: for the documents object's node:crypto import (nodejs_compat), as in apps/data.
+    "types": ["@cloudflare/workers-types", "node"]
   },
   "include": ["worker.ts", "../../../apps/data/src"]
 }
