@@ -55,6 +55,7 @@ export const OutboxTopic = z.enum([
   "data_rights_request",
   "data_reset",
   "data_own_erasure",
+  "release_objects",
 ]);
 export type OutboxTopic = z.infer<typeof OutboxTopic>;
 
@@ -74,6 +75,21 @@ export type JobMessage = z.infer<typeof JobMessage>;
 /** Payload of a `delete_objects` job: the R2 keys whose rows its batch deleted. */
 export const DeleteObjectsPayload = z.object({
   keys: z.array(z.string().min(1).max(200)).max(100),
+});
+
+/**
+ * When the files of a closed first publish are released: its presigned upload links (15 minutes)
+ * have expired by then, so no late upload leaves bytes in storage that no row points at.
+ */
+export const RELEASE_OBJECTS_DELAY_MS = 20 * 60_000;
+/** The files one `release_objects` job names; the orphan sweep finds any beyond them. */
+export const RELEASE_OBJECTS_MAX = 2_000;
+/** Payload of a `release_objects` job: hashes of its subject's files that may have no use left. */
+export const ReleaseObjectsPayload = z.strictObject({
+  hashes: z
+    .array(z.string().regex(/^[0-9a-f]{64}$/))
+    .min(1)
+    .max(RELEASE_OBJECTS_MAX),
 });
 
 /**
