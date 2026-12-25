@@ -385,13 +385,13 @@ export function review254Suite(make: MakeObject): void {
       const { o, e } = await fixture("append");
       const socket = value<string>(await o.connect(e, null, "reader", NOW + 60_000, ctx));
       await o.message(socket, JSON.stringify({ subscribe: "items" }), NOW);
-      expect((await o.view()).sockets.get(socket)!.attachment.reserved).toBe(99);
+      expect((await o.view()).sockets.get(socket)!.attachment.reserved).toBe(4);
       await o.renew(
         e,
         socket,
         "reader",
         NOW + 50_000,
-        context({ limits: { ...ROOMY, liveMessagesPerDay: 100 } }),
+        context({ limits: { ...ROOMY, liveMessagesPerDay: 5 } }),
       );
       expect((await o.view()).sockets.get(socket)!.attachment.reserved).toBe(0);
       await o.message(socket, JSON.stringify({ subscribe: "items" }), NOW + 1_000);
