@@ -35,7 +35,7 @@ import { authorizeOn } from "./actors.ts";
 import { approvalReviewColumn, approvalSummaries } from "./approval-reviews.ts";
 import { suspensionStatement } from "./moderation-notices.ts";
 import { ownerEntitlements } from "./plans.ts";
-import { retainedVersionSql } from "./retention.ts";
+import { retainedVersionCountSql } from "./retention.ts";
 
 export type ArtifactRow = typeof schema.artifacts.$inferSelect;
 
@@ -135,7 +135,8 @@ export function reachConditions(actor: Actor): SQL | undefined {
  * One correlated subquery per figure, each on an index: `versions_artifact_number_idx` for the
  * versions, the primary key for the current version, `annotation_threads_artifact_version_state_idx`
  * for open threads and `annotation_threads_artifact_change_idx` for the last change (the thread
- * changed last has the highest `change_seq`). They run only for the rows of the page.
+ * changed last has the highest `change_seq`). SQLite runs them for every row that enters a sort's
+ * running top, not only for those it returns, so a query that sorts chooses its page first.
  */
 export function activityColumns(retention: VersionRetention, now: number) {
   // Drizzle leaves columns unqualified in select fields, where they would bind to the
@@ -148,7 +149,7 @@ export function activityColumns(retention: VersionRetention, now: number) {
   const id = col(t.id);
   const current = col(t.currentVersionId);
   return {
-    activityVersions: sql<number>`(select count(*) from ${v} where ${col(v.artifactId)} = ${id} and ${retainedVersionSql(current, retention, now)})`,
+    activityVersions: retainedVersionCountSql(id, current, retention, now),
     activityCurrentBytes: sql<
       number | null
     >`(select ${col(v.publishedBytes)} + ${col(v.sourceBytes)} from ${v} where ${col(v.id)} = ${current})`,
@@ -226,8 +227,10 @@ export async function listArtifacts(
   const retention = versionRetention(
     (await ownerEntitlements(db.global, input.actor.ownerId, input.now)).limits,
   );
-  const rows = await db
-    .select({ ...getTableColumns(t), ...activityColumns(retention, input.now) })
+  // The page is chosen first, so the activity is read for its rows only. It keeps the table's name,
+  // which the activity columns refer to.
+  const page = db
+    .select()
     .from(t)
     .where(
       and(
@@ -245,7 +248,12 @@ export async function listArtifacts(
       ),
     )
     .orderBy(desc(t.updatedAt), desc(t.id))
-    .limit(input.limit + 1);
+    .limit(input.limit + 1)
+    .as(getTableName(t));
+  const rows = await db
+    .select({ ...getTableColumns(t), ...activityColumns(retention, input.now) })
+    .from(page)
+    .orderBy(desc(t.updatedAt), desc(t.id));
   const items = await withActivity(db, rows.slice(0, input.limit));
   const last = items.at(-1);
   return ok({ items, nextCursor: rows.length > input.limit && last ? encodeCursor(last) : null });

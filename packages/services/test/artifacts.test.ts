@@ -382,10 +382,17 @@ describe("the activity of listed artifacts", () => {
       .bind(...last.params)
       .all<{ detail: string }>();
     const steps = plan.results.map((row) => row.detail);
-    expect(steps.filter((step) => step.startsWith("SCAN"))).toEqual([]);
+    // Only the rows already chosen are walked: the page, and each artifact's newest versions.
+    expect(steps.filter((step) => step.startsWith("SCAN"))).toEqual([
+      "SCAN artifacts",
+      "SCAN newest",
+    ]);
     expect(steps).toEqual(
       expect.arrayContaining([
-        expect.stringContaining("versions USING INDEX versions_artifact_state_idx"),
+        "CO-ROUTINE artifacts",
+        expect.stringMatching(/^SEARCH artifacts USING INDEX artifacts_/),
+        "CO-ROUTINE newest",
+        expect.stringContaining("previous USING INDEX versions_artifact_number_idx"),
         expect.stringContaining(
           "annotation_threads USING COVERING INDEX annotation_threads_artifact_version_state_idx",
         ),
