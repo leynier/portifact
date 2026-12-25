@@ -1,7 +1,12 @@
 import { createScheduledController, env } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { describe, expect, it, vi } from "vitest";
-import worker, { RELAY_CRON, runPreviewPrune, runScheduled } from "../src/index.ts";
+import worker, {
+  RELAY_CRON,
+  runCommentNotices,
+  runPreviewPrune,
+  runScheduled,
+} from "../src/index.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 8);
@@ -169,8 +174,9 @@ describe("the preview prune on the one-minute schedule (decision 0027)", () => {
     await env.ARTIFACTS.put(key, "<p>old</p>");
     await env.ARTIFACTS_EU.put(euKey, "<p>old</p>");
     const waits = minute(on);
-    // The relay and the prune never share a promise: one failing cannot stop the other.
-    expect(waits).toHaveLength(2);
+    // The relay, the prune and the comment notices never share a promise: one failing cannot
+    // stop another.
+    expect(waits).toHaveLength(3);
     await Promise.all(waits);
     expect(await env.ARTIFACTS.head(key)).toBeNull();
     expect(await env.ARTIFACTS_EU.head(euKey)).toBeNull();
@@ -196,5 +202,25 @@ describe("the preview prune on the one-minute schedule (decision 0027)", () => {
     expect(errors.map((line) => JSON.parse(line).event)).toEqual(["preview_prune_failed"]);
     expect(await env.ARTIFACTS_EU.head(euKey)).toBeNull();
     vi.restoreAllMocks();
+  });
+});
+
+describe("the comment notices on the one-minute schedule", () => {
+  it("logs a region whose scan fails and goes on with the others", async () => {
+    expect(await runCommentNotices(env, NOW)).toBe(0);
+    const errors: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
+    const down = {
+      prepare: () => {
+        throw new Error("down");
+      },
+    } as unknown as D1Database;
+    expect(await runCommentNotices(Object.assign({}, env, { DB_EU: down }), NOW)).toBe("failed");
+    vi.restoreAllMocks();
+    expect(errors.map((line) => JSON.parse(line))).toEqual([
+      { event: "comment_notices_failed", region: "eu", error: "Error" },
+    ]);
   });
 });

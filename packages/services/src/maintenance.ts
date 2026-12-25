@@ -1127,7 +1127,7 @@ export async function runRegionalMaintenance(
     releasedHolds: () => releaseDueHolds(db, now),
     archived: async () => (await archiveExpired(db, now)).processed,
     expiryNotices: async () => (await scheduleExpiryNotices(db, now)).owners,
-    commentNotices: async () => (await scheduleCommentNotices(db, now)).recipients,
+    commentNotices: async () => (await scheduleCommentNotices(db, now, { region })).recipients,
     expiredUploads: async () => (await expireUploads(db, now)).processed,
     prunedVersions: async () =>
       (await pruneVersions(db, bucket, now, DEFAULT_BATCH, region)).processed,

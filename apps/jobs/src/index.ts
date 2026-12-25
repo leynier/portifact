@@ -51,6 +51,7 @@ import {
   runJob,
   runMaintenance,
   runRegionalMaintenance,
+  scheduleCommentNotices,
   stopWebhooksWhileOff,
   sweepDataAudit,
   webhookKeys,
@@ -168,6 +169,25 @@ export async function runPreviewPrune(env: Env, now: number): Promise<number | "
     }
   }
   return failed ? "failed" : pruned;
+}
+
+/**
+ * The every-minute scan of comment notices in every region, so a thread with many people reaches
+ * all of them within minutes. Like the preview prune, it has its own `waitUntil`; the maintenance
+ * run schedules them too, so what this one loses waits for that one.
+ */
+export async function runCommentNotices(env: Env, now: number): Promise<number | "failed"> {
+  let scheduled = 0;
+  let failed = false;
+  for (const { db, region } of regionsFromEnv(env).all()) {
+    try {
+      scheduled += (await scheduleCommentNotices(db, now, { region, ahead: true })).recipients;
+    } catch (error) {
+      failed = true;
+      logEvent("error", "comment_notices_failed", { region, error: errorLabel(error) });
+    }
+  }
+  return failed ? "failed" : scheduled;
 }
 
 /** The bucket of a region, which every Worker that runs its jobs is bound to. */
@@ -482,6 +502,7 @@ export default {
     if (controller.cron === RELAY_CRON) {
       ctx.waitUntil(runRelay(env, controller.scheduledTime));
       ctx.waitUntil(runPreviewPrune(env, controller.scheduledTime));
+      ctx.waitUntil(runCommentNotices(env, controller.scheduledTime));
       return;
     }
     ctx.waitUntil(

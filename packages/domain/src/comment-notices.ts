@@ -19,6 +19,17 @@ export const COMMENT_NOTICE = {
   windowMs: 10 * MINUTE_MS,
   /** Recipients one scheduled run schedules digests for at most; the rest wait for the next run. */
   recipientsPerRun: 25,
+  /**
+   * The least time between two digests of one person, so nobody gets more than four an hour
+   * however often the scan runs.
+   */
+  recipientGapMs: 15 * MINUTE_MS,
+  /**
+   * Digests the every-minute runs schedule a day in one region before they leave the rest to the
+   * maintenance run, which has no such limit: a crowd hears within minutes, and a comment storm
+   * cannot spend the month's emails much faster than maintenance alone would (25 every 15 minutes).
+   */
+  aheadPerDay: 500,
   /** Artifacts one email lists by name at most; the rest are counted in one line. */
   artifactsListed: 20,
   /** How long an unsubscribe link works. */
@@ -66,6 +77,16 @@ export function commentNoticeSettledBefore(now: number): number {
 /** Whether a recipient whose oldest pending activity happened at `firstAt` gets a digest now. */
 export function commentNoticeDue(firstAt: number, now: number): boolean {
   return firstAt <= commentNoticeSettledBefore(now);
+}
+
+/**
+ * The time a recipient's pending activity counts from when their last digest was scheduled at
+ * `lastAt` and another would come too soon: it settles exactly when the next one may go. Null when
+ * nothing holds it.
+ */
+export function commentNoticeHeldFrom(lastAt: number | undefined, now: number): number | null {
+  if (lastAt === undefined || now - lastAt >= COMMENT_NOTICE.recipientGapMs) return null;
+  return lastAt + COMMENT_NOTICE.recipientGapMs - COMMENT_NOTICE.windowMs;
 }
 
 /** One thread's pending activity, as the job carries it. */
