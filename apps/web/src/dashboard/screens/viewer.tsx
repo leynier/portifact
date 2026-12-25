@@ -141,6 +141,7 @@ import { type BridgeState, useBridge } from "../review/use-bridge.ts";
 import {
   applyThread,
   landedThreads,
+  refreshThreads,
   type ThreadsState,
   threadsQuery,
   useThreads,
@@ -1061,6 +1062,7 @@ function ReviewSession({
 }) {
   const t = useT();
   const announce = useAnnounce();
+  const queryClient = useQueryClient();
   const approval = useApprovalReview(info.artifactId, true);
   // The owner side may create issues from threads (decision 0018).
   const issueChoices = useIssueChoices(info.artifactId, info.role === "owner");
@@ -1261,8 +1263,9 @@ function ReviewSession({
       },
       onStatus() {
         // The page can forge a status: the API says what really holds for comments. It never
-        // interrupts pages still loading, or a page could keep the list from ever completing.
-        void threads.refetch({ cancelRefetch: threads.data?.complete !== false });
+        // interrupts pages still loading, or a page could keep the list from ever completing; that
+        // is read from the cache, because a page that just landed is not in `threads` yet.
+        void refreshThreads(queryClient, info.artifactId);
       },
       onSelect(ids) {
         // Only threads this panel shows count; the hook already dropped IDs never sent to the page.
