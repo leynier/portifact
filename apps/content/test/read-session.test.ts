@@ -884,13 +884,18 @@ describe("caching and injected cookies", () => {
 
   const ETAG = `"${"a".repeat(64)}"`;
 
-  it("reauthorizes every revalidation: an ETag a reader got earns nobody else a 304", async () => {
+  // `W/"…"` is what a browser holds once the edge compressed the page; `*` names no version.
+  it.each([
+    ["strong", ETAG],
+    ["weak", `W/${ETAG}`],
+    ["any", "*"],
+  ])("reauthorizes every revalidation, so a tag earns nobody else a 304: %s", async (_, tag) => {
     const cookie = await signIn(READER);
     const warm = await send("/", { cookie });
     expect(warm.status).toBe(200);
     expect(warm.headers.get("etag")).toBe(ETAG);
     expect(warm.headers.get("cache-control")).toBe("private, no-cache");
-    const revalidate = { "If-None-Match": ETAG };
+    const revalidate = { "If-None-Match": tag };
     expect((await send("/", { cookie, headers: { ...NAVIGATE, ...revalidate } })).status).toBe(304);
     const anonymous = await send("/", { headers: { ...NAVIGATE, ...revalidate } });
     expect(anonymous.status).toBe(303);

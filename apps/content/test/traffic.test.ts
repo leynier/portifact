@@ -195,6 +195,16 @@ describe("traffic quota", () => {
     );
   });
 
+  it("charges a revalidation with a weak ETag the request and no bytes, and refuses it over quota", async () => {
+    const charges: TrafficCharge[] = [];
+    const init = { headers: { "If-None-Match": `W/"${HASH}"` } };
+    expect((await get(MINE, "/", init, { charges })).status).toBe(304);
+    expect(charges).toEqual([{ ownerId: "u_mine", cycleStart: NOVEMBER, bytes: 0 }]);
+    await setTraffic("u_mine", TRAFFIC_LIMITS.requestsPerMonth, 0);
+    expect((await get(MINE, "/", init, { charges })).status).toBe(429);
+    expect(charges).toHaveLength(1);
+  });
+
   it("charges nothing for requests no artifact answers", async () => {
     const charges: TrafficCharge[] = [];
     await get("zzzzzzzzzz", "/", {}, { charges });
