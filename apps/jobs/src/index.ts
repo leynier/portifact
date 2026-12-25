@@ -383,6 +383,48 @@ export function emailEventKind(type: string): "bounced" | "complained" | "other"
   return "other";
 }
 
+/**
+ * Comment and review emails one batch sends at once. Each job claims its row before it sends, so
+ * running them together never sends one twice. The month's capacity is read before each send, so
+ * emails in flight together can pass it by one less than this per batch, against the 5,000 emails
+ * each step of the ladder keeps for the next (`packages/domain/src/email.ts`).
+ */
+export const EMAILS_AT_ONCE = 5;
+
+/** How a batch runs a job; see `runQueue`. */
+type Lane = "delivery" | "email" | "first" | "rest";
+
+/** Topics that do not simply wait their turn in the batch. */
+const LANES: Partial<Record<JobMessage["topic"], Lane>> = {
+  webhook_delivery: "delivery",
+  audit_stream: "delivery",
+  thread_issue: "delivery",
+  comment_notice: "email",
+  review_notice: "email",
+  // A person watches these, but one may hold a document and its stored rendering in memory: they
+  // go first among the jobs that run one at a time, never beside another of them.
+  suggestion_accept: "first",
+  draft_publish: "first",
+};
+
+function laneOf(message: Message<unknown>): Lane {
+  const topic = JobMessage.safeParse(message.body).data?.topic;
+  return (topic && LANES[topic]) ?? "rest";
+}
+
+/** Runs the messages in order, at most `width` at once; `run` settles each and never throws. */
+async function runLane(
+  messages: Message<unknown>[],
+  width: number,
+  run: (message: Message<unknown>) => Promise<void>,
+): Promise<void> {
+  const next = messages.values();
+  const worker = async () => {
+    for (const message of next) await run(message);
+  };
+  await Promise.all(Array.from({ length: Math.min(width, messages.length) }, worker));
+}
+
 export async function runQueue(
   batch: MessageBatch<unknown>,
   env: Env,
@@ -465,13 +507,16 @@ export async function runQueue(
   };
   // Webhook deliveries, audit streams and issues wait on services outside Portifact: they run
   // concurrently with each other and alongside the rest of the batch, so a slow receiver never
-  // delays a purge, a deletion or a notice in the same batch. The other jobs keep running one after another.
-  const isDelivery = (message: Message<unknown>) => {
-    const topic = JobMessage.safeParse(message.body).data?.topic;
-    return topic === "webhook_delivery" || topic === "audit_stream" || topic === "thread_issue";
-  };
-  const deliveries = Promise.all(batch.messages.filter(isDelivery).map(run));
-  for (const message of batch.messages.filter((m) => !isDelivery(m))) await run(message);
+  // delays a purge, a deletion or a notice in the same batch. The emails people wait for run
+  // alongside too, a few at a time. The other jobs keep running one after another, so no two of
+  // them hold a file or a page in memory at once, with the ones a person waits for first.
+  const lanes: Record<Lane, Message<unknown>[]> = { delivery: [], email: [], first: [], rest: [] };
+  for (const message of batch.messages) lanes[laneOf(message)].push(message);
+  const deliveries = Promise.all(lanes.delivery.map(run));
+  await Promise.all([
+    runLane(lanes.email, EMAILS_AT_ONCE, run),
+    runLane([...lanes.first, ...lanes.rest], 1, run),
+  ]);
   for (const region of followUps) {
     try {
       await relayFollowUps(regions.get(region).db, env.JOBS, now, region);
