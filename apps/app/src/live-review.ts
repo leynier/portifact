@@ -155,9 +155,7 @@ export class ReviewRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(guest);
     // While others renew, only the newcomer is told: the rest hear the outcome once.
-    await this.presence(
-      this.renewing === undefined ? undefined : (socket) => socket === pair[1],
-    );
+    await this.presence(this.renewing === undefined ? undefined : (socket) => socket === pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
