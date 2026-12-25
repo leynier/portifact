@@ -29,7 +29,7 @@ export function ownerOfRegion(owner: SQLWrapper, region: Region): SQL {
  * parameters per statement), for conditions a separate regional database cannot write as a
  * subquery of a global table.
  */
-export function jsonValues(values: readonly string[]): SQL {
+export function jsonValues(values: readonly (string | number)[]): SQL {
   return sql`(select value from json_each(${JSON.stringify(values)}))`;
 }
 

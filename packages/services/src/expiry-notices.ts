@@ -33,6 +33,7 @@ import {
 } from "./email.ts";
 import type { JobOutcome } from "./outbox.ts";
 import { ownerEntitlements } from "./plans.ts";
+import { jsonValues } from "./shapes.ts";
 import { markWebhookExpiring, WEBHOOK_FEATURE } from "./webhook-activity.ts";
 
 /** One artifact as the notice lists it. */
@@ -165,10 +166,7 @@ export async function scheduleExpiryNotices(db: RegionalDb, now: number): Promis
 
   const statements = [...groups].flatMap(([ownerId, entries]) => {
     const where = and(
-      inArray(
-        a.id,
-        entries.map((entry) => entry.id),
-      ),
+      sql`${a.id} in ${jsonValues(entries.map((entry) => entry.id))}`,
       eq(a.ownerId, ownerId),
       due,
     );
@@ -286,12 +284,7 @@ export async function sendExpiryNotice(
           expiresAt: a.expiresAt,
         })
         .from(a)
-        .where(
-          inArray(
-            a.id,
-            scheduled.map((entry) => entry.id),
-          ),
-        )
+        .where(sql`${a.id} in ${jsonValues(scheduled.map((entry) => entry.id))}`)
     ).map((artifact) => [artifact.id, artifact]),
   );
   const artifacts = scheduled
