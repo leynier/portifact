@@ -175,7 +175,7 @@ function dying() {
 
 /** The bucket, counting its calls, whose sources in `bad` (R2 keys) make their document throw. */
 function bucketWith(bad: ReadonlySet<string> = new Set()) {
-  const calls = { get: 0, put: 0, delete: 0 };
+  const calls = { get: 0, put: 0, delete: 0, head: 0 };
   const bucket = new Proxy(env.ARTIFACTS, {
     get(target, property) {
       if (property === "get") {
@@ -185,7 +185,7 @@ function bucketWith(bad: ReadonlySet<string> = new Set()) {
           return target.get(key);
         };
       }
-      if (property === "put" || property === "delete") calls[property] += 1;
+      if (property === "put" || property === "delete" || property === "head") calls[property] += 1;
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -632,33 +632,41 @@ describe("what a run does while it catches up", () => {
     expect(await runWith({ bytes: 0, ms: 0 })).toMatchObject({ processed: 10 });
   });
 
-  it("keeps its D1 and R2 calls a small part of what an invocation may make", async () => {
-    const { versions } = RERENDER_CAPS.catchUp;
-    const cost = async (count: number) => {
-      await env.DB.batch(
-        ["version_files", "versions", "artifacts", "objects"].map((table) =>
-          env.DB.prepare(`delete from ${table}`),
-        ),
-      );
-      for (let n = 0; n < count; n += 1) await add(artifactId(n), [{}], "markdown");
-      // Re-rendered once, so each has an old page and block map to replace.
-      await setProgress("");
-      await rerenderDocuments(db(), env.ARTIFACTS, NOW);
-      await env.DB.batch([
-        env.DB.prepare("update versions set renderer_version = '0'"),
-        env.DB.prepare("update artifacts set name = 'Renamed'"),
-        env.DB.prepare("delete from maintenance_cursors"),
-      ]);
-      const { handle, total } = metered();
-      const { bucket, calls } = bucketWith();
-      expect(await rerenderDocuments(handle, bucket, NOW)).toMatchObject({ processed: count });
-      return total.calls + calls.get + calls.put + calls.delete;
-    };
-    const [few, more] = [await cost(5), await cost(15)];
-    const each = (more - few) / 10;
-    // Workers allow 10,000 a run, shared by every scan and region.
-    expect(each * versions).toBeLessThanOrEqual(2_500);
-  });
+  it.each([
+    ["markdown", 10],
+    ["text", 9],
+  ] as const)(
+    "keeps its D1 and R2 calls a small part of an invocation's (%s)",
+    async (kind, expected) => {
+      const { versions } = RERENDER_CAPS.catchUp;
+      const cost = async (count: number) => {
+        await env.DB.batch(
+          ["version_files", "versions", "artifacts", "objects"].map((table) =>
+            env.DB.prepare(`delete from ${table}`),
+          ),
+        );
+        for (let n = 0; n < count; n += 1) await add(artifactId(n), [{}], kind);
+        // Re-rendered once, so each has an old page (and block map) to replace.
+        await setProgress("");
+        await rerenderDocuments(db(), env.ARTIFACTS, NOW);
+        await env.DB.batch([
+          env.DB.prepare("update versions set renderer_version = '0'"),
+          env.DB.prepare("update artifacts set name = 'Renamed'"),
+          env.DB.prepare("delete from maintenance_cursors"),
+        ]);
+        const { handle, total } = metered();
+        const { bucket, calls } = bucketWith();
+        expect(await rerenderDocuments(handle, bucket, NOW)).toMatchObject({ processed: count });
+        return total.calls + calls.get + calls.put + calls.delete + calls.head;
+      };
+      const [few, more] = [await cost(5), await cost(15)];
+      const each = (more - few) / 10;
+      // What docs/operations.md says.
+      expect(each).toBe(expected);
+      // Workers allow 10,000 a run, shared by every scan and region.
+      expect(each * versions).toBeLessThanOrEqual(2_500);
+    },
+  );
 
   it.each([1, 2])(
     "re-renders each document once whatever throws meanwhile (history %i)",
