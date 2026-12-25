@@ -51,6 +51,12 @@ interface Held {
   threads: Map<string, AnnotationThreadView>;
 }
 
+/** The client under test, and the one that filters a wider list itself. */
+interface Pair {
+  narrow: Held;
+  wide: Held;
+}
+
 /** Follows every page from the client's cursor; `keep` is the filter a wider list applies itself. */
 async function refresh(
   held: Held,
@@ -175,12 +181,12 @@ async function history(seed: number, steps: number) {
     }
   };
 
-  const clients = new Map<string, { narrow: Held; wide: Held }>();
+  const clients = new Map<string, Pair>();
   let dropped = 0;
   /** Refreshes a client by its filter and one that applies the filter to a wider list itself. */
   const compare = async (userId: string, filter: Filter, wider: Filter) => {
     const key = JSON.stringify([userId, filter]);
-    const client = clients.get(key) ?? {
+    const client: Pair = clients.get(key) ?? {
       narrow: { threads: new Map() },
       wide: { threads: new Map() },
     };
