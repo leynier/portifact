@@ -1,10 +1,11 @@
 import { AnchorDocument, type AnchorElement } from "@portifact/anchors";
-import type { AnnotationTarget } from "@portifact/contracts";
+import { type AnnotationTarget, isSafeSelector } from "@portifact/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Bridge,
   type BridgeWindow,
   currentRoute,
+  PLACE_ATTRIBUTES,
   RECT_THROTTLE_MS,
   REDRAW_SETTLE_MS,
   ROUTE_POLL_MS,
@@ -137,6 +138,7 @@ afterEach(() => {
   bridge = undefined;
   window.getSelection()?.removeAllRanges();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   digestSpy.mockRestore();
 });
 
@@ -678,7 +680,81 @@ describe("highlights", () => {
       await settle(50);
     }
     expect(resolve).not.toHaveBeenCalled();
+    // Then once more when the layout rests, and never again on its own.
+    await settle(REDRAW_SETTLE_MS * 3);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    expect(sentOf("resolved")).toHaveLength(1);
     resolve.mockRestore();
+  });
+
+  /** A page whose changes are never reported, as if the bridge had missed them. */
+  function missEveryChange() {
+    class Silent {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("MutationObserver", Silent);
+  }
+
+  it.each<[string, () => void]>([
+    ["other text", () => ((textOf("#a") as Text).data = "Wrong text here")],
+    ["shorter text", () => ((textOf("#a") as Text).data = "F")],
+    ["a removed element", () => document.querySelector("#a")?.remove()],
+  ])(
+    "never draws a kept place that now holds %s, even if the change was missed",
+    async (_, change) => {
+      missEveryChange();
+      const resolve = await countedSearches();
+      expect(new Set(bridge?.overlay.querySelectorAll(".highlight, .element")).size).toBe(4);
+      change();
+      document.dispatchEvent(new Event("transitionend"));
+      await settle(50);
+      expect(resolve).toHaveBeenCalledTimes(4);
+      // The text is gone; "#a" still finds the element while it is there.
+      const left = document.querySelector("#a") ? 3 : 2;
+      expect(bridge?.overlay.querySelectorAll(".highlight, .element")).toHaveLength(left);
+      resolve.mockRestore();
+    },
+  );
+
+  it("finds a thread whose text appeared unnoticed once the layout rests", async () => {
+    missEveryChange();
+    start('<p id="a">Early</p><p id="b"></p>');
+    fromViewer({ type: "init" });
+    const late: AnnotationTarget = {
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: ["#c"], tagName: "p", fingerprint: "Late" },
+    };
+    fromViewer({ type: "highlights", selected: [], highlights: [{ id: "t1", target: late }] });
+    document.body.insertAdjacentHTML("beforeend", '<p id="c">Late</p>');
+    document.dispatchEvent(new Event("transitionend"));
+    await settle(50);
+    expect(bridge?.overlay.querySelector(".element")).toBeNull();
+    await settle(REDRAW_SETTLE_MS * 2);
+    expect(bridge?.overlay.querySelector(".element")).not.toBeNull();
+  });
+
+  it("watches every attribute that resolution reads", () => {
+    // The text index: whatever it asks an element for.
+    document.body.innerHTML = "<main><p>One</p><input value='x'><img alt='y'></main>";
+    const read = vi.spyOn(Element.prototype, "getAttribute");
+    new AnchorDocument(document.body as unknown as AnchorElement);
+    const asked = new Set(read.mock.calls.map(([name]) => name));
+    read.mockRestore();
+    expect(asked.size).toBeGreaterThan(0);
+    // The selector grammar: whatever attribute it lets a selector name.
+    const names =
+      "abbr accept accesskey action align alt aria-controls aria-describedby aria-label aria-labelledby aria-level autocomplete charset checked cite cols colspan content contenteditable coords data data-component data-id data-key data-name data-role data-state data-testid data-value datetime dir disabled download draggable enctype for form headers height href hreflang item itemid itemprop itemref itemscope itemtype key kind label lang list loading media method name open part pattern placeholder rel role rows rowspan scope selected shape sizes slot span src srcset start style summary tabindex target title translate type usemap value width xml:lang";
+    for (const name of [...names.split(" "), ...PLACE_ATTRIBUTES]) {
+      if (isSafeSelector(`p[${name}="a"]`) || isSafeSelector(`p[${name}]`)) asked.add(name);
+    }
+    expect(asked).toContain("data-testid");
+    expect([...asked].filter((name) => !PLACE_ATTRIBUTES.includes(name))).toEqual([]);
+    expect(PLACE_ATTRIBUTES).toEqual(expect.arrayContaining(["id", "class"]));
   });
 
   it.each<[string, () => void]>([
