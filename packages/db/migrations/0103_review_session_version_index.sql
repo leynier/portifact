@@ -1,0 +1,1 @@
+CREATE INDEX `review_sessions_version_idx` ON `review_sessions` (`version_id`);

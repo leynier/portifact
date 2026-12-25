@@ -474,6 +474,8 @@ export const reviewSessions = sqliteTable(
     index("review_sessions_expires_idx").on(t.expiresAt),
     index("review_sessions_user_idx").on(t.userId),
     index("review_sessions_artifact_idx").on(t.artifactId),
+    // For the cascade: without it, each version deleted reads every live session, twice.
+    index("review_sessions_version_idx").on(t.versionId),
     index("review_sessions_auth_session_idx").on(t.authSessionId),
   ],
 );
