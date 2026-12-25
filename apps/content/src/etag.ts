@@ -12,5 +12,5 @@ const ENTITY_TAGS = /^[ \t,]*(?:(?:W\/)?"[!#-~\u0080-\uffff]*"[ \t]*(?:,[ \t,]*|
 export function matchesIfNoneMatch(header: string | null, etag: string): boolean {
   if (header === null) return false;
   if (header === "*") return true;
-  return ENTITY_TAGS.test(header) && (header.match(/"[^"]*"/g) ?? []).includes(etag);
+  return ENTITY_TAGS.test(header) && header.match(/"[^"]*"/g)?.includes(etag) === true;
 }
