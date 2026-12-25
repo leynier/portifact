@@ -5,10 +5,12 @@ import { cpSync, existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ExportManifest } from "@portifact/contracts";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { READS_AT_ONCE } from "./reads.ts";
+import { SafeFolder } from "./safe-folder.ts";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
 import { createHarness, type Harness } from "./testing/harness.ts";
+import { networkOf } from "./testing/network.ts";
 import { TRANSFER_LIMITS } from "./transfers.ts";
 
 let server: FakeServer;
@@ -28,6 +30,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await h.cleanup();
   await server.close();
 });
@@ -77,47 +80,86 @@ async function manifestOf(out: string) {
   return ExportManifest.parse(JSON.parse(await readFile(join(out, "manifest.json"), "utf8")));
 }
 
-/** Counts requests `matches` picks, and holds them until `together` are in flight, once. */
-function hold(matches: (url: string) => boolean, together: number) {
-  const seen = { peak: 0 };
-  let inFlight = 0;
-  let open: () => void = () => {};
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
+/**
+ * How many reads and downloads are on their way when each request is sent. `refuse` answers every
+ * read sent beside another.
+ */
+function watch(refuse?: () => Response) {
+  const seen: { reads: number; downloads: number }[] = [];
+  const now = { reads: 0, downloads: 0 };
+  const network = networkOf(h);
   const real = h.runtime.fetch;
   h.runtime.fetch = (async (input: string, init: RequestInit) => {
-    if (!matches(String(input))) return real(input, init);
-    inFlight += 1;
-    seen.peak = Math.max(seen.peak, inFlight);
-    if (inFlight === together) open();
+    const kind = isStorage(String(input)) ? "downloads" : "reads";
+    now[kind] += 1;
+    seen.push({ ...now });
+    const second = kind === "reads" && now.reads > 1;
     try {
-      await opened;
-      return await real(input, init);
+      return await network.answer(async () => (second && refuse ? refuse() : real(input, init)));
     } finally {
-      inFlight -= 1;
+      now[kind] -= 1;
     }
   }) as typeof fetch;
   return seen;
 }
 
 describe("portifact export side by side", () => {
-  it("reads several artifacts at once, never more than the lane allows", async () => {
-    const artifacts = seed(20);
-    const reads = hold((url) => /\/artifacts\/[^/]+\/versions\?/.test(url), READS_AT_ONCE);
-    const parts = hold((url) => /\/artifacts\/[^/?]+(\/|$)/.test(url), READS_AT_ONCE);
+  it("reads a few artifacts at once, and downloads more as the network keeps up", async () => {
+    const artifacts = seed(40, 1, 6);
+    const seen = watch();
     const out = join(h.workspace, "export");
     expect((await h.invoke("export", out)).code).toBe(0);
-    expect(reads.peak).toBe(READS_AT_ONCE);
-    expect(parts.peak).toBe(READS_AT_ONCE);
+    const peak = (of: "reads" | "downloads") => Math.max(...seen.map((r) => r[of]));
+    expect(peak("reads")).toBe(READS_AT_ONCE);
+    const downloads = seen.map((r) => r.downloads).filter((count) => count > 0);
+    expect(Math.max(...downloads.slice(0, 2 * TRANSFER_LIMITS.anySize))).toBeLessThanOrEqual(
+      TRANSFER_LIMITS.anySize,
+    );
+    expect(peak("downloads")).toBeGreaterThan(TRANSFER_LIMITS.anySize);
+    expect(peak("downloads")).toBeLessThanOrEqual(TRANSFER_LIMITS.small);
     expect((await manifestOf(out)).totals.artifacts).toBe(artifacts.length);
   });
 
-  it("moves the files of every artifact under one budget", async () => {
-    seed(12, 1, 6);
-    const downloads = hold(isStorage, TRANSFER_LIMITS.small);
+  it("does not take a slow disk for a network without answer", async () => {
+    seed(30, 1, 8);
+    const seen = watch();
+    const { temporary } = SafeFolder.prototype;
+    // Long enough for the clock to go on to whatever is waited for.
+    vi.spyOn(SafeFolder.prototype, "temporary").mockImplementation(async function (
+      this: SafeFolder,
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return temporary.call(this);
+    });
     expect((await h.invoke("export", join(h.workspace, "export"))).code).toBe(0);
-    expect(downloads.peak).toBe(TRANSFER_LIMITS.small);
+    // Every file came the first time, side by side to the end.
+    expect(server.api.gets).toHaveLength(30 * 8);
+    expect(Math.max(...seen.map((sent) => sent.downloads))).toBeGreaterThan(8);
+  });
+
+  it("asks once for what is refused, and goes on with the rest side by side", async () => {
+    const artifacts = seed(30, 2, 6);
+    const held = artifacts[12]?.id as string;
+    const seen = watch();
+    let refused = 0;
+    const real = h.runtime.fetch;
+    h.runtime.fetch = (async (input: string, init: RequestInit) => {
+      if (!String(input).includes(`/artifacts/${held}/versions/`)) return real(input, init);
+      refused += 1;
+      return Response.json({ error: { code: "forbidden", message: "No." } }, { status: 403 });
+    }) as typeof fetch;
+    const out = join(h.workspace, "export");
+    expect((await h.invoke("export", out)).code).toBe(0);
+    const { artifacts: listed, complete } = await manifestOf(out);
+    expect(complete).toBe(true);
+    expect(listed.filter((a) => a.skipped).map((a) => [a.id, a.skipped])).toEqual([
+      [held, "forbidden"],
+    ]);
+    // Its two versions at most, each asked for once.
+    expect(refused).toBeLessThanOrEqual(2);
+    // The refusal was no sign of a network that takes less.
+    const after = seen.slice(-120).map((sent) => sent.downloads);
+    expect(Math.max(...after)).toBeGreaterThan(TRANSFER_LIMITS.anySize);
   });
 
   it("writes the same folder whatever order the answers come in", async () => {
@@ -155,23 +197,11 @@ describe("portifact export side by side", () => {
     const plain = join(h.workspace, "plain");
     expect((await h.invoke("export", plain)).code).toBe(0);
 
-    let inFlight = 0;
     let refused = 0;
-    const real = h.runtime.fetch;
-    h.runtime.fetch = (async (input: string, init: RequestInit) => {
-      if (isStorage(String(input))) return real(input, init);
-      inFlight += 1;
-      try {
-        if (inFlight > 1) {
-          refused += 1;
-          await new Promise((resolve) => setImmediate(resolve));
-          return new Response(JSON.stringify(body), { status });
-        }
-        return await real(input, init);
-      } finally {
-        inFlight -= 1;
-      }
-    }) as typeof fetch;
+    watch(() => {
+      refused += 1;
+      return new Response(JSON.stringify(body), { status });
+    });
     const out = join(h.workspace, "refused");
     const result = await h.invoke("export", out);
     expect(result.stderr).not.toContain("Skipped");

@@ -14,18 +14,20 @@ import {
   type UploadPartTarget,
   type UploadTarget,
 } from "@portifact/contracts";
-import { callApi, RETRY_ATTEMPTS, withRetries } from "./api.ts";
+import { callApi, withRetries } from "./api.ts";
 import { CliError } from "./errors.ts";
 import { messages } from "./messages.ts";
+import type { Ramp } from "./ramp.ts";
 import type { Session } from "./session.ts";
-import { type Pause, runTransfers, TRANSFER_LIMITS } from "./transfers.ts";
+import { type Place, runTransfers, TRANSFER_LIMITS, TransferBudget } from "./transfers.ts";
 
 /** URLs this close to expiry are replaced before use. */
 export const URL_EXPIRY_MARGIN_MS = 30_000;
-const RETRY_BASE_MS = 1_000;
 
 export interface UploadJob {
   session: Session;
+  /** The one the session's runtime comes from. */
+  ramp: Ramp;
   uploadId: string;
   targets: readonly UploadTarget[];
   /** Local file for each SHA-256, and the artifact path shown in messages. */
@@ -66,25 +68,26 @@ export async function uploadAll(job: UploadJob): Promise<void> {
   for (const target of job.targets) {
     if (remaining.get(target.sha256) === 0) job.onUploaded(target);
   }
+  job.ramp.expected = units.length;
   await runTransfers(
     units,
     (unit) => unit.bytes,
-    async (unit, pause) => {
-      await uploadUnit(job, book, unit, pause);
+    async (unit, place) => {
+      await uploadUnit(job, book, unit, place);
       const left = (remaining.get(unit.sha256) ?? 1) - 1;
       remaining.set(unit.sha256, left);
       const target = job.targets.find((t) => t.sha256 === unit.sha256) as UploadTarget;
       if (left === 0) job.onUploaded(target);
     },
+    new TransferBudget(job.ramp),
   );
 }
 
-async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit, pause: Pause): Promise<void> {
+async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit, place: Place): Promise<void> {
   const { runtime } = job.session;
   const local = job.sources.get(unit.sha256);
   if (!local) throw new CliError("server_error", messages.errors.server(job.session.server.origin));
   let renewed = false;
-  let failures = 0;
   for (;;) {
     const request = book.get(unit);
     // The server no longer needs it: stored meanwhile, or the part was already reported.
@@ -97,20 +100,24 @@ async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit, pause: Paus
 
     let response: Response | undefined;
     try {
-      response = await runtime.fetch(request.url, {
-        method: request.method,
-        headers: request.headers,
-        body:
-          "partNumber" in request
-            ? runtime.fileBody(local.source, {
-                start: request.offset,
-                end: request.offset + request.size,
-              })
-            : runtime.fileBody(local.source),
-        duplex: "half",
-        redirect: "manual",
-      } as RequestInit);
-      await response.body?.cancel();
+      response = await place.request(async ({ signal, headers }) => {
+        const answer = await runtime.fetch(request.url, {
+          method: request.method,
+          headers: { ...request.headers, ...headers },
+          body:
+            "partNumber" in request
+              ? runtime.fileBody(local.source, {
+                  start: request.offset,
+                  end: request.offset + request.size,
+                })
+              : runtime.fileBody(local.source),
+          duplex: "half",
+          redirect: "manual",
+          signal,
+        } as RequestInit);
+        await answer.body?.cancel();
+        return answer;
+      }, true);
     } catch {
       response = undefined;
     }
@@ -121,16 +128,12 @@ async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit, pause: Paus
 
     // Storage answers 403 to an expired signature: get a fresh URL once and try again.
     if (response?.status === 403 && !renewed) {
+      place.doubt();
       renewed = true;
       await book.renew(request);
       continue;
     }
-    const transient = !response || response.status >= 500 || response.status === 429;
-    failures += 1;
-    if (transient && failures < RETRY_ATTEMPTS) {
-      await pause(runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1)));
-      continue;
-    }
+    if (await place.retry(response?.status ?? 0)) continue;
     throw new CliError("upload_failed", messages.errors.uploadFailed(local.path));
   }
 }
@@ -149,6 +152,8 @@ async function reportPart(
   await withRetries(job.session, () =>
     callApi(job.session, {
       method: "POST",
+      // It writes the same row again.
+      repeat: true,
       path: `/publishes/${encodeURIComponent(job.uploadId)}/parts`,
       body: { sha256: unit.sha256, partNumber: part.partNumber, etag },
     }),

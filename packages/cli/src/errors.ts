@@ -58,6 +58,9 @@ export class CliError extends Error {
   }
 }
 
+/** A request that got no answer and must not be sent again: the server may have handled it. */
+export class Unanswered extends CliError {}
+
 export function exitCodeFor(code: CliErrorCode): number {
   switch (code) {
     case "invalid_input":
@@ -96,6 +99,8 @@ export function exitCodeFor(code: CliErrorCode): number {
 /** Failures worth retrying with the same request: the server may not have seen it, or may recover. */
 export function isTransient(error: unknown): boolean {
   return (
-    error instanceof CliError && (error.code === "network_error" || error.code === "server_error")
+    error instanceof CliError &&
+    !(error instanceof Unanswered) &&
+    (error.code === "network_error" || error.code === "server_error")
   );
 }

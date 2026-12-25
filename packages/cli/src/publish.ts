@@ -19,6 +19,7 @@ import { type OutputOptions, openSession, writeJson } from "./commands.ts";
 import { CliError } from "./errors.ts";
 import { buildManifest, discardManifest, type LocalManifest } from "./manifest.ts";
 import { messages } from "./messages.ts";
+import { Ramp } from "./ramp.ts";
 import type { Io, Runtime } from "./runtime.ts";
 import type { Session } from "./session.ts";
 import { buildSourceManifest, type SourceManifest } from "./sources.ts";
@@ -262,13 +263,15 @@ type Sent =
 /** Prepares, uploads and commits one version; a commit that lost a race comes back as a conflict. */
 async function sendVersion(
   io: Io,
-  active: Session,
+  session: Session,
   manifest: LocalManifest,
   sources: SourceManifest | undefined,
   request: PublishRequest,
   artifactId: string | undefined,
   workspace: string | undefined,
 ): Promise<Sent> {
+  const ramp = new Ramp(session.runtime);
+  const active = { ...session, runtime: ramp.runtime };
   // One key for every attempt: a retry after a lost answer gets the same upload back.
   const idempotencyKey = randomUUID();
   const prepared = await withRetries(active, () =>
@@ -295,6 +298,7 @@ async function sendVersion(
     );
     await uploadAll({
       session: active,
+      ramp,
       uploadId: prepared.uploadId,
       targets: prepared.uploads,
       sources: files,
@@ -317,6 +321,8 @@ async function sendVersion(
       callApi(active, {
         method: "POST",
         path: `/publishes/${encodeURIComponent(prepared.uploadId)}/commit`,
+        // It may take long, and of two that run at once one is told of a conflict.
+        repeat: false,
         schema: CommittedPublish,
       }),
     );
@@ -334,7 +340,12 @@ async function sendVersion(
 async function abort(io: Io, session: Session, uploadId: string): Promise<void> {
   try {
     await withRetries(session, () =>
-      callApi(session, { method: "DELETE", path: `/publishes/${encodeURIComponent(uploadId)}` }),
+      callApi(session, {
+        method: "DELETE",
+        path: `/publishes/${encodeURIComponent(uploadId)}`,
+        // Cancelling an upload that is already closed does nothing.
+        repeat: true,
+      }),
     );
     io.stderr(`${messages.aborted}\n`);
   } catch {
