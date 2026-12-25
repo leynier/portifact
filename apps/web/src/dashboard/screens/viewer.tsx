@@ -61,6 +61,7 @@ import {
   type SelectOption,
   ThemedImage,
   Toast,
+  useSteadyWhilePressed,
   ViewerShell,
 } from "@portifact/ui";
 import { revalidateLogic, useAppForm } from "@portifact/ui/forms";
@@ -1465,6 +1466,8 @@ function ReviewSession({
     );
   };
   const togglePick = () => {
+    // The button may outlive the connection by the length of a press.
+    if (state !== "connected") return;
     const next = !picking;
     awaitingPick.current = next;
     setPicking(next);
@@ -1763,7 +1766,12 @@ function ReviewSession({
     </>
   );
 
-  const reviewer = approval.data?.role === "reviewer" ? approval.data : null;
+  // The page connects and the review loads by themselves: what they add above and beside the
+  // comment tools waits for a press to end, or the button moves away and its click is lost.
+  const { connected, reviewer } = useSteadyWhilePressed({
+    connected: state === "connected",
+    reviewer: approval.data?.role === "reviewer" ? approval.data : null,
+  });
   const sidebar =
     !comments && !reviewer ? null : !comments && reviewer ? (
       <VerdictPanel key={reviewer.request?.versionId} view={reviewer} />
@@ -1782,7 +1790,7 @@ function ReviewSession({
               aria-label={t("review.toolbar.label")}
               className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-canvas p-2.5 shadow-sm"
             >
-              {state === "connected" ? (
+              {connected ? (
                 <p className="text-sm leading-snug text-text-muted">
                   {t(
                     picking
@@ -1804,7 +1812,7 @@ function ReviewSession({
                 >
                   {t("review.general")}
                 </Button>
-                {start.type === "site" && state === "connected" ? (
+                {start.type === "site" && connected ? (
                   <Button
                     size="sm"
                     icon={<Crosshair className="size-4" />}
