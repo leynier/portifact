@@ -187,13 +187,16 @@ export async function transferArtifact(
   const o = schema.objects;
   const vf = schema.versionFiles;
   const v = schema.versions;
+  const th = schema.annotationThreads;
   const versionIds = sql`(select ${v.id} from ${v} where ${v.artifactId} = ${artifact.id})`;
-  const hashes = sql`(select distinct ${vf.sha256} from ${vf} where ${vf.versionId} in ${versionIds} and ${vf.ownerId} = ${from})`;
+  const threadIds = sql`(select ${th.id} from ${th} where ${th.artifactId} = ${artifact.id})`;
+  // `+` keeps SQLite on the artifact's versions: by owner it would read every file the owner has.
+  const hashes = sql`(select distinct ${vf.sha256} from ${vf} where ${vf.versionId} in ${versionIds} and +${vf.ownerId} = ${from})`;
   const missingInTarget = sql`${o.ownerId} = ${from} and ${o.sha256} in ${hashes} and not exists (select 1 from ${o} as "mine" where "mine"."owner_id" = ${to} and "mine"."sha256" = ${o.sha256})`;
 
   const artifactHashes = (
     await db.all<{ sha256: string }>(
-      sql`select distinct ${vf.sha256} as sha256 from ${vf} where ${vf.versionId} in ${versionIds} and ${vf.ownerId} = ${from}`,
+      sql`select distinct ${vf.sha256} as sha256 from ${vf} where ${vf.versionId} in ${versionIds} and +${vf.ownerId} = ${from}`,
     )
   ).map((row) => row.sha256);
 
@@ -262,15 +265,17 @@ export async function transferArtifact(
       w
         .update(vf)
         .set({ ownerId: to })
-        .where(guarded(sql`${vf.versionId} in ${versionIds} and ${vf.ownerId} = ${from}`)),
+        .where(guarded(sql`${vf.versionId} in ${versionIds} and +${vf.ownerId} = ${from}`)),
       w
         .update(schema.annotationThreads)
         .set({ ownerId: to })
         .where(guarded(eq(schema.annotationThreads.artifactId, artifact.id))),
+      // Through their threads, which is what their indexes find: neither messages nor issues have
+      // one by artifact, and both are always written with their thread's.
       w
         .update(schema.annotationMessages)
         .set({ ownerId: to })
-        .where(guarded(eq(schema.annotationMessages.artifactId, artifact.id))),
+        .where(guarded(sql`${schema.annotationMessages.threadId} in ${threadIds}`)),
       // Edit suggestions (decision 0027): change-list items move with the artifact (their bytes
       // follow by trigger); drafts and cached plans were made under the old owner and go.
       w
@@ -317,7 +322,7 @@ export async function transferArtifact(
         })
         .where(
           guarded(
-            sql`${schema.threadIssues.artifactId} = ${artifact.id} and ${schema.threadIssues.state} = 'pending'`,
+            sql`${schema.threadIssues.threadId} in ${threadIds} and ${schema.threadIssues.state} = 'pending'`,
           ),
         ),
       // Groups name the source workspace's people: the artifact leaves them behind (decision

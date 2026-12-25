@@ -195,6 +195,14 @@ describe("traffic quota", () => {
     );
   });
 
+  it("charges an unsatisfiable range the request, and a stale resume the whole file", async () => {
+    const charges: TrafficCharge[] = [];
+    const ask = (headers: Record<string, string>) => get(MINE, "/", { headers }, { charges });
+    expect((await ask({ Range: "bytes=9999-" })).status).toBe(416);
+    expect((await ask({ Range: "bytes=1-2", "If-Range": '"old"' })).status).toBe(200);
+    expect(charges.map((charge) => charge.bytes)).toEqual([0, BODY.length]);
+  });
+
   it("charges a revalidation with a weak ETag the request and no bytes, and refuses it over quota", async () => {
     const charges: TrafficCharge[] = [];
     const init = { headers: { "If-None-Match": `W/"${HASH}"` } };

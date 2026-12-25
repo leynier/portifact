@@ -17,13 +17,12 @@ import {
   changeApprovalReview,
   getApprovalReview,
   hashRequest,
-  requestApprovalReview,
   runIdempotent,
   type StoredResponse,
   submitApprovalVerdict,
 } from "@portifact/services";
-import { reviewResponse } from "../api/approval-reviews.ts";
-import { artifactDb } from "../regions.ts";
+import { reviewResponse, startReview } from "../api/approval-reviews.ts";
+import { artifactDb, artifactRegion } from "../regions.ts";
 import { failure, type RegisterTool, success, type ToolContext } from "./tools.ts";
 
 export const REVIEW_TOOL_SCOPES: [string, OAuthScope][] = [
@@ -102,7 +101,8 @@ export function registerReviewTools(
     async (args: RequestReviewToolInput) => {
       const { idempotencyKey, artifactId, action = "request", ...rest } = args;
       const now = context.now();
-      const target = await artifactDb(context.env, artifactId);
+      const handles = await artifactRegion(context.env, artifactId);
+      const target = handles.db;
       if (action === "cancel") {
         const result = await cancelApprovalReview(target, {
           userId: context.userId,
@@ -143,17 +143,14 @@ export function registerReviewTools(
         now,
         async () =>
           action === "request"
-            ? reviewResponse(
-                await requestApprovalReview(target, {
-                  userId: context.userId,
-                  artifactId,
-                  reviewers: rest.reviewers as string[],
-                  requiredApprovals: rest.requiredApprovals,
-                  showStatus: rest.showStatus,
-                  now,
-                }),
-                201,
-              )
+            ? startReview(context, handles, {
+                userId: context.userId,
+                artifactId,
+                reviewers: rest.reviewers as string[],
+                requiredApprovals: rest.requiredApprovals,
+                showStatus: rest.showStatus,
+                now,
+              })
             : reviewResponse(
                 await changeApprovalReview(target, {
                   userId: context.userId,

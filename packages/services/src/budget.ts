@@ -107,12 +107,17 @@ function stateOf(row: BudgetRow, now: number): BudgetState {
   };
 }
 
-async function budgetRow(db: GlobalDb): Promise<BudgetRow | undefined> {
-  const [row] = await db
+/** The query for the budget row, for a batch of the global database; `protectionOf` reads it. */
+export function budgetQuery(db: GlobalDb) {
+  return db
     .select()
     .from(schema.platformBudget)
     .where(eq(schema.platformBudget.id, ROW_ID))
     .limit(1);
+}
+
+async function budgetRow(db: GlobalDb): Promise<BudgetRow | undefined> {
+  const [row] = await budgetQuery(db);
   return row;
 }
 
@@ -122,9 +127,14 @@ export async function getBudgetState(db: GlobalDb, now: number): Promise<BudgetS
   return row ? stateOf(row, now) : null;
 }
 
+/** The protection that applies now by the budget row; none before anything was measured. */
+export function protectionOf(row: BudgetRow | undefined, now: number): Protection {
+  return row ? stateOf(row, now).effective : NO_PROTECTION;
+}
+
 /** The protection that applies now; none before anything was measured. */
 export async function platformProtection(db: GlobalDb, now: number): Promise<Protection> {
-  return (await getBudgetState(db, now))?.effective ?? NO_PROTECTION;
+  return protectionOf(await budgetRow(db), now);
 }
 
 /**

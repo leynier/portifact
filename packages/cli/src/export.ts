@@ -427,6 +427,7 @@ async function writeExport(
     shared.stop,
   );
   manifest.artifacts = exported.map((artifact) => artifact.entry);
+  const refusals = new Map(exported.map(({ entry, refusal }) => [entry.id, refusal]));
   let recordsLater = exported.some((artifact) => artifact.retryLater);
   const space = await exportSpaceRecords(
     session,
@@ -476,7 +477,10 @@ async function writeExport(
       out,
       ...manifest.totals,
       complete: manifest.complete,
-      skipped: skippedArtifacts.map((a) => ({ id: a.id, reason: a.skipped })),
+      skipped: skippedArtifacts.map((a) => {
+        const message = refusals.get(a.id);
+        return { id: a.id, reason: a.skipped, ...(message === undefined ? {} : { message }) };
+      }),
       skippedVersions: manifest.artifacts.flatMap((a) =>
         (a.skippedVersions ?? []).map((v) => ({ id: a.id, version: v.number, reason: v.skipped })),
       ),
@@ -490,7 +494,7 @@ async function writeExport(
     );
     for (const artifact of skippedArtifacts) {
       io.stdout(
-        `${messages.exportSpace.skipped(artifact.id, artifact.skipped as ExportSkipReason)}\n`,
+        `${messages.exportSpace.skipped(artifact.id, artifact.skipped as ExportSkipReason, refusals.get(artifact.id))}\n`,
       );
     }
     for (const artifact of manifest.artifacts) {
@@ -548,9 +552,15 @@ async function exportArtifact(
   journal: Journal,
   shared: Shared,
   context: WriteContext,
-): Promise<{ entry: ExportManifest["artifacts"][number]; retryLater: boolean }> {
+): Promise<{
+  entry: ExportManifest["artifacts"][number];
+  retryLater: boolean;
+  /** What the server said when it refused the artifact's files. */
+  refusal: string | undefined;
+}> {
   const { id, name } = item.artifact;
   let skipped = item.skipped;
+  let refusal: string | undefined;
   const gone: VersionSummary[] = [];
   const versions = await atOnce(
     skipped ? [] : item.versions,
@@ -576,11 +586,15 @@ async function exportArtifact(
       } catch (error) {
         // A version that is gone may be its artifact deleted, or only that version no longer kept:
         // the others go on, and the records tell which. A request the server asked to retry later
-        // stops the rest. What was written stays.
+        // stops the rest, and so does a refusal of this one artifact's content (docs/operations.md,
+        // "Legal holds"), told in the server's words. What was written stays.
         const reason = skipReason(error);
         if (reason === "not_found") gone.push(version);
         else if (reason === "rate_limited") skipped ??= reason;
-        else throw error;
+        else if (reason === "forbidden") {
+          skipped ??= reason;
+          refusal ??= (error as CliError).message;
+        } else throw error;
         return null;
       } finally {
         shared.versions.leave(weight);
@@ -626,6 +640,7 @@ async function exportArtifact(
       ...(skipped ? { skipped } : {}),
     },
     retryLater,
+    refusal,
   };
 }
 

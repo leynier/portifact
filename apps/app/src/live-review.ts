@@ -16,6 +16,13 @@ const Admission = z.object({
 });
 
 type Guest = z.infer<typeof Admission>;
+
+/**
+ * How long a reader whose lease ended may take to come back before the others hear they left.
+ * Viewers renew at once, so an ordinary renewal changes nothing for anyone else.
+ */
+const RENEWAL_MS = 2000;
+
 export function roomFor(rooms: DurableObjectNamespace, artifactId: string, region: Region) {
   const ns = region === "eu" ? rooms.jurisdiction("eu") : rooms;
   return ns.get(ns.idFromName(artifactId));
@@ -46,6 +53,11 @@ export function reviewMutation(path: string): { id: string; kind: Signal } | und
 }
 
 export class ReviewRoom extends DurableObject<Env> {
+  // Both only save messages: without them (after hibernation) a presence is sent once more, and
+  // the alarm of the next lease announces whoever left.
+  private told = new WeakMap<WebSocket, string>();
+  private renewing: ReturnType<typeof setTimeout> | undefined;
+
   private active() {
     const now = Date.now();
     const guests = new Map<WebSocket, Guest>();
@@ -54,6 +66,10 @@ export class ReviewRoom extends DurableObject<Env> {
       const info = Admission.safeParse(socket.deserializeAttachment());
       if (!info.success || info.data.expires <= now) {
         socket.close(4001, "Renew");
+        this.renewing ??= setTimeout(() => {
+          this.renewing = undefined;
+          this.ctx.waitUntil(this.presence());
+        }, RENEWAL_MS);
         continue;
       }
       guests.set(socket, info.data);
@@ -62,14 +78,19 @@ export class ReviewRoom extends DurableObject<Env> {
   }
 
   private send(socket: WebSocket, event: LiveReviewEvent) {
+    const text = JSON.stringify(event);
+    if (event.kind === "presence") {
+      if (this.told.get(socket) === text) return;
+      this.told.set(socket, text);
+    }
     try {
-      socket.send(JSON.stringify(event));
+      socket.send(text);
     } catch {
       socket.close(1011, "Disconnected");
     }
   }
 
-  private async presence(workspace?: string) {
+  private async presence(reaches: (socket: WebSocket, guest: Guest) => boolean = () => true) {
     const guests = this.active();
     if (!guests.size) return;
     const now = Date.now();
@@ -82,11 +103,15 @@ export class ReviewRoom extends DurableObject<Env> {
         readers.set(key, guest);
       next = Math.min(next, guest.expires, guest.typingUntil > now ? guest.typingUntil : Infinity);
     }
+    // By name: sockets come newest first, so a renewal would reorder the roster for everyone.
+    const roster = [...readers.values()].sort((a, b) =>
+      (a.name ?? "") < (b.name ?? "") ? -1 : a.name === b.name ? 0 : 1,
+    );
     for (const [socket, guest] of guests) {
-      if (workspace && guest.workspace !== workspace) continue;
+      if (!reaches(socket, guest)) continue;
       const people: { name: string; typing: boolean }[] = [];
       if (guest.workspace) {
-        for (const other of readers.values()) {
+        for (const other of roster) {
           if (other.name && other.workspace === guest.workspace)
             people.push({ name: other.name, typing: other.typingUntil > now });
           if (people.length === LIVE_REVIEW.names) break;
@@ -129,7 +154,8 @@ export class ReviewRoom extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment(guest);
-    await this.presence();
+    // While others renew, only the newcomer is told: the rest hear the outcome once.
+    await this.presence(this.renewing === undefined ? undefined : (socket) => socket === pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -143,10 +169,13 @@ export class ReviewRoom extends DurableObject<Env> {
     const now = Date.now();
     if (!guest.name || !guest.workspace || guest.typingUntil > now + 2000) return;
     socket.serializeAttachment({ ...guest, typingUntil: now + 4000 });
-    await this.presence(guest.workspace);
+    await this.presence((_, other) => other.workspace === guest.workspace);
   }
   override async webSocketClose(socket: WebSocket) {
     socket.close(1000, "Closed");
+    const guest = Admission.safeParse(socket.deserializeAttachment());
+    // The end of a lease is not a departure yet; `active` waits for the renewal.
+    if (this.renewing !== undefined && guest.success && guest.data.expires <= Date.now()) return;
     await this.presence();
   }
   override async webSocketError(socket: WebSocket) {
@@ -154,6 +183,12 @@ export class ReviewRoom extends DurableObject<Env> {
     await this.presence();
   }
   override async alarm() {
-    await this.presence();
+    this.active();
+    // Someone who stopped typing is shown at once, even while others renew.
+    await this.presence(
+      this.renewing === undefined
+        ? undefined
+        : (socket) => this.told.get(socket)?.includes('"typing":true') ?? false,
+    );
   }
 }
