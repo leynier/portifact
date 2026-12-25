@@ -99,13 +99,15 @@ function isInsufficientScope(body: unknown): boolean {
 
 /** Attempts of a retried call, including the first. */
 export const RETRY_ATTEMPTS = 3;
-const RETRY_BASE_MS = 1_000;
+export const RETRY_BASE_MS = 1_000;
 
 /**
  * Repeats a call that failed for a transient reason, with a growing pause. Only for requests that
- * are safe to repeat: idempotent ones, or ones that carry an idempotency key.
+ * are safe to repeat: idempotent ones, or ones that carry an idempotency key. A session with a
+ * read lane (`export`) reads through it, with the lane's own retries.
  */
 export async function withRetries<T>(session: Session, call: () => Promise<T>): Promise<T> {
+  if (session.reads) return session.reads.run(call);
   for (let attempt = 1; ; attempt++) {
     try {
       return await call();

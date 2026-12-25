@@ -24,7 +24,7 @@ import { type Pause, runTransfers, TRANSFER_LIMITS } from "./transfers.ts";
 import { URL_EXPIRY_MARGIN_MS } from "./upload.ts";
 import { parseVersionArg, resolveVersionArg } from "./versions.ts";
 
-/** Downloads in flight at once in `export` and Git history; `pull` uses `runTransfers`. */
+/** Downloads in flight at once in Git history; `pull` and `export` use `runTransfers`. */
 export const DOWNLOAD_CONCURRENCY = TRANSFER_LIMITS.anySize;
 const RETRY_BASE_MS = 1_000;
 

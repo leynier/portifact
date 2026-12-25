@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { ArtifactRecords, ExportManifest, SpaceRecords } from "@portifact/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { oneLine, plain } from "./plain.ts";
+import { REFUSAL_WAITS_MS } from "./reads.ts";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
 import { createHarness, type Harness } from "./testing/harness.ts";
 
@@ -231,14 +232,15 @@ describe("portifact export", () => {
     h.signIn();
     space();
     const out = join(h.workspace, "export");
+    const one = createHash("sha256").update("# One").digest("hex");
     server.faults.push(
       ...Array.from({ length: 3 }, () => ({
         method: "GET",
-        path: /^\/r2\/objects\//,
+        path: new RegExp(`^/r2/objects/.*${one}`),
         reply: { status: 500, body: Buffer.from("down") },
       })),
     );
-    // Storage fails every attempt of the first file the export fetches (three tries).
+    // Storage fails every attempt of one file (three tries).
     const first = await h.invoke("export", out, "--json");
     expect(first.code).toBe(1);
     expect(JSON.parse(first.stdout).error.code).toBe("download_failed");
@@ -742,14 +744,17 @@ describe("portifact export", () => {
   it("exits 8 when a part of the records must wait, and a later run fills it", async () => {
     h.signIn();
     const { doc } = space();
-    server.faults.push({
-      method: "GET",
-      path: new RegExp(`^/api/v1/artifacts/${doc.id}/review/status`),
-      reply: {
-        status: 429,
-        body: Buffer.from(JSON.stringify({ error: { code: "rate_limited", message: "Wait." } })),
-      },
-    });
+    // Refused when asked beside others, and after every wait of the read lane.
+    for (let i = 0; i < REFUSAL_WAITS_MS.length + 2; i += 1) {
+      server.faults.push({
+        method: "GET",
+        path: new RegExp(`^/api/v1/artifacts/${doc.id}/review/status`),
+        reply: {
+          status: 429,
+          body: Buffer.from(JSON.stringify({ error: { code: "rate_limited", message: "Wait." } })),
+        },
+      });
+    }
     const out = join(h.workspace, "export");
     const first = await h.invoke("export", out);
     expect(first.code).toBe(8);
