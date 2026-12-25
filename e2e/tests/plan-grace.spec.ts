@@ -1,7 +1,8 @@
 // Plan grace end to end (decision 0022): a Pro owner with previous versions and a pinned artifact
 // loses the plan. During the grace the Plan page says until when what Pro kept is held, the
-// history still lists and downloads the previous versions, and a new pin is refused. Past the
-// grace, the usual maintenance prunes the extra versions and unpins the artifact with an expiry.
+// history still lists and downloads the previous versions, and a new pin is refused. Three days
+// before the end the owner gets the last warning, without which nothing is deleted. Past the grace,
+// the usual maintenance prunes the extra versions and unpins the artifact with an expiry.
 
 import { axeViolations } from "../src/axe.ts";
 import {
@@ -93,6 +94,15 @@ test("a lapsed Pro owner keeps its versions and pins for the grace, then the sca
   expect(
     await sql<{ pinned: number }>("SELECT pinned FROM artifacts WHERE id = ?", [first.artifactId]),
   ).toEqual([{ pinned: 1 }]);
+
+  // Three days before the end, the last warning goes out. The hold would wait for it otherwise.
+  const warningDay = 57 * DAY + 3_600_000;
+  await control("/maintenance", { offsetMs: warningDay });
+  expect(
+    await control("/grace-notices", { ownerId: owner.userId, offsetMs: warningDay }),
+  ).toMatchObject({ outcomes: expect.arrayContaining(["done"]) });
+  const warning = await control<{ text: string }>("/mail", { to: owner.email });
+  expect(warning.text).toContain("portifact export");
 
   // Day 59: the maintenance keeps everything.
   await control("/maintenance", { offsetMs: 59 * DAY });
