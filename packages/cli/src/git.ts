@@ -4,6 +4,7 @@
 // prompts. Without the git binary, or outside a repository, callers treat the folder as plain.
 
 import { spawn } from "node:child_process";
+import type { Writable } from "node:stream";
 import type { SourceOrigin } from "@portifact/contracts";
 import { stripRemoteCredentials } from "@portifact/domain";
 import { childEnvironment } from "./child-env.ts";
@@ -13,9 +14,16 @@ export interface GitResult {
   stdout: Buffer;
 }
 
+/** Gives bytes to git's standard input; resolves once git can take more, rejects if git is gone. */
+export type GitWriter = (bytes: Buffer) => Promise<void>;
+
 export interface GitCallOptions {
-  /** Bytes written to git's standard input. */
-  input?: Buffer | undefined;
+  /**
+   * Bytes written to git's standard input, or a function that writes them as it gets them. When
+   * the function fails, the call rejects with its error, unless git failed too: then git's exit
+   * code says so, because a git that stopped reading is what made the function fail.
+   */
+  input?: Buffer | ((write: GitWriter) => Promise<void>) | undefined;
   /** Extra environment variables, such as the author of a commit or a separate index file. */
   env?: Readonly<Record<string, string>> | undefined;
 }
@@ -47,13 +55,37 @@ export function gitRunner(binary = "git"): Git {
       const chunks: Buffer[] = [];
       child.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
       child.once("error", reject);
-      child.once("close", (code) => resolve({ code: code ?? 1, stdout: Buffer.concat(chunks) }));
+      let fed: Promise<Fed> = Promise.resolve({ ok: true });
+      child.once("close", async (code) => {
+        const input = await fed;
+        if (code === 0 && !input.ok) reject(input.error);
+        else resolve({ code: code ?? 1, stdout: Buffer.concat(chunks) });
+      });
       if (child.stdin) {
         // git may exit before reading everything (a refused command); its exit code reports it.
         child.stdin.on("error", () => {});
-        child.stdin.end(options.input);
+        if (typeof options.input === "function") fed = feed(child.stdin, options.input);
+        else child.stdin.end(options.input);
       }
     });
+}
+
+type Fed = { ok: true } | { ok: false; error: unknown };
+
+async function feed(stdin: Writable, input: (write: GitWriter) => Promise<void>): Promise<Fed> {
+  try {
+    await input(
+      (bytes) =>
+        new Promise((resolve, reject) => {
+          stdin.write(bytes, (error) => (error ? reject(error) : resolve()));
+        }),
+    );
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  } finally {
+    stdin.end();
+  }
 }
 
 export interface Repository {
