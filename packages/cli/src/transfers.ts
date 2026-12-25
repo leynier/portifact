@@ -1,5 +1,5 @@
-// How many files `publish`, `pull` and `export` move at once. A small file is mostly a round trip, so many
-// go together; a large one is mostly bandwidth and memory, so those keep a few at a time.
+// How many files `publish`, `pull` and `export` move at once. A small file is mostly a round trip,
+// so many go together; a large one is mostly bandwidth and memory, so those keep a few at a time.
 
 import { Gate } from "./gate.ts";
 

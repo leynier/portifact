@@ -656,9 +656,9 @@ export function segmentsOf(path: string, windows: boolean): string[] {
  * temporary file of its own, put in place, and read back: it counts only when the bytes at its
  * final place have the right size and SHA-256. Only the network (the request and reading its
  * body) is retried: storage links are renewed before they expire or once after storage refuses
- * one, and transient failures are retried with backoff, through `pause`. A disk error (`EACCES`, `ENOSPC`, a
- * failing `rename`) stops at once as `write_failed`, and a body larger than its size is cut off
- * before it can fill the disk.
+ * one, and transient failures are retried with backoff, through `pause`. A disk error (`EACCES`,
+ * `ENOSPC`, a failing `rename`) stops at once as `write_failed`, and a body larger than its size is
+ * cut off before it can fill the disk.
  */
 async function fetchToFile(
   session: Session,
