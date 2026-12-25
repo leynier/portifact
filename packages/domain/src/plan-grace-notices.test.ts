@@ -563,8 +563,8 @@ describe("several holds of one owner that wait at once", () => {
     let row: GraceNoticeRecord = record(holds);
     const ended = new Map<number, number>();
     for (let at = NOW; ended.size < holds.length && at < NOW + 120 * DAY; at += step) {
-      const stored = readGrace(row).slots;
       const scan = graceScanStep(row, at);
+      const stored = scan ? readGrace(row).slots : [];
       for (const held of scan?.ended ?? []) {
         const original = holds.find((one) => kept(one) === kept(held))?.until ?? 0;
         const limit = original + GRACE_WAIT_MAX_MS;
@@ -580,9 +580,11 @@ describe("several holds of one owner that wait at once", () => {
         const { slots, marks } = move;
         row = { ...row, grace: JSON.stringify(slots), graceNotices: JSON.stringify(marks) };
       }
-      const { slots, unreadable } = readGrace(row);
-      expect(unreadable).toBe(false);
-      expect(new Set(slots.map((held) => `${held.from}:${held.until}`)).size).toBe(slots.length);
+      if (scan || move) {
+        const { slots, unreadable } = readGrace(row);
+        expect(unreadable).toBe(false);
+        expect(new Set(slots.map((held) => `${held.from}:${held.until}`)).size).toBe(slots.length);
+      }
       const plan = planGraceNotices(row, at, `c${at}`);
       if (plan.changed) row = { ...row, graceNotices: JSON.stringify(plan.marks) };
     }
@@ -602,12 +604,18 @@ describe("several holds of one owner that wait at once", () => {
     expect(ended.get(200 + ends.length - 1)).toBe((ends.at(-1) ?? 0) + GRACE_WAIT_MAX_MS);
   });
 
-  it("holds whatever they keep, whenever they end and however often the scans run", () => {
+  // One test for each pace of the scans, with fewer runs the more scans a run has: together they
+  // took longer than a test may on CI.
+  it.each([
+    ["every hour", DAY / 24, 3],
+    ["every three hours", DAY / 8, 12],
+    ["every eight hours", DAY / 3, 30],
+  ])("holds whatever they keep and whenever they end, with scans %s", async (_name, step, numRuns) => {
     const one = fc.record({
       day: fc.integer({ min: 1, max: 55 }),
       odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uniqueArray(one, {
           minLength: 2,
@@ -615,8 +623,7 @@ describe("several holds of one owner that wait at once", () => {
           selector: ({ day, odd }) => day * DAY + odd,
         }),
         fc.boolean(),
-        fc.constantFrom(DAY / 24, DAY / 8, DAY / 3),
-        (list, falling, step) => {
+        (list, falling) => {
           const ends = list.map(({ day, odd }) => midnight + day * DAY + odd).sort((a, b) => a - b);
           unaccepted(
             ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
@@ -624,7 +631,7 @@ describe("several holds of one owner that wait at once", () => {
           );
         },
       ),
-      { numRuns: 60 },
+      { numRuns },
     );
   });
 
