@@ -542,7 +542,7 @@ describe("purging archives", () => {
       shareLinks: 0,
       approvalReviewers: 0,
       reviewSessions: 0,
-      rerendered: 0,
+      rerendered: { processed: 0, failed: 0, unrenderable: 0 },
       accountDeletions: 0,
       workspaceDeletions: 0,
       expiredInvitations: 0,
