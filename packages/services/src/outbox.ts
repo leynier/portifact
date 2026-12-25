@@ -1,6 +1,7 @@
 // Transactional outbox (plan section 10). A state change that needs follow-up work writes an
 // `outbox` row in the same D1 batch, so the job exists exactly when the change does. The
-// scheduled run relays pending rows to the `portifact-jobs` queue and the consumer runs them.
+// scheduled run relays pending rows to the `portifact-jobs` queue and the consumer runs them; a
+// job a person waits for gets a head start right after its batch (`relayNow`).
 // Queues deliver at least once, so every job is idempotent: the row is the job's source of
 // truth, a job whose row is gone is already done, and a purge carries the lifecycle generation
 // it was claimed with, so it never acts on an artifact that changed since. The scheduled scans
@@ -73,6 +74,11 @@ export const OUTBOX_REDELIVER_MS = 60 * 60_000;
  * the queue gets them only when that inline work did not finish.
  */
 export const OUTBOX_INLINE_GRACE_MS = 5 * 60_000;
+/**
+ * How long a head start (`relayNow`) keeps the scheduled relay away from the rows it is sending.
+ * When it dies before marking them sent, the relay sends them once this passed.
+ */
+export const OUTBOX_LEASE_MS = 2 * 60_000;
 
 const IN_CHUNK = 80;
 
@@ -143,11 +149,7 @@ export async function relayOutbox(
       .orderBy(asc(o.id))
       .limit(IN_CHUNK);
     if (due.length === 0) break;
-    await queue.sendBatch(
-      due.map((row) => ({
-        body: region === "default" ? { id: row.id, topic: row.topic } : { ...row, region },
-      })),
-    );
+    await queue.sendBatch(due.map((row) => ({ body: messageOf(row, region) })));
     await db
       .update(o)
       .set({ dispatchedAt: now, attempts: sql`${o.attempts} + 1` })
@@ -162,6 +164,68 @@ export async function relayOutbox(
   }
   return { relayed };
 }
+
+/**
+ * A head start: sends the due rows `which` selects that were never sent, at most `IN_CHUNK`, right
+ * after the write that made them, instead of at the scheduled relay's next minute. The rows stay the
+ * source of truth and `relayOutbox` the safety net, so a caller runs this in `waitUntil` and may
+ * lose it. The claim is one conditional update that dates `dispatched_at` so that `relayOutbox`
+ * takes the row again after `OUTBOX_LEASE_MS`: two head starts never send the same row, a crash
+ * before the mark delays it by minutes, never by `OUTBOX_REDELIVER_MS`, and a refused send gives it
+ * back at once. The mark holds only while the claim does, so it never touches a row whose job
+ * already ran and moved it. `which` must select through an index.
+ */
+export async function relayNow(
+  db: Db,
+  queue: Queue<JobMessage>,
+  which: SQL,
+  now: number,
+  region: Region = "default",
+): Promise<RelayResult> {
+  const o = schema.outbox;
+  const lease = now - OUTBOX_REDELIVER_MS + OUTBOX_LEASE_MS;
+  const neverSent = and(which, lte(o.availableAt, now), isNull(o.dispatchedAt));
+  const claimed = await db
+    .update(o)
+    .set({ dispatchedAt: lease })
+    .where(
+      sql`${o.id} in (select ${o.id} from ${o} where ${neverSent} order by ${o.id} limit ${IN_CHUNK})`,
+    )
+    .returning({ id: o.id, topic: o.topic });
+  if (claimed.length === 0) return { relayed: 0 };
+  const held = and(
+    inArray(
+      o.id,
+      claimed.map((row) => row.id),
+    ),
+    eq(o.dispatchedAt, lease),
+  );
+  try {
+    await queue.sendBatch(claimed.map((row) => ({ body: messageOf(row, region) })));
+  } catch (error) {
+    await db.update(o).set({ dispatchedAt: null }).where(held);
+    throw error;
+  }
+  await db
+    .update(o)
+    .set({ dispatchedAt: now, attempts: sql`${o.attempts} + 1` })
+    .where(held);
+  return { relayed: claimed.length };
+}
+
+/** The job of one acceptance attempt (`suggestion_accept`, `draft_publish`), for `relayNow`. */
+export function acceptanceJobOf(
+  topic: "suggestion_accept" | "draft_publish",
+  artifactId: string,
+  attemptId: string,
+): SQL {
+  const o = schema.outbox;
+  return sql`${o.topic} = ${topic} and ${o.subject} = ${artifactId} and json_extract(${o.payload}, '$.attemptId') = ${attemptId}`;
+}
+
+/** A row's message, which names its region unless it is the default one. */
+const messageOf = (row: Pick<JobMessage, "id" | "topic">, region: Region): JobMessage =>
+  region === "default" ? { id: row.id, topic: row.topic } : { ...row, region };
 
 /**
  * - `done`: the job did its work, or found it already done.

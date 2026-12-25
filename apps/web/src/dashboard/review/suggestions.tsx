@@ -39,6 +39,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleCheck, PencilLine, Undo2, X } from "lucide-react";
 import { type Dispatch, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
+import { useAttemptInterval } from "./attempt.ts";
 import { useHumanCheck } from "./human-check.tsx";
 import { StructureSummary } from "./structure-editor.tsx";
 import { ElementName, elementOf, StyleChanges } from "./style-editor.tsx";
@@ -548,6 +549,20 @@ export function SuggestionBlock({
       queryClient.invalidateQueries({ queryKey: changesQuery(artifactId) }),
     ]);
   };
+  const applying = suggestion.state === "applying";
+  useQuery({
+    queryKey: ["suggestion-attempt", artifactId, threadId],
+    enabled: applying,
+    refetchInterval: useAttemptInterval<SuggestionView>(() => applying),
+    queryFn: async () => {
+      const view = await api.suggestions.get(artifactId, threadId);
+      if (view.state !== "applying") {
+        applySuggestion(queryClient, artifactId, threadId, { ...view });
+        void refresh();
+      }
+      return view;
+    },
+  });
   const plan = useMutation({ mutationFn: () => api.suggestions.plan(artifactId, threadId) });
   const accept = useMutation({
     mutationFn: (digest: string) =>

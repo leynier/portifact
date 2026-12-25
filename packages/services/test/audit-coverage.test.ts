@@ -541,6 +541,7 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "pruneArtifactGroups",
   "pruneGroupTombstones",
   "relayOutbox",
+  "relayNow",
   "runJob",
   "maintainWebhooks",
   "stopWebhooksWhileOff",

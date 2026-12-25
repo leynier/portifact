@@ -33,10 +33,10 @@ import {
   SuggestionThreadView,
   SuggestionView,
 } from "@portifact/contracts";
-import type { RegionalDb } from "@portifact/db";
 import { suggestionsEnabled } from "@portifact/domain";
 import type { StoredResponse } from "@portifact/services";
 import {
+  acceptanceJobOf,
   acceptSuggestion,
   discardDraft,
   getAnnotationThread,
@@ -62,6 +62,7 @@ import {
 import { Hono } from "hono";
 import type { FetchLike } from "../auth/deps.ts";
 import type { Env } from "../env.ts";
+import { headStart } from "../head-start.ts";
 import { artifactRegion } from "../regions.ts";
 import { humanCheck } from "../turnstile.ts";
 import { type ApiContext, error, failure, type Guarded, readJson } from "./http.ts";
@@ -200,11 +201,13 @@ export function suggestionRoutes(
       if (!body.ok) return body.response;
       const at = now();
       const threadId = param(c, "threadId");
-      const { db, bucket } = await region(c);
+      const handles = await region(c);
+      const { db, bucket } = handles;
       if (!bucket) return error(c, "capacity_unavailable", "Accepting is unavailable.");
       return startOnce(
         c,
-        db,
+        handles,
+        "suggestion_accept",
         {
           userId,
           operation: "suggestions.accept",
@@ -338,11 +341,13 @@ export function suggestionRoutes(
       const body = await readJson(c, ConfirmPlan, 1_024);
       if (!body.ok) return body.response;
       const at = now();
-      const { db, bucket } = await region(c);
+      const handles = await region(c);
+      const { db, bucket } = handles;
       if (!bucket) return error(c, "capacity_unavailable", "Publishing is unavailable.");
       return startOnce(
         c,
-        db,
+        handles,
+        "draft_publish",
         {
           userId,
           operation: "drafts.publish",
@@ -453,15 +458,18 @@ function refused(c: ApiContext, result: Failed): Response {
 /**
  * Starts an acceptance or a draft publish once per idempotency key. The stored answer holds the
  * attempt's ID only; a replay answers again only under the caller's current authorization
- * (`replayAcceptance`), never from the stored answer alone.
+ * (`replayAcceptance`), never from the stored answer alone. An attempt this request started has
+ * its job sent on at once, because someone waits for it on screen.
  */
 async function startOnce(
   c: ApiContext,
-  db: RegionalDb,
+  handles: Awaited<ReturnType<typeof artifactRegion>>,
+  topic: "suggestion_accept" | "draft_publish",
   input: { userId: string; operation: string; request: unknown; now: number },
   threadId: string | null,
   work: () => Promise<StoredResponse>,
 ): Promise<Response> {
+  const { db } = handles;
   const key = IdempotencyKey.safeParse(c.req.header("idempotency-key"));
   if (!key.success) {
     return error(c, "invalid_input", "Send an Idempotency-Key header (8 to 128 characters).");
@@ -494,6 +502,11 @@ async function startOnce(
     });
     if (!again.ok) return refused(c, again);
     return c.json(AcceptanceStarted.parse(again.value), 202);
+  }
+  if (outcome.kind === "fresh" && status === 202) {
+    const { attemptId } = AcceptanceStarted.parse(body);
+    const artifactId = c.req.param("artifactId") as string;
+    headStart(c, handles, acceptanceJobOf(topic, artifactId, attemptId), input.now);
   }
   return c.json(body as object, status as 202);
 }
