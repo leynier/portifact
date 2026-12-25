@@ -21,11 +21,11 @@ import {
   ArtifactSummary,
   CommittedPublish,
   DeleteArtifactInput,
-  ERROR_STATUS,
   type ErrorCode,
   LifecycleResult,
   ListArtifactsInput,
   type OAuthScope,
+  type OpenUploadsDetails,
   PublishDocumentInput,
   type Region,
   SetCommentVisibilityInput,
@@ -57,6 +57,7 @@ import {
   unpinArtifact,
   updateAccess,
 } from "@portifact/services";
+import { failure as storedFailure } from "../api/http.ts";
 import type { Presigner } from "../api/presign.ts";
 import type { Env } from "../env.ts";
 import { notifyReview } from "../live-review.ts";
@@ -435,7 +436,7 @@ export function registerPortifactTools(context: ToolContext, sink: ToolSink): vo
         ? // The record lives where the publish writes: the owner's region (decision 0005).
           await idempotent(target.db, context, idempotencyKey, request, run)
         : await run();
-      if (!outcome.ok) return failure(outcome.code, outcome.message);
+      if (!outcome.ok) return failure(outcome.code, outcome.message, outcome.details);
       const body = outcome.value;
       const next = request.key
         ? `To update it, call publish_document with the same key "${request.key}".`
@@ -664,10 +665,7 @@ async function idempotent(
       const result = await run();
       return result.ok
         ? { status: 200, body: result.value }
-        : {
-            status: ERROR_STATUS[result.code],
-            body: { error: { code: result.code, message: result.message } },
-          };
+        : storedFailure(result.code, result.message, result.details);
     },
   );
   if (outcome.kind === "mismatch") {
@@ -678,8 +676,8 @@ async function idempotent(
   }
   const body = outcome.response.body as
     | CommittedPublish
-    | { error: { code: ErrorCode; message: string } };
-  return "error" in body ? fail(body.error.code, body.error.message) : { ok: true, value: body };
+    | { error: { code: ErrorCode; message: string; details?: OpenUploadsDetails } };
+  return "error" in body ? { ok: false, ...body.error } : { ok: true, value: body };
 }
 
 function lifecycleResponse(artifactId: string, result: Outcome<LifecycleOutcome>) {
@@ -714,11 +712,15 @@ function termsRefusedTool(appOrigin: string): () => CallToolResult {
 }
 
 /** A tool error carries the API's error body, so agents see the same codes everywhere. */
-export function failure(code: ErrorCode, message: string): CallToolResult {
+export function failure(
+  code: ErrorCode,
+  message: string,
+  details?: OpenUploadsDetails,
+): CallToolResult {
   // An agent reads it: a refusal for the terms tells it to hand the decision to the person, from
   // the gate and from a service that refused a change that does not only narrow alike.
   const text = code === "terms_not_accepted" ? `${message} ${TERMS_AGENT_SENTENCE}` : message;
-  const body = { error: { code, message: text } };
+  const body = { error: { code, message: text, ...(details ? { details } : {}) } };
   return {
     content: [{ type: "text", text: `Error ${code}: ${text}\n\n${JSON.stringify(body)}` }],
     structuredContent: body,

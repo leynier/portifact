@@ -200,6 +200,10 @@ jobs:
 
 The first run creates the artifact with the key `pr-<number>`; every later push publishes a new version of the same artifact, so the job stores no artifact ID. The token acts on its own workspace, so the commands need no `--workspace`. Pin the installer with `PORTIFACT_VERSION` for repeatable builds. `publish --json` prints `url`, `artifactId` and `versionNumber`; `delete --key --json` prints `{"key","deleted":false}` when nothing had the key.
 
+## Many jobs at once
+
+A space has at most two uploads open at a time, so the jobs of a matrix that publish together take turns: the CLI says once on stderr that other uploads are running, asks again after a short random pause, and gives up after 5 minutes with `quota_exceeded` (exit code 7). It does not wait for any other limit, nor when even the newest open upload started over 15 minutes ago: that one was probably abandoned by a job that was stopped, and it keeps its place until it is cancelled or 24 hours pass. Give each job its own key. Jobs that publish the same key at once replace each other's version, and one that loses that race twice fails with `version_conflict` (exit code 6).
+
 ## Notes
 
 - The CLI never prints the token or writes it to disk, and withholds it from the programs it starts.

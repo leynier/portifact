@@ -114,9 +114,26 @@ export const ERROR_DETAILS = [
    * review it again.
    */
   "plan_changed",
+  /**
+   * The owner has as many uploads open as it may (`LIMITS.concurrentUploads`): not a used-up
+   * quota, since a slot frees when one of them finishes. Sent as `OpenUploadsDetails`.
+   */
+  "open_uploads",
 ] as const;
 export const ErrorDetail = z.enum(ERROR_DETAILS);
 export type ErrorDetail = z.infer<typeof ErrorDetail>;
+
+/** `error.details` of an `open_uploads` refusal. */
+export const OpenUploadsDetails = z.object({
+  reason: z.literal("open_uploads"),
+  /**
+   * How long ago the newest open upload started, 0 when a slot is free again. An upload nobody
+   * finishes keeps its slot for up to 24 hours, so when even the newest is old, waiting for a
+   * slot is of no use.
+   */
+  newestUploadSeconds: z.number().int().min(0),
+});
+export type OpenUploadsDetails = z.infer<typeof OpenUploadsDetails>;
 
 export const ApiError = z.object({
   error: z.object({

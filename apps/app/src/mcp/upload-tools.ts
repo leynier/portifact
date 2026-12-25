@@ -9,6 +9,7 @@ import {
   CommitUploadInput,
   type ErrorCode,
   type OAuthScope,
+  type OpenUploadsDetails,
   PreparedPublish,
   PrepareUploadInput,
   PublishRequest,
@@ -133,8 +134,10 @@ export function registerUploadTools(
       }
       const body = outcome.response.body as
         | PreparedPublish
-        | { error: { code: ErrorCode; message: string } };
-      if ("error" in body) return failure(body.error.code, body.error.message);
+        | { error: { code: ErrorCode; message: string; details?: OpenUploadsDetails } };
+      if ("error" in body) {
+        return failure(body.error.code, body.error.message, body.error.details);
+      }
       return success(nextSteps(body), body);
     },
   );
