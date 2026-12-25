@@ -2147,7 +2147,7 @@ export const ptBR = {
   "data.adminsOnly": "Baixar todos os dados de {workspace} cabe aos administradores.",
   "data.grace.title": "O que é apagado e quando",
   "data.grace.hint":
-    "Um plano que venceu, foi removido ou reduzido mantém o que guardava por 60 dias. Depois, o que o plano deste espaço não guarda é apagado.",
+    "Um plano que venceu, foi removido ou reduzido mantém o que guardava por 60 dias. Depois, o que o plano deste espaço não guarda é apagado. Se não conseguirmos enviar a você o último aviso, isso pode levar até 30 dias a mais, e as datas daqui mudam.",
   "data.grace.body":
     "Baixe o que precisar antes dessas datas ou peça o plano de novo para manter tudo.",
   "data.grace.loading": "Carregando o que é apagado e quando",

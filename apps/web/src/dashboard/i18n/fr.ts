@@ -2194,7 +2194,7 @@ export const fr = {
   "data.adminsOnly": "Télécharger toutes les données de {workspace} revient à ses admins.",
   "data.grace.title": "Ce qui part et quand",
   "data.grace.hint":
-    "Une offre expirée, retirée ou réduite conserve ce qu'elle gardait pendant 60 jours. Ensuite, ce que l'offre de cet espace ne garde pas est supprimé.",
+    "Une offre expirée, retirée ou réduite conserve ce qu'elle gardait pendant 60 jours. Ensuite, ce que l'offre de cet espace ne garde pas est supprimé. Si nous ne pouvons pas vous envoyer le dernier avertissement, cela peut prendre jusqu'à 30 jours de plus, et les dates indiquées ici changent.",
   "data.grace.body":
     "Téléchargez ce dont vous avez besoin avant ces dates, ou demandez à nouveau l'offre pour tout garder.",
   "data.grace.loading": "Chargement de ce qui part et quand",
