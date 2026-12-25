@@ -42,3 +42,22 @@ export function chunked<T>(values: readonly T[], size = JSON_CHUNK): T[][] {
   for (let i = 0; i < values.length; i += size) chunks.push(values.slice(i, i + size));
   return chunks;
 }
+
+/**
+ * Rows a manifest-sized insert binds at a time: a row with the longest path and content type a
+ * client may send stays under 8 KB of JSON, so a chunk stays under D1's 2 MB per bound value.
+ */
+const JSON_ROWS = 200;
+
+/**
+ * Rows for an `insert ... select`, one parameter per chunk whatever their number: each SQL
+ * is a `json_each` source whose `value` is one row, read with `jsonColumn` by position.
+ */
+export function jsonRows(rows: readonly (readonly (string | number)[])[]): SQL[] {
+  return chunked(rows, JSON_ROWS).map((chunk) => sql`json_each(${JSON.stringify(chunk)})`);
+}
+
+/** The value at `position` of a `jsonRows` row. */
+export function jsonColumn(position: number): SQL {
+  return sql.raw(`json_extract(value, '$[${position}]')`);
+}
