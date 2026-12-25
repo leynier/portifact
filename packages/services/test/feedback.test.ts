@@ -2,8 +2,9 @@
 // lists for the same caller, for every role, access mode, comment visibility, reader exception,
 // artifact state and comment mode; a hidden thread never shows in items, counts or cursors; a
 // token reads nothing; a workspace needs the `workspaces` feature.
+import { env } from "cloudflare:test";
 import type { AnnotationThreadView } from "@portifact/contracts";
-import { schema } from "@portifact/db";
+import { globalDb, regionalDb, schema } from "@portifact/db";
 import { decodeFeedbackCursor, encodeFeedbackCursor } from "@portifact/domain";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -117,7 +118,12 @@ async function thread(
   art: { id: string; version: string },
   ownerId: string,
   authors: string[],
-  options: { state?: "open" | "resolved"; versionId?: string; at?: number } = {},
+  options: {
+    state?: "open" | "resolved";
+    versionId?: string;
+    at?: number;
+    suggestion?: "pending" | "accepted" | "rejected";
+  } = {},
 ): Promise<string> {
   clock += MINUTE;
   const at = options.at ?? clock;
@@ -141,6 +147,13 @@ async function thread(
       resolvedAt: options.state === "resolved" ? at : null,
       createdAt: at,
       updatedAt: at,
+      ...(options.suggestion && {
+        kind: "suggestion" as const,
+        suggestionState: options.suggestion,
+        edit: "{}",
+        editBytes: 2,
+        decidedAt: options.suggestion === "pending" ? null : at,
+      }),
     });
   for (const [index, authorId] of authors.entries()) {
     await db()
@@ -561,4 +574,144 @@ it("keeps the personal inbox separate, rechecks visibility, and never regresses 
     .set({ state: "archived", archivedAt: NOW })
     .where(eq(schema.artifacts.id, art.id));
   expect((await inbox()).items).toEqual([]);
+});
+
+describe("the inbox's newest threads", () => {
+  it("are the newest 50 of the per-artifact lists for every role, open and resolved, ties included", async () => {
+    const t = await team();
+    const arts = [];
+    for (const spec of [
+      { access: "workspace", visibility: "everyone" },
+      { access: "workspace", visibility: "owner" },
+      { access: "restricted", readers: [{ email: t.member.email, exception: "all" }] },
+      { access: "public", visibility: "everyone", state: "expired" },
+    ] satisfies Omit<ArtifactSpec, "ownerId">[]) {
+      arts.push(await artifact({ ownerId: t.id, ...spec }));
+    }
+    const live = arts.slice(0, 3).map((art) => art.id);
+    const authors = [t.admin, t.member, t.colleague, t.editor, t.unverified];
+    const decided = new Map<string, { at: number; kind: string }>();
+    for (let i = 0; i < 160; i += 1) {
+      const art = arts[i % arts.length] as (typeof arts)[number];
+      const written = [authors[i % 5]?.id as string, ...(i % 3 ? [] : [t.admin.id])];
+      // Runs of eight threads share a time, across artifacts and states.
+      const at = NOW - DAY + Math.floor(i / 8) * MINUTE;
+      const state = i % 7 < 3 ? "resolved" : "open";
+      const suggestion = i % 11 ? undefined : (["accepted", "rejected"] as const)[i % 2];
+      const old = i % 5 === 0 || suggestion !== undefined;
+      const id = await thread(art, t.id, written, {
+        at,
+        state,
+        ...(old && { versionId: art.old }),
+        ...(suggestion && { suggestion }),
+      });
+      if (suggestion && live.includes(art.id)) decided.set(id, { at, kind: suggestion });
+    }
+    const pending = await thread(arts[0] as (typeof arts)[number], t.id, [t.member.id], {
+      suggestion: "pending",
+    });
+
+    for (const who of [t.admin, t.editor, t.member, t.colleague, t.unverified]) {
+      const actor = await actorFor(who.id, t.slug);
+      const expected = new Map<string, { at: number; kind: string }>();
+      for (const artifactId of live) {
+        let cursor: string | undefined;
+        for (;;) {
+          const page = await listAnnotations(db(), {
+            userId: who.id,
+            artifactId,
+            limit: 50,
+            version: "current",
+            now: NOW,
+            ...(cursor ? { cursor } : {}),
+          });
+          if (!page.ok) break;
+          for (const view of page.value.threads) {
+            const kind = view.messages.length > 1 ? "reply" : "comment";
+            expected.set(view.id, {
+              at: Date.parse(view.updatedAt),
+              kind: view.id === pending ? "pending" : kind,
+            });
+          }
+          if (!page.value.hasMore) break;
+          cursor = page.value.cursor;
+        }
+      }
+      // The owner side also sees decisions made on earlier versions.
+      if (who === t.admin || who === t.editor) {
+        for (const [id, entry] of decided) expected.set(id, entry);
+      }
+      const newest = [...expected]
+        .map(([id, entry]) => ({ id, ...entry }))
+        .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
+        .slice(0, 50);
+      const { items } = value(await readActivity(db(), actor, NOW));
+      expect(
+        items.map((item) => ({ id: item.threadId, at: item.at, kind: item.kind })),
+        who.email,
+      ).toEqual(newest);
+      // Both `id` columns reach the page as themselves.
+      for (const item of items) {
+        expect(live).toContain(item.artifactId);
+        expect(item.name).toBe(`Doc ${item.artifactId}`);
+      }
+    }
+  });
+
+  it("are read in index order, so an old thread costs nothing", async () => {
+    const t = await team();
+    const art = await artifact({ ownerId: t.id, access: "workspace", visibility: "everyone" });
+    await env.DB.prepare(
+      `with recursive n(x) as (values(1) union all select x + 1 from n where x < 1500)
+       insert into annotation_threads (id, artifact_id, version_id, owner_id, author_id, target, target_bytes, path, state, change_seq, updated_at)
+       select printf('%s-%05d', ?1, x), ?1, ?2, ?3, ?4, '{}', 2, 'index.html', iif(x % 3, 'resolved', 'open'), x, ?5 + x from n`,
+    )
+      .bind(art.id, art.version, t.id, t.colleague.id, NOW - DAY)
+      .run();
+    const statements: { query: string; params: unknown[] }[] = [];
+    const recording = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === "prepare") {
+          return (query: string) => {
+            const statement = target.prepare(query);
+            const bind = statement.bind.bind(statement);
+            statement.bind = (...params: unknown[]) => {
+              statements.push({ query, params });
+              return bind(...params);
+            };
+            return statement;
+          };
+        }
+        const found = Reflect.get(target, key, target);
+        return typeof found === "function" ? found.bind(target) : found;
+      },
+    });
+    for (const who of [t.admin, t.member]) {
+      const actor = await actorFor(who.id, t.slug);
+      statements.length = 0;
+      const page = value(
+        await readActivity(regionalDb(recording, globalDb(recording)), actor, NOW),
+      );
+      expect(page.items).toHaveLength(50);
+      const reads = statements.filter(({ query }) => query.includes('from "annotation_threads"'));
+      expect(reads.length).toBeGreaterThan(0);
+      let rows = 0;
+      for (const { query, params } of reads) {
+        const plan = await env.DB.prepare(`explain query plan ${query}`)
+          .bind(...params)
+          .all<{ detail: string }>();
+        const steps = plan.results.map((row) => row.detail).join("\n");
+        expect(steps).toContain(
+          "annotation_threads_owner_state_updated_idx (owner_id=? AND state=?",
+        );
+        expect(steps).not.toContain("TEMP B-TREE");
+        const result = await env.DB.prepare(query)
+          .bind(...params)
+          .all();
+        rows += result.meta.rows_read;
+      }
+      // At most 50 threads per state, each with its artifact and its access lookups.
+      expect(rows).toBeLessThanOrEqual(400);
+    }
+  });
 });
