@@ -604,6 +604,112 @@ describe("highlights", () => {
     rect.mockRestore();
   });
 
+  it("measures every highlight before drawing any, so a redraw lays the page out once", async () => {
+    const count = 20;
+    const lines = Array.from({ length: count }, (_, i) => `<p id="p${i}">Line ${i} of text</p>`);
+    start(`<main>${lines.join("")}</main>`);
+    fromViewer({ type: "init" });
+    const highlights = await Promise.all(
+      lines.map(async (_, i) => ({ id: `t${i}`, target: await textTarget(`Line ${i} of`) })),
+    );
+    // Each run of reads after a write is one layout of the page in a browser.
+    const steps: ("read" | "write")[] = [];
+    const layer = bridge?.overlay.firstElementChild as HTMLElement;
+    const spies = [
+      ...(["append", "replaceChildren"] as const).map((name) => {
+        const write = layer[name].bind(layer);
+        return vi.spyOn(layer, name).mockImplementation((...nodes) => {
+          steps.push("write");
+          write(...nodes);
+        });
+      }),
+      vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => {
+        steps.push("read");
+        return [new DOMRect(0, 0, 50, 20)] as unknown as DOMRectList;
+      }),
+    ];
+    const layouts = () => steps.filter((s, i) => s === "read" && steps[i - 1] !== "read").length;
+
+    fromViewer({ type: "highlights", selected: [], highlights });
+    expect(highlightsOf()).toHaveLength(count);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+
+    steps.length = 0;
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    await settle(50);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+    // The old highlights go before measuring: they can hold open a scrollbar the page lost.
+    expect(steps[0]).toBe("write");
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  /** Four threads (two by text, two by element) and how often the page is searched for them. */
+  async function countedSearches() {
+    start('<main id="m"><p id="a" class="x">First text</p><p id="b">Second text</p></main>');
+    fromViewer({ type: "init" });
+    const byId = (id: string, fingerprint: string): AnnotationTarget => ({
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: [`#${id}`], tagName: "p", fingerprint },
+    });
+    const resolve = vi.spyOn(AnchorDocument.prototype, "resolve");
+    fromViewer({
+      type: "highlights",
+      selected: [],
+      highlights: [
+        { id: "t1", target: await textTarget("First text") },
+        { id: "t2", target: await textTarget("Second") },
+        { id: "e1", target: byId("a", "First text") },
+        { id: "e2", target: byId("b", "Second text") },
+      ],
+    });
+    expect(resolve).toHaveBeenCalledTimes(4);
+    resolve.mockClear();
+    return resolve;
+  }
+
+  it("finds the threads once while only the layout changes", async () => {
+    const resolve = await countedSearches();
+    const main = document.querySelector("main") as HTMLElement;
+    for (const width of ["300px", "200px", "100px"]) {
+      main.style.width = width;
+      await settle(50);
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    resolve.mockRestore();
+  });
+
+  it.each<[string, () => void]>([
+    ["text", () => ((textOf("#a") as Text).data = "Other")],
+    ["a removed element", () => document.querySelector("#a")?.remove()],
+    [
+      "a moved element",
+      () => document.querySelector("main")?.append(textOf("#a").parentNode as Node),
+    ],
+    ["an id", () => document.querySelector("#a")?.setAttribute("id", "z")],
+    ["a class", () => document.querySelector("#a")?.classList.add("y")],
+    ["a test attribute", () => document.querySelector("#a")?.setAttribute("data-testid", "y")],
+    ["a name", () => document.querySelector("#a")?.setAttribute("name", "y")],
+    ["a hidden part", () => document.querySelector("#a")?.setAttribute("hidden", "")],
+    [
+      "an ignored part",
+      () => document.querySelector("#a")?.setAttribute("data-portifact-ignore", ""),
+    ],
+    ["a class outside the body", () => document.documentElement.classList.toggle("theme")],
+    ["the route", () => window.history.pushState(null, "", "/next")],
+  ])("finds the threads again on the very next draw after a change to %s", async (_, change) => {
+    const resolve = await countedSearches();
+    change();
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    // Well before the settled redraw: this draw must not use a place found before the change.
+    await settle(50);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    resolve.mockRestore();
+    document.documentElement.removeAttribute("class");
+  });
+
   it("highlights each thread from the viewer, without markers, and reports where each was found", async () => {
     start('<p id="intro">Hello brave new world</p><p>Second paragraph</p>');
     fromViewer({ type: "init" });
