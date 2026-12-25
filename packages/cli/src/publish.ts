@@ -335,7 +335,7 @@ async function sendVersion(
     if (error instanceof CliError && error.code === "version_conflict") {
       return { kind: "conflict", error };
     }
-    throw error;
+    throw ramp.explained(error);
   }
 
   return { kind: "done", prepared, committed, uploadBytes };

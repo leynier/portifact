@@ -383,6 +383,8 @@ export const messages = {
     denied: "The login request was denied. Run `portifact login` to try again.",
     expired: "The login code expired before it was approved. Run `portifact login` to try again.",
     network: (origin: string) => `Could not reach ${origin}. Check your connection and try again.`,
+    fewConnections:
+      "If this network keeps failing (a proxy, a VPN or a router may take only a few connections), set PORTIFACT_FEW_CONNECTIONS=1 and run the command again: it is slower and opens fewer.",
     rateLimited: "Too many requests. Wait a minute and try again.",
     server: (origin: string) =>
       `${origin} sent a response the CLI did not expect. Try again. If it keeps happening, update the Portifact CLI, or open the Portifact dashboard in case something waits for you there, such as new terms to accept.`,

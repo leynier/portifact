@@ -137,6 +137,11 @@ class Shared {
     this.transfers = new TransferBudget(ramp);
   }
 
+  /** How many go side by side, where one went after another before there were extras. */
+  atOnce(count: number): number {
+    return this.ramp.off ? 1 : count;
+  }
+
   /** After a failure: nothing else starts, and what waits for a turn ends with `Stopped`. */
   readonly stop = () => {
     this.reads.stop();
@@ -183,7 +188,8 @@ export async function exportSpace(
   const ramp = new Ramp(outside);
   const { runtime } = ramp;
   const reads = new ReadLane(runtime);
-  const session: Session = { ...(await openSession(io, runtime)), reads };
+  const opened = await openSession(io, runtime);
+  const session: Session = ramp.off ? opened : { ...opened, reads };
   const workspace =
     options.workspace === undefined ? undefined : await chosenWorkspace(session, options.workspace);
   const space = workspace ?? "personal";
@@ -193,7 +199,7 @@ export async function exportSpace(
     schema: GraceForecastView,
   });
   const shared = new Shared(ramp, reads);
-  const planned = await planExport(session, workspace, shared.stop);
+  const planned = await planExport(session, workspace, shared);
   const live = planned.filter((item) => item.skipped === undefined);
   const versions = live.reduce((sum, item) => sum + item.versions.length, 0);
   const sum = (pick: (version: VersionSummary) => number) =>
@@ -242,6 +248,8 @@ export async function exportSpace(
       windows: options.windows ?? process.platform === "win32",
       json: options.json === true,
     });
+  } catch (error) {
+    throw ramp.explained(error);
   } finally {
     stopListening();
     await lock.release();
@@ -433,7 +441,7 @@ async function writeExport(
     .reduce((sum, version) => sum + version.publishedFiles + version.sourceFiles, 0);
   const exported = await atOnce(
     planned,
-    ARTIFACTS_AT_ONCE,
+    shared.atOnce(ARTIFACTS_AT_ONCE),
     (item) => exportArtifact(io, session, folder, out, item, total, journal, shared, context),
     shared.stop,
   );
@@ -575,7 +583,7 @@ async function exportArtifact(
   const gone: VersionSummary[] = [];
   const versions = await atOnce(
     skipped ? [] : item.versions,
-    VERSIONS_AT_ONCE.count,
+    shared.atOnce(VERSIONS_AT_ONCE.count),
     async (version): Promise<ExportedVersion | null> => {
       const weight = versionWeight(version);
       await shared.versions.enter(weight);
@@ -683,7 +691,7 @@ async function noLongerKept(session: Session, artifactId: string, gone: VersionS
 async function planExport(
   session: Session,
   workspace: string | undefined,
-  stop: () => void,
+  shared: Shared,
 ): Promise<Planned[]> {
   const planned: Planned[] = [];
   const seen = new Set<string>();
@@ -717,7 +725,7 @@ async function planExport(
       const items = page.items.filter((artifact) => !seen.has(artifact.id));
       for (const artifact of items) seen.add(artifact.id);
       found += items.length;
-      planned.push(...(await atOnce(items, READS_AT_ONCE, plan, stop)));
+      planned.push(...(await atOnce(items, shared.atOnce(READS_AT_ONCE), plan, shared.stop)));
       const last = page.items.at(-1);
       const done = began !== undefined && last !== undefined && last.updatedAt < began;
       cursor = done ? null : page.nextCursor;

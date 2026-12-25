@@ -85,6 +85,10 @@ slug and grant the job 'permissions: id-token: write': once the workspace trusts
 repository, the CLI exchanges the run's ID token for a credential that lives 15 minutes and
 publishes only keys starting with gh-<repository ID>/. PORTIFACT_TOKEN, when set, wins.
 
+If publish, pull or export stalls or keeps failing on your network (some proxies, VPNs and
+routers take only a few connections), set PORTIFACT_FEW_CONNECTIONS=1: they open fewer and take
+longer.
+
 Portifact is free software under AGPL-3.0: https://github.com/leynier/portifact
 \`portifact licenses\` prints the notices of the open source software in this binary.
 `;

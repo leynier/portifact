@@ -140,7 +140,8 @@ export async function runTransfers<T>(
   // The large ones first: later, one may get a connection of the extras that the network forgot,
   // and for a large file it takes long to tell that from a slow one.
   const large = (item: T) => Number(bytesOf(item) > SMALL_BYTES);
-  for (const item of [...items].sort((a, b) => large(b) - large(a))) {
+  const ordered = budget.ramp.off ? items : [...items].sort((a, b) => large(b) - large(a));
+  for (const item of ordered) {
     const size = bytesOf(item);
     try {
       const place = budget.enter(size);

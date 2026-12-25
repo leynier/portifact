@@ -4,12 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
 import { createHarness, type Harness } from "./testing/harness.ts";
-import { type Network, networkOf } from "./testing/network.ts";
-
-interface Connection {
-  host: "api" | "storage";
-  busy: boolean;
-}
+import { Connections, type Network, networkOf } from "./testing/network.ts";
 
 let server: FakeServer;
 let h: Harness;
@@ -25,11 +20,6 @@ let first: (
   handle: () => Promise<Response>,
 ) => Promise<Response> | undefined;
 
-/**
- * The connections as Bun's client keeps them: a request takes an idle one to its host or opens one,
- * and it stays open after the answer, unless the request asked to close it or was cut off. (Tests
- * run on Node, whose client opens more than there are requests.)
- */
 beforeEach(async () => {
   server = await startFakeServer();
   h = await createHarness({ server });
@@ -38,8 +28,7 @@ beforeEach(async () => {
   unanswered = 0;
   first = () => undefined;
   let answers = 0;
-  const open: Connection[] = [];
-  const close = (connection: Connection) => open.splice(open.indexOf(connection), 1);
+  const open = new Connections();
   const { answer } = networkOf(h);
   onTheWay = answer;
   const real = h.runtime.fetch;
@@ -48,20 +37,12 @@ beforeEach(async () => {
       real(input, init),
     );
     if (instead) return instead;
-    const host = String(input).includes("/r2/") ? "storage" : "api";
-    let connection = open.findLast((other) => other.host === host && !other.busy);
-    if (!connection) {
-      connection = { host, busy: true };
-      open.push(connection);
-    }
-    connection.busy = true;
-    // The connections that came first are the ones it goes on answering.
-    if (answers >= network.after && open.indexOf(connection) >= network.takes) {
+    const connection = open.take(String(input).includes("/r2/") ? "storage" : "api");
+    if (answers >= network.after && open.before(connection) >= network.takes) {
       unanswered += 1;
-      const taken = connection;
       return new Promise((_, reject) => {
         init.signal?.addEventListener("abort", () => {
-          close(taken);
+          open.close(connection);
           reject(new DOMException("The operation was aborted.", "AbortError"));
         });
       });
@@ -75,7 +56,7 @@ beforeEach(async () => {
       return new Response(body.byteLength > 0 ? body : null, response);
     } finally {
       connection.busy = false;
-      if (!stays) close(connection);
+      if (!stays) open.close(connection);
     }
   }) as typeof fetch;
 });
