@@ -50,6 +50,7 @@ export default defineConfig(async () => {
                 },
               ],
               compatibilityDate: "2026-08-01",
+              compatibilityFlags: ["nodejs_compat"],
               durableObjects: { DOCUMENTS: { className: "ArtifactDocuments", useSQLite: true } },
             },
           ],

@@ -35,10 +35,11 @@ export function checkHorizon(opId: string, now: number): Decision<number> {
 
 /**
  * The hash a record is bound to: SHA-256 of the request as the Worker forwards it (its kind and
- * arguments). Synchronous, so no command awaits anything.
+ * arguments). Synchronous, so no command awaits anything. The documents object passes the
+ * platform's own SHA-256 as `hash`, which gives the same digests for a small part of the CPU.
  */
-export function requestHash(request: unknown): string {
-  return sha256Hex(JSON.stringify(request) ?? "null");
+export function requestHash(request: unknown, hash: (text: string) => string = sha256Hex): string {
+  return hash(JSON.stringify(request) ?? "null");
 }
 
 /** What the object reads back for a key before deciding. */

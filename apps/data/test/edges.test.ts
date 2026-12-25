@@ -17,6 +17,7 @@ import {
 } from "@portifact/domain/testing/artifact-data";
 import { describe, expect, it, vi } from "vitest";
 import { storeFor } from "../src/documents.ts";
+import { nativeSha256Hex } from "../src/hash.ts";
 import { SCHEMA_VERSION } from "../src/schema.ts";
 import { DocumentsStore, Instrument, randomId } from "../src/store.ts";
 import { RealObject } from "./driver.ts";
@@ -265,6 +266,7 @@ describe("the Durable Object and its Worker", () => {
     await object.run((_store, _instance, state) => {
       const store = new DocumentsStore({
         storage: state.storage,
+        hash: nativeSha256Hex,
         scheduler: { set: () => undefined },
         accept: () => {
           throw new Error("no sockets here");
