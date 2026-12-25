@@ -1567,6 +1567,7 @@ export const ru = {
     "{numbers, select, none {Выбрано несколько веток.} other {Выбраны ветки {numbers}.}}",
   "review.group.heading":
     "{count, plural, one {# ветка у текста, на который вы нажали} few {# ветки у текста, на который вы нажали} many {# веток у текста, на который вы нажали} other {# ветки у текста, на который вы нажали}}",
+  "review.group.headingPartial": "Ветки у текста, на который вы нажали",
   "review.group.clear": "Показать все ветки",
   "review.thread.confirmDelete.title":
     "{number, select, none {Удалить эту ветку?} other {Удалить ветку {number}?}}",

@@ -1573,6 +1573,7 @@ export const es = {
     "{numbers, select, none {Varios hilos seleccionados.} other {Hilos {numbers} seleccionados.}}",
   "review.group.heading":
     "{count, plural, one {# hilo en el texto en el que hiciste clic} other {# hilos en el texto en el que hiciste clic}}",
+  "review.group.headingPartial": "Hilos en el texto en el que hiciste clic",
   "review.group.clear": "Mostrar todos los hilos",
   "review.thread.confirmDelete.title":
     "{number, select, none {¿Eliminar este hilo?} other {¿Eliminar el hilo {number}?}}",

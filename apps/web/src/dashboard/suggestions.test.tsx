@@ -1842,3 +1842,80 @@ describe("Move, duplicate or remove (decision 0027, delivery 4)", () => {
     });
   });
 });
+
+describe("following an attempt until it ends", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const looks = (path: string) =>
+    server.requests.filter((r) => r.path.split("?")[0]?.endsWith(path) && r.method === "GET")
+      .length;
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("shows how an acceptance ended within a second and stops asking", async () => {
+    withSuggestion(false);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    const block = await screen.findByRole("region", { name: "Suggested edit" });
+    await wait(5_000);
+    expect(looks("/suggestions/t1")).toBe(0);
+
+    fireEvent.click(within(block).getByRole("button", { name: "Check what applies" }));
+    await within(block).findByRole("tab", { name: "What applies" });
+    fireEvent.click(within(block).getByRole("button", { name: "Accept" }));
+    const dialog = await screen.findByRole("dialog", { name: "Accept this suggestion?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept and publish" }));
+    await within(block).findByText("Being applied");
+    const before = looks("/suggestions/t1");
+    await wait(3_000);
+    expect(looks("/suggestions/t1") - before).toBeGreaterThanOrEqual(2);
+
+    // The job ended it without a version: like the Worker, the list's cursor does not move.
+    const thread = server.annotations[ID]?.threads.find((t) => t.id === "t1");
+    if (thread?.suggestion) thread.suggestion.state = "accepted";
+    await wait(1_100);
+    expect(within(block).queryByText("Being applied")).toBeNull();
+    const after = looks("/suggestions/t1");
+    await wait(10_000);
+    expect(looks("/suggestions/t1")).toBe(after);
+  });
+
+  it("asks less often for an attempt that does not end", async () => {
+    withSuggestion(false);
+    const thread = server.annotations[ID]?.threads.find((t) => t.id === "t1");
+    if (thread?.suggestion) thread.suggestion.state = "applying";
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    await screen.findByText("Being applied");
+    await wait(130_000);
+    // 15 in the first 15 seconds, 21 until two minutes; a few either way for the edges.
+    const settled = looks("/suggestions/t1");
+    expect(settled).toBeLessThanOrEqual(42);
+    await wait(60_000);
+    expect(looks("/suggestions/t1") - settled).toBeLessThanOrEqual(2);
+  });
+
+  it("follows a draft being published and refreshes the threads when it ends", async () => {
+    server.suggestions.drafts[ID] = {
+      artifactId: ID,
+      baseVersionId: "v1",
+      edit: { operations: [{ kind: "text", target: TEXT_TARGET, after: TYPED }] },
+      revision: 2,
+      incarnation: "i".repeat(22),
+      publishing: true,
+      attemptReason: null,
+      updatedAt: 0,
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open();
+    const panel = await screen.findByRole("region", { name: "Your draft" });
+    await within(panel).findByText("Publishing");
+    const lists = looks("/annotations");
+    delete server.suggestions.drafts[ID];
+    await wait(1_100);
+    expect(screen.queryByText("Publishing")).toBeNull();
+    expect(looks("/annotations")).toBeGreaterThan(lists);
+    const after = looks("/draft");
+    await wait(10_000);
+    expect(looks("/draft")).toBe(after);
+  });
+});

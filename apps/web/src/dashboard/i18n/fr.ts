@@ -1590,6 +1590,7 @@ export const fr = {
     "{numbers, select, none {Plusieurs fils sélectionnés.} other {Fils {numbers} sélectionnés.}}",
   "review.group.heading":
     "{count, plural, one {# fil sur le texte cliqué} other {# fils sur le texte cliqué}}",
+  "review.group.headingPartial": "Fils sur le texte cliqué",
   "review.group.clear": "Afficher tous les fils",
   "review.thread.confirmDelete.title":
     "{number, select, none {Supprimer ce fil ?} other {Supprimer le fil {number} ?}}",

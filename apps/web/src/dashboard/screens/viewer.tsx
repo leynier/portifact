@@ -97,6 +97,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -132,11 +133,18 @@ import {
   bodyError,
   humanRefusal,
   ThreadCard,
+  ThreadNumbers,
   threadArticleId,
 } from "../review/thread-card.tsx";
 import { MinuteContext, TargetSummary } from "../review/thread-parts.tsx";
 import { type BridgeState, useBridge } from "../review/use-bridge.ts";
-import { applyThread, type ThreadsState, threadsQuery, useThreads } from "../review/use-threads.ts";
+import {
+  applyThread,
+  landedThreads,
+  type ThreadsState,
+  threadsQuery,
+  useThreads,
+} from "../review/use-threads.ts";
 import { useDocumentTitle } from "../use-document-title.ts";
 import { ApprovalStatusBadge, useApprovalReview, VerdictPanel } from "./approval-review.tsx";
 import { errorMessage } from "./artifact-list.tsx";
@@ -1089,7 +1097,7 @@ function ReviewSession({
   const pendingLink = useRef(requested);
   useEffect(() => {
     const id = pendingLink.current;
-    if (id && threads.data?.threads.some((thread) => thread.id === id)) {
+    if (id && landedThreads(threads.data).some((thread) => thread.id === id)) {
       pendingLink.current = undefined;
       requestAnimationFrame(() => items.current.get(id)?.scrollIntoView?.({ block: "nearest" }));
       setSelection({ ids: [id], fromFrame: false });
@@ -1139,15 +1147,17 @@ function ReviewSession({
   const [filterState, setFilter] = useState<ThreadFilter>(ALL_THREADS);
   // Numbers follow creation over every thread of the version, so filtering never renumbers. Pages
   // land in change order, so no thread has a number until the last one is here.
-  const complete = threads.data?.complete === true;
-  const numbers = new Map(
-    (complete ? (threads.data?.threads ?? []) : []).map((thread, i) => [thread.id, i + 1]),
+  const every = threads.data?.complete ? threads.data.threads : null;
+  const numbers = useMemo(
+    () => new Map((every ?? []).map((thread, i) => [thread.id, i + 1])),
+    [every],
   );
+  const landed = landedThreads(threads.data);
   // While pages load, the chosen author stays a choice even if none of theirs has landed yet.
   const offeredAuthors = useRef<SelectOption[]>([]);
-  const authors = authorOptions(t, threads.data?.threads ?? []);
+  const authors = authorOptions(t, landed);
   const chosenAuthor = offeredAuthors.current.find((o) => o.value === filterState.author);
-  if (!complete && chosenAuthor && !authors.some((o) => o.value === chosenAuthor.value)) {
+  if (!every && chosenAuthor && !authors.some((o) => o.value === chosenAuthor.value)) {
     authors.push(chosenAuthor);
   }
   offeredAuthors.current = authors;
@@ -1155,7 +1165,7 @@ function ReviewSession({
   const filter = authors.some((option) => option.value === filterState.author)
     ? filterState
     : { ...filterState, author: "all" };
-  const shown = (threads.data?.threads ?? []).filter((thread) => matchesFilter(thread, filter));
+  const shown = landed.filter((thread) => matchesFilter(thread, filter));
 
   const data = threads.data;
   const regionsOn = start.imageRegions === true;
@@ -1261,9 +1271,9 @@ function ReviewSession({
           setSelection((current) => (current.fromFrame ? NO_SELECTION : current));
           return;
         }
-        setSelection({ ids: known, fromFrame: true });
+        setSelection({ ids: known, fromFrame: true, partial: !every });
         setSidebarOpen(true);
-        const list = complete ? known.map((id) => numbers.get(id)).join(", ") : "none";
+        const list = every ? known.map((id) => numbers.get(id)).join(", ") : "none";
         // A polite announcement, not the toast: a click in the artifact must not cover the threads.
         setHint(
           known.length === 1
@@ -1969,11 +1979,7 @@ function ReviewSession({
         editor ? !minimized : sidebarOpen && !(suggest.mode === "structuring" && suggest.choosing)
       }
       onSidebar={editor ? (open) => setMinimized(!open) : setSidebarOpen}
-      openCount={
-        complete
-          ? data?.threads.filter((thread) => thread.current && thread.state === "open").length
-          : undefined
-      }
+      openCount={every?.filter((thread) => thread.current && thread.state === "open").length}
     />
   );
 }
@@ -2594,6 +2600,8 @@ interface ThreadSelection {
   /** Primary first: the innermost or most recent thread at the place clicked. */
   ids: string[];
   fromFrame: boolean;
+  /** Clicked while pages were still loading: more threads may be on the same text. */
+  partial?: boolean;
 }
 
 const NO_SELECTION: ThreadSelection = { ids: [], fromFrame: false };
@@ -2610,7 +2618,7 @@ interface ThreadListProps {
   /** The reader can start a comment by selecting text: the empty list says so. */
   selectToStart: boolean;
   /** Empty until every page has landed. */
-  numbers: Map<string, number>;
+  numbers: ReadonlyMap<string, number>;
   selection: ThreadSelection;
   resolutions: ReadonlyMap<string, { confidence: string }>;
   path: string;
@@ -2718,7 +2726,6 @@ function ThreadList({
       key={thread.id}
       artifactId={start.artifactId}
       thread={thread}
-      number={numbers.get(thread.id) ?? "none"}
       role={data.role}
       annotations={data.annotations}
       humanCheck={data.humanCheck}
@@ -2742,64 +2749,67 @@ function ThreadList({
   );
   return (
     <MinuteContext.Provider value={Math.floor(Date.now() / 60_000)}>
-      {threads.isError && data.complete ? (
-        <p role="status" className="text-sm text-text-muted">
-          {t("review.comments.refreshFailed")}
-        </p>
-      ) : null}
-      {threads.isError && !data.complete ? failed : null}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
-        <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
-          {countMessage(t, {
-            loading: threads.isPlaceholderData,
-            missing: data.complete ? null : threads.isError ? "stopped" : "loading",
-            total: data.threads.length,
-            shown: shown.length,
-            filtered,
-            selectToStart,
-          })}
-        </p>
-        {visible.length > 1 ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {current >= 0 && data.complete ? (
-              <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
-                {current + 1} / {visible.length}
-              </span>
-            ) : null}
-            <IconButton
-              size="sm"
-              label={t("review.tools.previous")}
-              icon={<ChevronUp className="size-4" />}
-              onClick={() => step(-1)}
-            />
-            <IconButton
-              size="sm"
-              label={t("review.tools.next")}
-              icon={<ChevronDown className="size-4" />}
-              onClick={() => step(1)}
-            />
-          </div>
+      <ThreadNumbers.Provider value={numbers}>
+        {threads.isError && data.complete ? (
+          <p role="status" className="text-sm text-text-muted">
+            {t("review.comments.refreshFailed")}
+          </p>
         ) : null}
-      </div>
-      {group.length > 1 ? (
-        <section
-          aria-labelledby="viewer-selected-threads"
-          className="flex flex-col gap-3 rounded-lg border border-border-strong bg-surface p-2"
-        >
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h3 id="viewer-selected-threads" className="text-sm font-semibold">
-              {t("review.group.heading", { count: group.length })}
-            </h3>
-            <Button intent="link" size="inline" onClick={onClearSelection}>
-              {t("review.group.clear")}
-            </Button>
-          </div>
-          <ol className="flex flex-col gap-3">{group.map(card)}</ol>
-        </section>
-      ) : null}
-      <ol className="flex flex-col gap-3">
-        {visible.filter((thread) => !grouped.has(thread.id)).map(card)}
-      </ol>
+        {threads.isError && !data.complete ? failed : null}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
+          <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
+            {countMessage(t, {
+              loading: threads.isPlaceholderData,
+              total: data.complete ? data.threads.length : threads.isError ? "stopped" : "loading",
+              shown: shown.length,
+              filtered,
+              selectToStart,
+            })}
+          </p>
+          {visible.length > 1 ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {current >= 0 && data.complete ? (
+                <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
+                  {current + 1} / {visible.length}
+                </span>
+              ) : null}
+              <IconButton
+                size="sm"
+                label={t("review.tools.previous")}
+                icon={<ChevronUp className="size-4" />}
+                onClick={() => step(-1)}
+              />
+              <IconButton
+                size="sm"
+                label={t("review.tools.next")}
+                icon={<ChevronDown className="size-4" />}
+                onClick={() => step(1)}
+              />
+            </div>
+          ) : null}
+        </div>
+        {group.length > 1 ? (
+          <section
+            aria-labelledby="viewer-selected-threads"
+            className="flex flex-col gap-3 rounded-lg border border-border-strong bg-surface p-2"
+          >
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h3 id="viewer-selected-threads" className="text-sm font-semibold">
+                {selection.partial
+                  ? t("review.group.headingPartial")
+                  : t("review.group.heading", { count: group.length })}
+              </h3>
+              <Button intent="link" size="inline" onClick={onClearSelection}>
+                {t("review.group.clear")}
+              </Button>
+            </div>
+            <ol className="flex flex-col gap-3">{group.map(card)}</ol>
+          </section>
+        ) : null}
+        <ol className="flex flex-col gap-3">
+          {visible.filter((thread) => !grouped.has(thread.id)).map(card)}
+        </ol>
+      </ThreadNumbers.Provider>
     </MinuteContext.Provider>
   );
 }
@@ -2808,16 +2818,15 @@ function countMessage(
   t: T,
   state: {
     loading: boolean;
-    /** Why threads are missing from the list; the same words for every page, so read once. */
-    missing: "loading" | "stopped" | null;
-    total: number;
+    /** Or why threads are missing; the same words for every page, so read once. */
+    total: number | "loading" | "stopped";
     shown: number;
     filtered: boolean;
     selectToStart: boolean;
   },
 ): string {
   if (state.loading) return t("review.comments.loading");
-  if (state.missing) return t(`review.comments.missing.${state.missing}`);
+  if (typeof state.total === "string") return t(`review.comments.missing.${state.total}`);
   if (state.total === 0)
     return t(state.selectToStart ? "review.comments.emptyStart" : "review.comments.empty");
   if (!state.filtered) return t("review.comments.count", { count: state.total });

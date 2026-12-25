@@ -4,7 +4,7 @@
 // while an idle run reads a bounded number of rows whatever the size of the tables.
 import { env } from "cloudflare:test";
 import { aliasBinding, regionsFromEnv } from "@portifact/db";
-import { RENDERER_VERSION } from "@portifact/render";
+import { RENDERER_VERSION, SECURE_RENDERER_VERSION } from "@portifact/render";
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
@@ -171,11 +171,30 @@ async function setCursor(value: string) {
     .run();
 }
 
+/** What the scan recorded: `<secure version>:<passes ended>`. */
+async function progress() {
+  const row = await env.DB.prepare(
+    "select cursor from maintenance_cursors where name = 'rerender_passes'",
+  ).first<{ cursor: string }>();
+  return row?.cursor ?? "";
+}
+
+async function setProgress(value: string) {
+  await env.DB.prepare(
+    "insert or replace into maintenance_cursors (name, cursor, pass_started_at, updated_at) values ('rerender_passes', ?, 0, 0)",
+  )
+    .bind(value)
+    .run();
+}
+/** The scan caught up with the current secure version: it reads its idle pages. */
+const CAUGHT_UP = `${SECURE_RENDERER_VERSION}:2`;
+
 /** Walks one pass of the selection, without rendering, and returns the versions it took. */
 async function pass(limit: number, caps: { pageSize: number; maxPages: number }) {
+  const all = { ...caps, catchUpPages: caps.maxPages };
   const taken: string[] = [];
   for (let run = 0; run < 500; run += 1) {
-    const { due, resume } = await outdatedDocuments(db(), limit, caps);
+    const { due, resume } = await outdatedDocuments(db(), limit, all);
     expect(due.length).toBeLessThanOrEqual(limit);
     taken.push(...due.map((version) => version.versionId));
     await setCursor(resume ?? "");
@@ -201,6 +220,7 @@ beforeEach(async () => {
   )
     .bind(OWNER)
     .run();
+  await setProgress(CAUGHT_UP);
 });
 
 describe("what an idle re-render scan reads", () => {
@@ -219,7 +239,7 @@ describe("what an idle re-render scan reads", () => {
     ]) {
       await seedCurrent(seeded, count - seeded);
       seeded = count;
-      await env.DB.prepare("delete from maintenance_cursors").run();
+      await setCursor("");
       const { handle, total } = metered();
       expect(await rerenderDocuments(handle, env.ARTIFACTS, NOW)).toEqual({ processed: 0 });
       expect(total.read).toBeGreaterThanOrEqual(Math.min(count, perRun));
@@ -287,7 +307,7 @@ describe("a pass", () => {
 
   it("starts again at the end, so what turns up behind the cursor waits one pass at most", async () => {
     for (const n of [2, 3, 4]) await add(artifactId(n), [{ renderer: RENDERER_VERSION }]);
-    const caps = { pageSize: 2, maxPages: 1 };
+    const caps = { pageSize: 2, maxPages: 1, catchUpPages: 1 };
     const run = () => rerenderDocuments(db(), env.ARTIFACTS, NOW, 10, caps);
     await run();
     expect(await cursor()).toBe(artifactId(3));
@@ -322,6 +342,7 @@ describe("a pass", () => {
     await env.DB.prepare(
       "update versions set renderer_version = '0' where renderer_version is not null",
     ).run();
+    await setProgress("0:2");
     const { handle, total } = metered();
     const { due, resume } = await outdatedDocuments(handle, 10);
     expect(due.map((version) => version.versionId)).toEqual((await oldSelection()).slice(0, 10));
@@ -329,4 +350,110 @@ describe("a pass", () => {
     // One page, and the ten versions with what they join: never every document of the page.
     expect(total.read).toBeLessThanOrEqual(2 * RERENDER_CAPS.pageSize);
   });
+});
+
+describe("after the secure renderer version changes", () => {
+  // An idle run reads 2 artifacts and one that catches up 10.
+  const CAPS = { pageSize: 2, maxPages: 1, catchUpPages: 5 };
+  const COUNT = 39;
+  const run = () => rerenderDocuments(db(), env.ARTIFACTS, NOW, 10, CAPS);
+  const current = { renderer: RENDERER_VERSION, source: "lost" as const };
+  const outdate = (n: number) =>
+    env.DB.prepare("update versions set renderer_version = null where artifact_id = ?")
+      .bind(artifactId(n))
+      .run();
+
+  /** `COUNT` documents rendered as today, but outdated the ones in `outdated`. */
+  async function documents(outdated: number[]) {
+    for (let n = 0; n < COUNT; n += 1) {
+      await add(artifactId(n), [outdated.includes(n) ? {} : current]);
+    }
+  }
+
+  it("finds a lone outdated document within one fast pass, wherever the idle walk was", async () => {
+    await documents([3, 38]);
+    await setProgress("0:2");
+    await setCursor(artifactId(20));
+    expect(await run()).toEqual({ processed: 1 });
+    // It started at the beginning, not where the idle walk was.
+    expect(await cursor()).toBe(artifactId(9));
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:0`);
+    for (const processed of [0, 0, 1]) expect(await run()).toEqual({ processed });
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
+    expect(await oldSelection()).toEqual([]);
+  });
+
+  it("finds in the second fast pass what turned up behind the first, then idles again", async () => {
+    await documents([]);
+    await setProgress("");
+    for (let i = 0; i < 3; i += 1) await run();
+    // An app Worker not deployed yet commits an old rendering, or a rollback copies one.
+    await add(artifactId(COUNT).replace("art", "ara"), [{}]);
+    expect(await run()).toEqual({ processed: 0 });
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
+    expect(await run()).toEqual({ processed: 1 });
+    for (let i = 0; i < 3; i += 1) await run();
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
+    await run();
+    expect(await progress()).toBe(CAUGHT_UP);
+    await run();
+    expect(await cursor()).toBe(artifactId(0));
+    expect(await progress()).toBe(CAUGHT_UP);
+  });
+
+  it("does not count a pass whose run died", async () => {
+    await documents([38]);
+    await setProgress(`${SECURE_RENDERER_VERSION}:1`);
+    await setCursor(artifactId(35));
+    const broken = new Proxy(env.ARTIFACTS, {
+      get(target, property) {
+        if (property === "get") return () => Promise.reject(new Error("R2 is down"));
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await expect(rerenderDocuments(db(), broken, NOW, 10, CAPS)).rejects.toThrow("R2 is down");
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
+    expect(await run()).toEqual({ processed: 1 });
+    expect(await progress()).toBe(CAUGHT_UP);
+  });
+
+  it.each([1, 2, 3])(
+    "never misses a document, whatever changes between runs (history %i)",
+    async (seed) => {
+      const next = random(seed);
+      await documents([]);
+      // The most runs an idle pass takes, twice: what is behind the cursor waits for the next one.
+      const longest = 2 * Math.ceil((COUNT + 1) / 2);
+      const waiting = new Map<string, number>();
+      let longestSeen = 0;
+      for (let step = 0; step < 150; step += 1) {
+        if (step < 100) {
+          if (next() < 0.3) await outdate(Math.floor(next() * COUNT));
+          // A release, the return to the one before it, a restored or a damaged record.
+          if (step % 30 === 29)
+            await setProgress(["0:2", "", "x", "1:1"][Math.floor(next() * 4)] as string);
+        }
+        const { due, resume, nextProgress } = await outdatedDocuments(db(), 10, CAPS);
+        // Rendered, as the scan records it.
+        for (const { versionId } of due) {
+          await env.DB.prepare("update versions set renderer_version = ? where id = ?")
+            .bind(RENDERER_VERSION, versionId)
+            .run();
+        }
+        await setCursor(resume ?? "");
+        await setProgress(nextProgress);
+        const left = new Set(await oldSelection());
+        for (const id of waiting.keys()) if (!left.has(id)) waiting.delete(id);
+        for (const id of left) {
+          waiting.set(id, (waiting.get(id) ?? 0) + 1);
+          longestSeen = Math.max(longestSeen, waiting.get(id) as number);
+        }
+      }
+      expect(longestSeen).toBeGreaterThan(0);
+      expect(longestSeen).toBeLessThanOrEqual(longest);
+      expect(await oldSelection()).toEqual([]);
+    },
+    60_000,
+  );
 });

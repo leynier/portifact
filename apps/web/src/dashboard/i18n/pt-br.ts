@@ -1557,6 +1557,7 @@ export const ptBR = {
     "{numbers, select, none {Várias conversas selecionadas.} other {Conversas {numbers} selecionadas.}}",
   "review.group.heading":
     "{count, plural, one {# conversa no texto em que você clicou} other {# conversas no texto em que você clicou}}",
+  "review.group.headingPartial": "Conversas no texto em que você clicou",
   "review.group.clear": "Mostrar todas as conversas",
   "review.thread.confirmDelete.title":
     "{number, select, none {Excluir esta conversa?} other {Excluir a conversa {number}?}}",
