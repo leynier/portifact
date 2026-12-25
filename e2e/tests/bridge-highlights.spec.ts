@@ -115,7 +115,8 @@ async function startBridge(highlights) {
   tell({ type: "highlights", highlights, selected: [] });
   return { root: roots[at], stop() { tell({ type: "highlights", highlights: [], selected: [] }); for (const end of mine) end(); roots[at].host.remove(); script.remove(); } };
 }
-let running, moved = 0;
+let running, moved = 0, ticks = 0;
+const tick = () => { document.querySelector("#ticker").style.marginLeft = (ticks++ % 50) + "px"; };
 const moveLayout = () => { document.querySelector("#space").style.height = (moved++ % 7) + 10 + "px"; };
 const PARTS = () => [...document.querySelectorAll("main p, main b, main div")];
 const textIn = (e) => document.createTreeWalker(e, 4).nextNode();
@@ -141,13 +142,16 @@ const CHANGES = {
   "removed part": (a) => a.remove(),
   "other route": () => history.pushState(null, "", location.pathname === "/" ? "/next" : "/"),
 };
-async function change(name, seed, highlights, restore) {
+async function change(name, seed, highlights, restore, busy) {
   if (restore) { document.querySelector("main").innerHTML = ${JSON.stringify(PARAGRAPHS)}; history.replaceState(null, "", "/"); }
   running ??= await startBridge(highlights);
   // The running bridge draws from kept places first, so the change meets something to go stale.
   for (let i = 0; i < 2; i++) { moveLayout(); await frames(2); }
+  // On a page that never rests, what moves no highlight may wait, and the change still may not.
+  if (busy) for (let i = 0; i < 14; i++) { tick(); await frames(1); }
   const parts = PARTS();
   CHANGES[name](parts[seed % parts.length], parts[(seed * 7 + 3) % parts.length]);
+  if (busy) tick();
   moveLayout();
   await frames(2);
   const drawn = boxes(running.root);
@@ -173,7 +177,7 @@ test("highlights match a fresh bridge's after every change under them", async ({
       ? route.fulfill({ contentType: "text/javascript", body: bridge })
       : route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html><head><meta charset="utf-8"><script>${HARNESS}</script></head><body><div id="space"></div><main>${PARAGRAPHS}</main></body></html>`,
+          body: `<!doctype html><html><head><meta charset="utf-8"><script>${HARNESS}</script></head><body><div id="space"></div><div id="ticker" style="height:9px">.</div><main>${PARAGRAPHS}</main></body></html>`,
         }),
   );
   await page.goto(`${VIEWER}/`);
@@ -196,7 +200,7 @@ test("highlights match a fresh bridge's after every change under them", async ({
   let compared = 0;
   for (const [i, step] of steps.entries()) {
     const { drawn, expected } = await frame.evaluate<{ drawn: string[]; expected: string[] }>(
-      `change(${JSON.stringify(step.name)}, ${step.seed}, ${JSON.stringify(highlights)}, ${i < names.length || i % 8 === 0})`,
+      `change(${JSON.stringify(step.name)}, ${step.seed}, ${JSON.stringify(highlights)}, ${i < names.length || i % 8 === 0}, ${i % 3 === 0})`,
     );
     expect(drawn, `step ${i}: ${step.name}`).toEqual(expected);
     compared += drawn.length;

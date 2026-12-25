@@ -167,6 +167,8 @@ export interface ToolContext {
    * run; every other tool answers `terms_not_accepted` (docs/legal.md, "API and MCP clients").
    */
   termsAccepted: boolean;
+  /** Runs a task after the answer (`waitUntil`), for the head start of a job (src/head-start.ts). */
+  defer: (task: Promise<unknown>) => void;
 }
 
 export type RegisterTool = <Input extends StandardSchemaWithJSON>(

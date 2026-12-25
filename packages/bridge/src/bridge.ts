@@ -88,6 +88,10 @@ export const ROUTE_POLL_MS = 500;
 export const REDRAW_SETTLE_MS = 300;
 /** How often, at most, the bridge reports that the offered selection moved. */
 export const RECT_THROTTLE_MS = 50;
+/** After how many draws in a row that moved no highlight an element's next changes may wait. */
+export const QUIET_DRAWS = 10;
+/** How long such a change waits at most, counted from the last draw. */
+export const QUIET_WAIT_MS = 250;
 /** Every attribute that can change where a target is found: a selector names it or it hides text. */
 export const PLACE_ATTRIBUTES = ["id", "class", ...STABLE_SELECTOR_ATTRIBUTES, ...SKIP_ATTRIBUTES];
 
@@ -389,15 +393,37 @@ export function startBridge(
     recheckTimer = setTimeout(recheck, 0, left);
   };
 
-  const draw = (layoutOnly = false, rechecked = false) => {
-    syncRoute();
-    // One write, then every measurement, then every other write: a write between two measurements
-    // makes the browser lay the whole page out again for each highlight. The old highlights go
-    // first because they can hold open a scrollbar the page itself no longer needs.
-    const next: DrawnHighlight[] = [];
-    overlay.clearHighlights();
-    drawn.clear();
-    areas = [];
+  // A page may never stop moving (a carousel, a ticker). An element that keeps changing without
+  // moving any highlight waits a little for its next draw; anything else is drawn on the next frame.
+  /** The elements changed since the last draw. */
+  const changed = new Set<Node>();
+  /** For each, how many draws in a row moved no highlight, and when the last one was. */
+  const quiet = new WeakMap<Node, { draws: number; at: number }>();
+  let shape = "";
+  let held = false;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  /** An element that rested starts over: its next change may be of another kind. */
+  const quietDraws = (node: Node): number => {
+    const last = quiet.get(node);
+    return last && performance.now() - last.at <= QUIET_WAIT_MS * 2 ? last.draws : 0;
+  };
+  const settleQuiet = (drawnNow: string, layoutOnly: boolean) => {
+    const at = performance.now();
+    // A new selection or thread list draws other boxes though nothing moved: it counts for nobody.
+    for (const node of layoutOnly ? changed : [])
+      quiet.set(node, { draws: drawnNow === shape ? quietDraws(node) + 1 : 0, at });
+    changed.clear();
+    shape = drawnNow;
+    held = false;
+    clearTimeout(waiting);
+    waiting = setTimeout(() => {
+      waiting = undefined;
+      if (held) layout();
+    }, QUIET_WAIT_MS);
+  };
+
+  /** Where every highlight is now; it only reads the page. */
+  const measure = () => {
     // A kept place that no longer reads the same is never drawn, whatever changed it.
     for (const [{ target }, { resolution, read }] of found)
       if (readAt(window, target.anchor, resolution) !== read) {
@@ -406,6 +432,7 @@ export function startBridge(
       }
     anchors();
     const kept = [...found.keys()];
+    const next: DrawnHighlight[] = [];
     const results: HighlightResolution[] = [];
     const clips = new Set<Element>();
     const visible = visibleBoxes(window, clips);
@@ -437,14 +464,37 @@ export function startBridge(
       if (!boxes.length) continue;
       next.push({ id: highlight.id, kind, boxes, state: stateOf(highlight.id) });
     }
-    for (const highlight of next) {
-      const first = overlay.highlight(highlight);
-      if (first) drawn.set(highlight.id, first);
+    return { next, results, clips, kept };
+  };
+
+  const draw = (layoutOnly = false, rechecked = false) => {
+    syncRoute();
+    // After changes that moved nothing last time, look before drawing: when every box is where it
+    // is drawn already, the overlay stays as it is.
+    const calm = layoutOnly && changed.size > 0 && [...changed].every(quietDraws);
+    let measured = calm ? measure() : null;
+    const same = measured !== null && JSON.stringify(measured.next) === shape;
+    if (!measured || !same) {
+      // One write, then every measurement, then every other write: a write between two
+      // measurements makes the browser lay the whole page out again for each highlight. The old
+      // highlights go first because they can hold open a scrollbar the page no longer needs.
+      overlay.clearHighlights();
+      drawn.clear();
+      areas = [];
+      measured = measure();
+      for (const highlight of measured.next) {
+        const first = overlay.highlight(highlight);
+        if (first) drawn.set(highlight.id, first);
+      }
+      areas = measured.next;
     }
-    areas = next;
+    const { next, results, clips, kept } = measured;
+    settleQuiet(JSON.stringify(next), layoutOnly);
     for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
     for (const el of clips) if (!watched.has(el)) resize.observe(el);
     watched = clips;
+    // On a page that never rests, the check comes once no highlight has moved for a while.
+    if (same) return;
     clearTimeout(recheckTimer);
     if (kept.length && !rechecked) recheckTimer = setTimeout(recheck, REDRAW_SETTLE_MS, kept);
     if (!layoutOnly) send({ type: "resolved", results });
@@ -551,13 +601,16 @@ export function startBridge(
     if (event.target instanceof window.Element && watched.has(event.target)) layout();
   };
   const observer = new window.MutationObserver((records) => {
-    if (
-      records.some(
-        (r) => r.type !== "attributes" || SKIP_ATTRIBUTES.includes(r.attributeName ?? ""),
-      )
-    )
-      scheduleRedraw();
-    if (records.some((r) => r.type === "attributes")) layout();
+    const content = records.some(
+      (r) => r.type !== "attributes" || SKIP_ATTRIBUTES.includes(r.attributeName ?? ""),
+    );
+    if (content) scheduleRedraw();
+    const moved = records.filter((r) => r.type === "attributes").map((r) => r.target);
+    if (!moved.length || !highlights.length) return;
+    for (const node of moved) changed.add(node);
+    const still = !content && moved.every((node) => quietDraws(node) >= QUIET_DRAWS);
+    if (still && waiting !== undefined) held = true;
+    else layout();
   });
   observer.observe(document.body, {
     childList: true,
@@ -574,7 +627,10 @@ export function startBridge(
     ],
   });
   // Records arrive before the next frame's draw, so no draw uses a place found before a change.
-  const contentObserver = new window.MutationObserver(() => found.clear());
+  const contentObserver = new window.MutationObserver((records) => {
+    if (records.some((r) => r.type !== "attributes" || findsBy(highlights, r.attributeName ?? "")))
+      found.clear();
+  });
   contentObserver.observe(document, {
     childList: true,
     subtree: true,
@@ -623,6 +679,7 @@ export function startBridge(
       clearTimeout(selectionTimer);
       clearTimeout(redrawTimer);
       clearTimeout(recheckTimer);
+      clearTimeout(waiting);
       clearTimeout(rectTimer);
       clearInterval(routeTimer);
       observer.disconnect();
@@ -652,6 +709,17 @@ function domRange(range: Range): DomRange {
     start: { node: range.startContainer as unknown as AnchorNode, offset: range.startOffset },
     end: { node: range.endContainer as unknown as AnchorNode, offset: range.endOffset },
   };
+}
+
+/** Whether where these threads are found may depend on an attribute. */
+export function findsBy(highlights: readonly Highlight[], attribute: string): boolean {
+  if (SKIP_ATTRIBUTES.includes(attribute)) return true;
+  const mark = { class: ".", id: "#" }[attribute] ?? `[${attribute}=`;
+  return highlights.some(({ target: { anchor } }) => {
+    if (anchor.kind === "document") return false;
+    const selectors = anchor.kind === "element" ? anchor.selectors : [anchor.domHint ?? ""];
+    return selectors.some((selector) => selector.includes(mark));
+  });
 }
 
 /** What the page reads now where a target was found; null when the place is gone. */

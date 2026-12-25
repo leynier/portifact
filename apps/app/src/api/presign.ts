@@ -9,7 +9,10 @@ import { AwsClient } from "aws4fetch";
 /** Upload URLs are short-lived; the client can ask for fresh ones while the upload is open. */
 export const UPLOAD_URL_TTL_SECONDS = 15 * 60;
 
-/** Download links are shorter-lived still: they outlive no access check by more than this. */
+/**
+ * Download links are shorter-lived still: they outlive no access check by more than this. The
+ * dashboard replaces them after `LINK_USE_MS` (apps/web, publish/download.ts), which must be less.
+ */
 export const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
 
 export interface PresignedUpload {

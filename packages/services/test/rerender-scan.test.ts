@@ -6,7 +6,7 @@ import { env } from "cloudflare:test";
 import { aliasBinding, regionsFromEnv } from "@portifact/db";
 import { RENDERER_VERSION, SECURE_RENDERER_VERSION } from "@portifact/render";
 import { sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   documentPage,
   outdatedDocuments,
@@ -156,6 +156,53 @@ function metered() {
   return { handle, total };
 }
 
+/** A handle on a database that fails when the scan saves where it stopped. */
+function dying() {
+  const binding = new Proxy(env.DB, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (query: string) => {
+          if (/^insert into "maintenance_cursors"/.test(query)) throw new Error("D1 is down");
+          return target.prepare(query);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return regionsFromEnv({ ...env, DB: aliasBinding(binding, env.DB) }).get("default").db;
+}
+
+/** The bucket, counting its calls, whose sources in `bad` (R2 keys) make their document throw. */
+function bucketWith(bad: ReadonlySet<string> = new Set()) {
+  const calls = { get: 0, put: 0, delete: 0 };
+  const bucket = new Proxy(env.ARTIFACTS, {
+    get(target, property) {
+      if (property === "get") {
+        return async (key: string) => {
+          calls.get += 1;
+          if (bad.has(key)) return { arrayBuffer: () => Promise.reject(new RangeError(key)) };
+          return target.get(key);
+        };
+      }
+      if (property === "put" || property === "delete") calls[property] += 1;
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { bucket, calls };
+}
+
+/** The R2 key of an artifact's first version's source. */
+async function sourceOf(id: string) {
+  const row = await env.DB.prepare(
+    "select o.r2_key as key from version_files f join objects o on o.owner_id = f.owner_id and o.sha256 = f.sha256 where f.version_id = ? and f.kind = 'published'",
+  )
+    .bind(`${id}_v0`)
+    .first<{ key: string }>();
+  return row?.key ?? "";
+}
+
 async function cursor() {
   const row = await env.DB.prepare(
     "select cursor from maintenance_cursors where name = 'rerender_documents'",
@@ -191,7 +238,7 @@ const CAUGHT_UP = `${SECURE_RENDERER_VERSION}:2`;
 
 /** Walks one pass of the selection, without rendering, and returns the versions it took. */
 async function pass(limit: number, caps: { pageSize: number; maxPages: number }) {
-  const all = { ...caps, catchUpPages: caps.maxPages };
+  const all = { ...RERENDER_CAPS, ...caps, catchUpPages: caps.maxPages };
   const taken: string[] = [];
   for (let run = 0; run < 500; run += 1) {
     const { due, resume } = await outdatedDocuments(db(), limit, all);
@@ -241,7 +288,7 @@ describe("what an idle re-render scan reads", () => {
       seeded = count;
       await setCursor("");
       const { handle, total } = metered();
-      expect(await rerenderDocuments(handle, env.ARTIFACTS, NOW)).toEqual({ processed: 0 });
+      expect(await rerenderDocuments(handle, env.ARTIFACTS, NOW)).toMatchObject({ processed: 0 });
       expect(total.read).toBeGreaterThanOrEqual(Math.min(count, perRun));
       expect(total.read).toBeLessThanOrEqual(rows(Math.min(count, perRun)) + 10);
       expect(total.calls).toBe(calls);
@@ -307,16 +354,16 @@ describe("a pass", () => {
 
   it("starts again at the end, so what turns up behind the cursor waits one pass at most", async () => {
     for (const n of [2, 3, 4]) await add(artifactId(n), [{ renderer: RENDERER_VERSION }]);
-    const caps = { pageSize: 2, maxPages: 1, catchUpPages: 1 };
+    const caps = { ...RERENDER_CAPS, pageSize: 2, maxPages: 1, catchUpPages: 1 };
     const run = () => rerenderDocuments(db(), env.ARTIFACTS, NOW, 10, caps);
     await run();
     expect(await cursor()).toBe(artifactId(3));
     await add(artifactId(1), [{}]);
     // The artifact the cursor names may be gone.
     await env.DB.prepare("delete from artifacts where id = ?").bind(artifactId(3)).run();
-    expect(await run()).toEqual({ processed: 0 });
+    expect(await run()).toMatchObject({ processed: 0 });
     expect(await cursor()).toBe("");
-    expect(await run()).toEqual({ processed: 1 });
+    expect(await run()).toMatchObject({ processed: 1 });
     expect(await oldSelection()).toEqual([]);
   });
 
@@ -324,16 +371,11 @@ describe("a pass", () => {
     await add(artifactId(1), [{}]);
     await add(artifactId(2), [{}]);
     await setCursor(artifactId(1));
-    const broken = new Proxy(env.ARTIFACTS, {
-      get(target, property) {
-        if (property === "get") return () => Promise.reject(new Error("R2 is down"));
-        const value = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    await expect(rerenderDocuments(db(), broken, NOW)).rejects.toThrow("R2 is down");
+    await expect(rerenderDocuments(dying(), env.ARTIFACTS, NOW)).rejects.toThrow("D1 is down");
     expect(await cursor()).toBe(artifactId(1));
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 1 });
+    // What it re-rendered before it died stays done.
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 0 });
+    expect(await cursor()).toBe("");
     expect(await oldSelection()).toEqual([`${artifactId(1)}_v0`]);
   });
 
@@ -345,16 +387,20 @@ describe("a pass", () => {
     await setProgress("0:2");
     const { handle, total } = metered();
     const { due, resume } = await outdatedDocuments(handle, 10);
-    expect(due.map((version) => version.versionId)).toEqual((await oldSelection()).slice(0, 10));
-    expect(resume).toBe(`${artifactId(20)}${artifactId(20)}_v2`);
-    // One page, and the ten versions with what they join: never every document of the page.
+    const { versions } = RERENDER_CAPS.catchUp;
+    expect(due.map((version) => version.versionId)).toEqual(
+      (await oldSelection()).slice(0, versions),
+    );
+    const last = artifactId((versions / 2 - 1) * 5);
+    expect(resume).toBe(`${last}${last}_v2`);
+    // One page, and the versions taken with what they join: never every document of the page.
     expect(total.read).toBeLessThanOrEqual(2 * RERENDER_CAPS.pageSize);
   });
 });
 
 describe("after the secure renderer version changes", () => {
   // An idle run reads 2 artifacts and one that catches up 10.
-  const CAPS = { pageSize: 2, maxPages: 1, catchUpPages: 5 };
+  const CAPS = { ...RERENDER_CAPS, pageSize: 2, maxPages: 1, catchUpPages: 5 };
   const COUNT = 39;
   const run = () => rerenderDocuments(db(), env.ARTIFACTS, NOW, 10, CAPS);
   const current = { renderer: RENDERER_VERSION, source: "lost" as const };
@@ -374,11 +420,11 @@ describe("after the secure renderer version changes", () => {
     await documents([3, 38]);
     await setProgress("0:2");
     await setCursor(artifactId(20));
-    expect(await run()).toEqual({ processed: 1 });
+    expect(await run()).toMatchObject({ processed: 1 });
     // It started at the beginning, not where the idle walk was.
     expect(await cursor()).toBe(artifactId(9));
     expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:0`);
-    for (const processed of [0, 0, 1]) expect(await run()).toEqual({ processed });
+    for (const processed of [0, 0, 1]) expect(await run()).toMatchObject({ processed });
     expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
     expect(await oldSelection()).toEqual([]);
   });
@@ -389,9 +435,9 @@ describe("after the secure renderer version changes", () => {
     for (let i = 0; i < 3; i += 1) await run();
     // An app Worker not deployed yet commits an old rendering, or a rollback copies one.
     await add(artifactId(COUNT).replace("art", "ara"), [{}]);
-    expect(await run()).toEqual({ processed: 0 });
+    expect(await run()).toMatchObject({ processed: 0 });
     expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
-    expect(await run()).toEqual({ processed: 1 });
+    expect(await run()).toMatchObject({ processed: 1 });
     for (let i = 0; i < 3; i += 1) await run();
     expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
     await run();
@@ -405,16 +451,11 @@ describe("after the secure renderer version changes", () => {
     await documents([38]);
     await setProgress(`${SECURE_RENDERER_VERSION}:1`);
     await setCursor(artifactId(35));
-    const broken = new Proxy(env.ARTIFACTS, {
-      get(target, property) {
-        if (property === "get") return () => Promise.reject(new Error("R2 is down"));
-        const value = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    await expect(rerenderDocuments(db(), broken, NOW, 10, CAPS)).rejects.toThrow("R2 is down");
+    await expect(rerenderDocuments(dying(), env.ARTIFACTS, NOW, 10, CAPS)).rejects.toThrow(
+      "D1 is down",
+    );
     expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
-    expect(await run()).toEqual({ processed: 1 });
+    expect(await run()).toMatchObject({ processed: 0 });
     expect(await progress()).toBe(CAUGHT_UP);
   });
 
@@ -453,6 +494,197 @@ describe("after the secure renderer version changes", () => {
       expect(longestSeen).toBeGreaterThan(0);
       expect(longestSeen).toBeLessThanOrEqual(longest);
       expect(await oldSelection()).toEqual([]);
+    },
+    60_000,
+  );
+});
+
+describe("a document that throws", () => {
+  const logged: string[] = [];
+  beforeEach(() => {
+    logged.length = 0;
+    vi.spyOn(console, "error").mockImplementation((line) => void logged.push(String(line)));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["catching up", ""],
+    ["idle", CAUGHT_UP],
+  ])("never holds back the ones after it, stays due and is tried again, %s", async (_, passes) => {
+    for (const n of [1, 2, 3, 4]) await add(artifactId(n), [{}]);
+    await setProgress(passes);
+    const bad = new Set([await sourceOf(artifactId(2))]);
+    const { bucket } = bucketWith(bad);
+    const run = () => rerenderDocuments(db(), bucket, NOW);
+    expect(await run()).toEqual({ processed: 3, failed: 1, unrenderable: 0 });
+    expect(await oldSelection()).toEqual([`${artifactId(2)}_v0`]);
+    // Every later pass tries it, and says so with IDs only, also once the catch-up has ended.
+    for (let i = 0; i < 3; i += 1) {
+      expect(await run()).toEqual({ processed: 0, failed: 1, unrenderable: 0 });
+    }
+    expect(await progress()).toBe(CAUGHT_UP);
+    expect(logged).toEqual(
+      Array(4).fill(
+        JSON.stringify({
+          event: "rerender_failed",
+          versionId: `${artifactId(2)}_v0`,
+          region: "default",
+          error: "RangeError",
+        }),
+      ),
+    );
+    bad.clear();
+    expect(await run()).toEqual({ processed: 1, failed: 0, unrenderable: 0 });
+    expect(await oldSelection()).toEqual([]);
+  });
+
+  it("ends the run after a few, so an outage passes over no more than those", async () => {
+    for (let n = 0; n < 9; n += 1) await add(artifactId(n), [{}]);
+    await setProgress("");
+    const caps = { ...RERENDER_CAPS, failures: 2 };
+    const keys = await Promise.all(Array.from({ length: 9 }, (_, n) => sourceOf(artifactId(n))));
+    const { bucket } = bucketWith(new Set(keys));
+    expect(await rerenderDocuments(db(), bucket, NOW, 10, caps)).toMatchObject({ failed: 2 });
+    expect(await cursor()).toBe(`${artifactId(1)}${artifactId(1)}_v0`);
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:0`);
+    // The service is back: the rest now, and the two in the second pass.
+    const run = () => rerenderDocuments(db(), env.ARTIFACTS, NOW, 10, caps);
+    expect(await run()).toMatchObject({ processed: 7 });
+    expect(await run()).toMatchObject({ processed: 2 });
+  });
+
+  it("is told apart from one whose source is gone or is not text", async () => {
+    await add(artifactId(1), [{ source: "lost" }]);
+    await add(artifactId(2), [{}]);
+    await add(artifactId(3), [{}]);
+    await env.ARTIFACTS.put(await sourceOf(artifactId(2)), new Uint8Array([0xff, 0xfe, 0, 1]));
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({
+      processed: 1,
+      failed: 0,
+      unrenderable: 2,
+    });
+    expect(await oldSelection()).toEqual([1, 2].map((n) => `${artifactId(n)}_v0`));
+    expect(logged).toEqual([]);
+  });
+});
+
+describe("what a run does while it catches up", () => {
+  const COUNT = 25;
+  const LIMITS = { versions: 1_000, bytes: 1_000, ms: 1_000 };
+  const runWith = (catchUp: Partial<typeof LIMITS>, clock?: () => number) =>
+    rerenderDocuments(
+      db(),
+      env.ARTIFACTS,
+      NOW,
+      10,
+      { ...RERENDER_CAPS, catchUp: { ...LIMITS, ...catchUp } },
+      clock ? { clock } : {},
+    );
+  /** `add` records one byte per source. */
+  async function outdated(count = COUNT) {
+    for (let n = 0; n < count; n += 1) await add(artifactId(n), [{}]);
+  }
+
+  it.each([
+    ["versions", { versions: 12 }, undefined],
+    ["bytes", { bytes: 12 }, undefined],
+    // A clock that moves one step for each version: read at the start and before each.
+    ["time", { ms: 12 }, 1],
+  ])("ends at its limit of %s, and the next run goes on right there", async (_, limit, step) => {
+    await outdated();
+    await setProgress("");
+    const processed: number[] = [];
+    for (let run = 0; run < 3; run += 1) {
+      let time = 0;
+      const clock = () => {
+        time += step ?? 0;
+        return time - (step ?? 0);
+      };
+      const before = await oldSelection();
+      processed.push((await runWith(limit, clock)).processed);
+      expect(await oldSelection()).toEqual(before.slice(processed.at(-1)));
+      // A run that stopped inside the pass never counts it.
+      const left = before.length - (processed.at(-1) as number);
+      if (left > 0) expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:0`);
+    }
+    expect(processed.reduce((sum, n) => sum + n, 0)).toBe(COUNT);
+    expect(processed[0]).toBeGreaterThanOrEqual(11);
+    expect(processed[0]).toBeLessThanOrEqual(12);
+    expect(await progress()).toBe(`${SECURE_RENDERER_VERSION}:1`);
+  });
+
+  it("always does one, however large or slow, so no document stops the walk", async () => {
+    await outdated(3);
+    await setProgress("");
+    let time = 0;
+    const slow = () => {
+      time += 5_000;
+      return time;
+    };
+    for (let i = 0; i < 3; i += 1) {
+      expect(await runWith({ bytes: 0 }, slow)).toMatchObject({ processed: 1 });
+    }
+    expect(await oldSelection()).toEqual([]);
+  });
+
+  it("keeps an idle run at its ten", async () => {
+    await outdated();
+    expect(await runWith({ bytes: 0, ms: 0 })).toMatchObject({ processed: 10 });
+  });
+
+  it("keeps its D1 and R2 calls a small part of what an invocation may make", async () => {
+    const { versions } = RERENDER_CAPS.catchUp;
+    const cost = async (count: number) => {
+      await env.DB.batch(
+        ["version_files", "versions", "artifacts", "objects"].map((table) =>
+          env.DB.prepare(`delete from ${table}`),
+        ),
+      );
+      for (let n = 0; n < count; n += 1) await add(artifactId(n), [{}], "markdown");
+      // Re-rendered once, so each has an old page and block map to replace.
+      await setProgress("");
+      await rerenderDocuments(db(), env.ARTIFACTS, NOW);
+      await env.DB.batch([
+        env.DB.prepare("update versions set renderer_version = '0'"),
+        env.DB.prepare("update artifacts set name = 'Renamed'"),
+        env.DB.prepare("delete from maintenance_cursors"),
+      ]);
+      const { handle, total } = metered();
+      const { bucket, calls } = bucketWith();
+      expect(await rerenderDocuments(handle, bucket, NOW)).toMatchObject({ processed: count });
+      return total.calls + calls.get + calls.put + calls.delete;
+    };
+    const [few, more] = [await cost(5), await cost(15)];
+    const each = (more - few) / 10;
+    // Workers allow 10,000 a run, shared by every scan and region.
+    expect(each * versions).toBeLessThanOrEqual(2_500);
+  });
+
+  it.each([1, 2])(
+    "re-renders each document once whatever throws meanwhile (history %i)",
+    async (seed) => {
+      const next = random(seed);
+      for (let n = 0; n < 40; n += 1) await add(artifactId(n), n % 4 === 0 ? [{}, {}] : [{}]);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await setProgress("");
+      const total = (await oldSelection()).length;
+      let processed = 0;
+      for (let run = 0; run < 60; run += 1) {
+        const bad = new Set<string>();
+        // Some throw in some runs, none in the last ones.
+        if (run < 25) {
+          for (let n = 0; n < 40; n += 1) {
+            if (next() < 0.4) bad.add(await sourceOf(artifactId(n)));
+          }
+        }
+        const { bucket } = bucketWith(bad);
+        const catchUp = { ...LIMITS, bytes: 1 + Math.floor(next() * 6) };
+        const caps = { ...RERENDER_CAPS, pageSize: 7, maxPages: 2, failures: 2, catchUp };
+        processed += (await rerenderDocuments(db(), bucket, NOW, 3, caps)).processed;
+        expect(processed).toBe(total - (await oldSelection()).length);
+      }
+      vi.restoreAllMocks();
+      expect(processed).toBe(total);
     },
     60_000,
   );

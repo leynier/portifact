@@ -213,6 +213,47 @@ export async function relayNow(
   return { relayed: claimed.length };
 }
 
+/**
+ * The jobs a finished job may hand on at once (`relayFollowUps`): each step does part of the work
+ * and names what is left, so a chain always ends. Every other topic waits for the scheduled relay;
+ * `packages/services/test/outbox-follow-ups.test.ts` says why for each, and a new topic must be
+ * classified there. A topic that can write itself again as due without progress never goes here.
+ */
+export const FOLLOW_UP_TOPICS = [
+  "review_notice",
+  "search_index",
+  "suggestion_carry",
+  "change_list_check",
+] as const satisfies readonly JobMessage["topic"][];
+
+/** Whether a job of `topic` may have written one of `FOLLOW_UP_TOPICS` for this moment. */
+export const writesFollowUps = (topic: JobMessage["topic"]): boolean =>
+  topic === "suggestion_accept" ||
+  topic === "draft_publish" ||
+  (FOLLOW_UP_TOPICS as readonly string[]).includes(topic);
+
+/**
+ * Sends on the follow-up jobs the jobs of one run wrote at `now`, the run's own time, with the
+ * guarantees of `relayNow`. Only rows both written and due at that moment count: a row with a
+ * deliberate delay keeps it, and one put back after a failure (it keeps when it was first written)
+ * waits for the scheduled relay, so a failing job never loops faster than it did.
+ */
+export async function relayFollowUps(
+  db: Db,
+  queue: Queue<JobMessage>,
+  now: number,
+  region: Region = "default",
+): Promise<RelayResult> {
+  const o = schema.outbox;
+  const topics = sql.join(
+    FOLLOW_UP_TOPICS.map((topic) => sql`${topic}`),
+    sql`, `,
+  );
+  // `+` keeps the read on the pending index, at this one moment, whatever backlog a topic has.
+  const written = sql`+${o.topic} in (${topics}) and ${o.availableAt} = ${now} and ${o.createdAt} = ${now}`;
+  return relayNow(db, queue, written, now, region);
+}
+
 /** The job of one acceptance attempt (`suggestion_accept`, `draft_publish`), for `relayNow`. */
 export function acceptanceJobOf(
   topic: "suggestion_accept" | "draft_publish",
@@ -221,6 +262,12 @@ export function acceptanceJobOf(
 ): SQL {
   const o = schema.outbox;
   return sql`${o.topic} = ${topic} and ${o.subject} = ${artifactId} and json_extract(${o.payload}, '$.attemptId') = ${attemptId}`;
+}
+
+/** The job that emails the reviewers a new review request named, for `relayNow`. */
+export function reviewRequestJobOf(requestId: string): SQL {
+  const o = schema.outbox;
+  return sql`${o.topic} = 'review_notice' and ${o.subject} = ${requestId}`;
 }
 
 /** A row's message, which names its region unless it is the default one. */
