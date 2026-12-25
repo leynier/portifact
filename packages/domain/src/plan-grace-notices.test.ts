@@ -1,4 +1,5 @@
 import {
+  GRACE_NOTICE_LEAD_MS,
   type GraceNoticeMark,
   type GraceNoticeMoment,
   type GraceSlot,
@@ -555,14 +556,36 @@ describe("several holds of one owner that wait at once", () => {
   const midnight = Date.UTC(2026, 10, 14);
 
   /**
+   * The next moment after `at` when a scan may do anything: a hold comes close enough to its end
+   * for an email or a wait, or ends, or its warning has not been accepted for too long.
+   */
+  function nextMoment(row: GraceNoticeRecord, at: number): number {
+    const leads = [...Object.values(GRACE_NOTICE_LEAD_MS), GRACE_WAIT_LEFT_MS];
+    const moments = [
+      ...readGrace(row).slots.flatMap(({ until }) =>
+        [...leads, GRACE_SEND_PATIENCE_MS, 0].map((lead) => until - lead),
+      ),
+      ...readGraceNotices(row.graceNotices).flatMap(({ pending }) =>
+        pending === undefined ? [] : [pending + GRACE_SEND_PATIENCE_MS],
+      ),
+    ];
+    return Math.min(...moments.filter((moment) => moment > at));
+  }
+
+  /**
    * Runs the scans while no email is ever accepted, and checks when each hold ends: never before
    * its own date nor past its own limit, and before that limit only when another hold still keeps
-   * as much, so that its end lets nothing go. Returns the ends, by what each hold kept.
+   * as much, so that its end lets nothing go. Returns the ends, by what each hold kept, and
+   * every row a scan wrote. The scans that can do nothing are left out unless `every` is set: on
+   * CI they took nearly all the time.
    */
-  function unaccepted(holds: GraceSlot[], step: number) {
+  function unaccepted(holds: GraceSlot[], step: number, every = false) {
     let row: GraceNoticeRecord = record(holds);
     const ended = new Map<number, number>();
-    for (let at = NOW; ended.size < holds.length && at < NOW + 120 * DAY; at += step) {
+    const written: { at: number; row: GraceNoticeRecord }[] = [];
+    let at = NOW;
+    while (ended.size < holds.length && at < NOW + 120 * DAY) {
+      const before = row;
       const scan = graceScanStep(row, at);
       const stored = scan ? readGrace(row).slots : [];
       for (const held of scan?.ended ?? []) {
@@ -587,9 +610,12 @@ describe("several holds of one owner that wait at once", () => {
       }
       const plan = planGraceNotices(row, at, `c${at}`);
       if (plan.changed) row = { ...row, graceNotices: JSON.stringify(plan.marks) };
+      if (row !== before) written.push({ at, row });
+      const quiet = every || row !== before ? 1 : Math.ceil((nextMoment(row, at) - at) / step);
+      at += step * quiet;
     }
     expect(ended.size).toBe(holds.length);
-    return ended;
+    return { ended, written };
   }
 
   it.each([
@@ -600,45 +626,50 @@ describe("several holds of one owner that wait at once", () => {
   ])("each wait for thirty days over their own date: %s", (_name, ends) => {
     // The later hold keeps more, so each end lets something go.
     const holds = ends.map((until, i) => hold(until, 200 + i));
-    const ended = unaccepted(holds, DAY / 4);
+    const { ended } = unaccepted(holds, DAY / 4);
     expect(ended.get(200 + ends.length - 1)).toBe((ends.at(-1) ?? 0) + GRACE_WAIT_MAX_MS);
   });
 
-  // One test for each pace of the scans, with fewer runs the more scans a run has: together they
-  // took longer than a test may on CI.
-  it.each([
-    ["every hour", DAY / 24, 3],
-    ["every three hours", DAY / 8, 12],
-    ["every eight hours", DAY / 3, 30],
-  ])(
-    "holds whatever they keep and whenever they end, with scans %s",
-    async (_name, step, numRuns) => {
-      const one = fc.record({
-        day: fc.integer({ min: 1, max: 55 }),
-        odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
-      });
-      await fc.assert(
-        fc.property(
-          fc.uniqueArray(one, {
-            minLength: 2,
-            maxLength: 5,
-            selector: ({ day, odd }) => day * DAY + odd,
-          }),
-          fc.boolean(),
-          (list, falling) => {
-            const ends = list
-              .map(({ day, odd }) => midnight + day * DAY + odd)
-              .sort((a, b) => a - b);
-            unaccepted(
-              ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
-              step,
-            );
-          },
-        ),
-        { numRuns },
+  it.each([200, 300])(
+    "leaves out only scans that do nothing (the first hold keeps %i)",
+    (first) => {
+      const holds = [3, 11, 12].map((day, i) =>
+        hold(midnight + day * DAY + i, first + (first === 200 ? i : -i)),
       );
+      const all = unaccepted(holds, DAY / 6, true);
+      expect(all.written.length).toBeGreaterThan(30);
+      expect(unaccepted(holds, DAY / 6)).toEqual(all);
     },
   );
+
+  it.each([
+    ["every hour", DAY / 24],
+    ["every three hours", DAY / 8],
+    ["every eight hours", DAY / 3],
+  ])("holds whatever they keep and whenever they end, with scans %s", async (_name, step) => {
+    const one = fc.record({
+      day: fc.integer({ min: 1, max: 55 }),
+      odd: fc.constantFrom(0, 0, 1, 977, 43_200_013),
+    });
+    await fc.assert(
+      fc.property(
+        fc.uniqueArray(one, {
+          minLength: 2,
+          maxLength: 5,
+          selector: ({ day, odd }) => day * DAY + odd,
+        }),
+        fc.boolean(),
+        (list, falling) => {
+          const ends = list.map(({ day, odd }) => midnight + day * DAY + odd).sort((a, b) => a - b);
+          unaccepted(
+            ends.map((until, i) => hold(until, falling ? 300 - i : 200 + i)),
+            step,
+          );
+        },
+      ),
+      { numRuns: 10 },
+    );
+  });
 
   it("never gives a moved hold the dates of one that is there, stored or not", () => {
     // Both end now + 3 days; the third is there already on those very dates.
