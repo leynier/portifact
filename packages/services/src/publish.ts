@@ -689,13 +689,37 @@ export interface CommittedPublish {
   created: boolean;
 }
 
-/** SHA-256 of an R2 object: the checksum R2 verified at upload, or a streamed recomputation. */
-async function objectSha256(object: R2ObjectBody): Promise<string> {
-  const stored = object.checksums.sha256;
-  if (stored) return hex(stored);
-  const digest = new crypto.DigestStream("SHA-256");
-  await object.body.pipeTo(digest);
-  return hex(await digest.digest);
+/** Workers run at most six R2 calls at once; more would only wait inside the runtime. */
+const VERIFY_AT_ONCE = 6;
+
+/**
+ * Why an uploaded object cannot be committed, or null when its size and SHA-256 are the declared
+ * ones. R2 stores the SHA-256 it verified at upload, so the metadata is enough; only an object
+ * without one is read, and hashed as a stream.
+ */
+async function objectProblem(
+  bucket: R2Bucket,
+  expected: { sha256: string; size: number; r2Key: string },
+): Promise<string | null> {
+  const { sha256, size, r2Key } = expected;
+  const wrongSize = (actual: number) => `${sha256} has ${actual} bytes, expected ${size}`;
+  const head = await bucket.head(r2Key);
+  if (!head) return `${sha256} is missing`;
+  if (head.size !== size) return wrongSize(head.size);
+  let actual = head.checksums.sha256;
+  if (!actual) {
+    const object = await bucket.get(r2Key);
+    if (!object) return `${sha256} is missing`;
+    // The object may have been replaced since the head.
+    if (object.size !== size) {
+      await object.body.cancel();
+      return wrongSize(object.size);
+    }
+    const digest = new crypto.DigestStream("SHA-256");
+    await object.body.pipeTo(digest);
+    actual = await digest.digest;
+  }
+  return hex(actual) === sha256 ? null : `${sha256} does not match its hash`;
 }
 
 /**
@@ -770,36 +794,32 @@ export async function commitPublish(
     )
     .groupBy(schema.objects.sha256);
 
-  const problems: string[] = [];
   const multipart = await multipartStates(db, session.id);
-  for (const object of pending) {
+  // By position in `pending`, so the message lists the problems in the same order every time.
+  const found: (string | null)[] = pending.map(() => null);
+  // Assembling streams a whole large object several times: one at a time.
+  for (const [index, object] of pending.entries()) {
     const state = multipart.get(object.sha256);
     if (state) {
-      const problem = await assembleObject(db, bucket, {
+      found[index] = await assembleObject(db, bucket, {
         sessionId: session.id,
         sha256: object.sha256,
         size: object.size,
         r2Key: object.r2Key,
         state,
       });
-      if (problem) {
-        problems.push(problem);
-        continue;
-      }
     }
-    const body = await bucket.get(object.r2Key);
-    if (!body) {
-      problems.push(`${object.sha256} is missing`);
-      continue;
-    }
-    if (body.size !== object.size) {
-      await body.body.cancel();
-      problems.push(`${object.sha256} has ${body.size} bytes, expected ${object.size}`);
-      continue;
-    }
-    if ((await objectSha256(body)) !== object.sha256)
-      problems.push(`${object.sha256} does not match its hash`);
   }
+  const queue = pending.entries();
+  await Promise.all(
+    Array.from({ length: VERIFY_AT_ONCE }, async () => {
+      // One shared iterator: each worker takes the next object when it is free.
+      for (const [index, object] of queue) {
+        found[index] ??= await objectProblem(bucket, object);
+      }
+    }),
+  );
+  const problems = found.filter((problem) => problem !== null);
   if (problems.length > 0) {
     return fail("upload_incomplete", `Some files are missing or invalid: ${problems.join("; ")}.`);
   }
