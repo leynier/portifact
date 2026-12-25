@@ -4,6 +4,11 @@
 // after a failure or a missing answer: some networks refuse a connection too many, others take it
 // and never answer. What was in flight then is sent again by the usual few.
 
+//
+// Only what is safe to repeat is sent again: a read, or a storage PUT of the same bytes. A failed
+// API call is final, because one that changes something carries no idempotency key here.
+import { ApiFailure } from "../api.ts";
+
 export const TRANSFER_LIMITS = {
   /** Transfers at once while everything in flight fits in `smallBytes` (the CLI's limits too). */
   small: 16,
@@ -15,7 +20,7 @@ export const TRANSFER_LIMITS = {
    * Once there were extra transfers, a small one that moves nothing for this long, or for
    * `stallTimes` the slowest small one so far if that is more, is given up and sent again. The
    * browser itself queues what is over its own limit (6 connections over HTTP/1.1), so this is
-   * well over `paceMs`; one that moves is never given up.
+   * well over `paceMs`; one that moves is never given up, nor a large one that has begun to.
    */
   stallMs: 8_000,
   stallTimes: 4,
@@ -49,6 +54,7 @@ interface Live {
   small: boolean;
   /** Seconds without `moved`, counted by the page's own ticks so a sleeping device adds none. */
   still: number;
+  begun: boolean;
   givenUp: boolean;
   controller: AbortController;
 }
@@ -60,7 +66,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /**
  * Transfers every item, started in order. In flight there are at most `lanes`, or at most `small`
  * that hold `smallBytes` together. What fails while there were more than `lanes` runs once more
- * with at most `lanes`; any other failure stops new transfers, and the first one is thrown when
+ * with at most `lanes`, unless an API call failed; any other failure stops new transfers, and the first one is thrown when
  * those in flight have ended. A run that never had more than `lanes` is never given up.
  */
 export function runTransfers<T extends object>(
@@ -96,7 +102,7 @@ export function runTransfers<T extends object>(
     const limit = Math.max(stallMs, stallTimes * slowestMs) * patience;
     for (const one of live) {
       one.still += 1;
-      if (!one.small || one.givenUp || one.still * TICK_MS < limit) continue;
+      if (one.givenUp || (one.begun && !one.small) || one.still * TICK_MS < limit) continue;
       one.givenUp = true;
       one.controller.abort();
     }
@@ -106,7 +112,13 @@ export function runTransfers<T extends object>(
     const bytes = bytesOf(item);
     const begunAt = now();
     const controller = new AbortController();
-    const self: Live = { small: bytes <= smallBytes, still: 0, givenUp: false, controller };
+    const self: Live = {
+      small: bytes <= smallBytes,
+      still: 0,
+      begun: false,
+      givenUp: false,
+      controller,
+    };
     running += 1;
     weight += bytes;
     live.add(self);
@@ -124,6 +136,7 @@ export function runTransfers<T extends object>(
         signal: controller.signal,
         moved: () => {
           self.still = 0;
+          self.begun = true;
         },
         mayRetry: () => {
           narrowed = true;
@@ -136,7 +149,8 @@ export function runTransfers<T extends object>(
     } catch (error) {
       narrowed = true;
       live.delete(self);
-      if ((crowded() || self.givenUp) && !failure && !signal?.aborted) {
+      const repeatable = !(error instanceof ApiFailure);
+      if (repeatable && (crowded() || self.givenUp) && !failure && !signal?.aborted) {
         if (calm) patience *= 2;
         await sleep(againMs);
         again.push(item);

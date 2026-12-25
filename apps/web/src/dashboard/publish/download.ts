@@ -93,11 +93,8 @@ export async function downloadVersion(job: DownloadJob): Promise<SavedFile> {
       let blob: Blob;
       try {
         // Following the bytes keeps them in the page's memory, so only a small file does.
-        blob = await job.transport.get(
-          url,
-          signal,
-          file.size <= TRANSFER_LIMITS.smallBytes ? moved : undefined,
-        );
+        const follow = file.size <= TRANSFER_LIMITS.smallBytes;
+        blob = await job.transport.get(url, signal, { moved, follow });
       } catch {
         throw new DownloadFailure("network", file.path);
       }

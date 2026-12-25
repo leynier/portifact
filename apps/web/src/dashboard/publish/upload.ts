@@ -36,10 +36,15 @@ export interface StorageTransport {
     signal: AbortSignal,
   ): Promise<StorageAnswer>;
   /**
-   * Reads a presigned download link; rejects when it cannot. With `moved`, tells each time bytes
-   * arrive, holding them in memory: for small files only.
+   * Reads a presigned download link; rejects when it cannot. Calls `moved` when the
+   * answer begins and, with `follow`, each time bytes arrive, holding them in memory: for small
+   * files only.
    */
-  get(url: string, signal?: AbortSignal, moved?: () => void): Promise<Blob>;
+  get(
+    url: string,
+    signal?: AbortSignal,
+    progress?: { moved: () => void; follow: boolean },
+  ): Promise<Blob>;
 }
 
 export type UploadFailureReason =

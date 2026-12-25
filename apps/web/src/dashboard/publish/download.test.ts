@@ -330,10 +330,17 @@ describe("xhrTransport", () => {
     fetch.mockResolvedValueOnce(
       new Response("followed", { headers: { "content-type": "text/plain" } }),
     );
-    const followed = await xhrTransport.get("https://storage.test/a", undefined, moved);
+    const followed = await xhrTransport.get("https://storage.test/a", undefined, {
+      moved,
+      follow: true,
+    });
     expect(await followed.text()).toBe("followed");
     expect(followed.type).toBe("text/plain");
     expect(moved.mock.calls.length).toBeGreaterThanOrEqual(2);
+    moved.mockClear();
+    fetch.mockResolvedValueOnce(new Response("large"));
+    await xhrTransport.get("https://storage.test/a", undefined, { moved, follow: false });
+    expect(moved).toHaveBeenCalledTimes(1);
     fetch.mockResolvedValueOnce(new Response("no", { status: 403 }));
     const signal = new AbortController().signal;
     await expect(xhrTransport.get("https://storage.test/b", signal)).rejects.toThrow("403");

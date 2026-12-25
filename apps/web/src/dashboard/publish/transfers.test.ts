@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiFailure } from "../api.ts";
 import { runTransfers, TRANSFER_LIMITS, type TransferRun } from "./transfers.ts";
 
 interface Item {
@@ -180,6 +181,44 @@ describe("runTransfers", () => {
     };
     expect(await settle(runTransfers(items(60), { lanes: 1, bytesOf, transfer }))).toBe("done");
     expect(slow).toBe(40);
+  });
+
+  it("sends again a large file nobody answers after extra ones, but never one that has moved", async () => {
+    const mixed = items(40).map((item) => (item.id >= 30 ? { ...item, bytes: 5e6 } : item));
+    const sent: number[] = [];
+    const transfer: TransferRun<Item>["transfer"] = async (item, { signal, moved }) => {
+      const first = !sent.includes(item.id);
+      sent.push(item.id);
+      if (item.id === 32 && first) {
+        await new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
+      moved();
+      // A download tells only that a large file began: the rest may take minutes.
+      await new Promise((resolve) => setTimeout(resolve, item.id >= 30 ? 300_000 : 100));
+      if (signal.aborted) throw new Error("aborted");
+    };
+    let outcome: unknown;
+    void runTransfers(mixed, { lanes: 3, bytesOf, transfer }).then(() => {
+      outcome = "done";
+    });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(outcome).toBe("done");
+    expect(sent.filter((id) => id >= 30).sort()).toEqual([
+      30, 31, 32, 32, 33, 34, 35, 36, 37, 38, 39,
+    ]);
+  });
+
+  it("never repeats a transfer whose API call failed, even beside others", async () => {
+    const refused = new ApiFailure("network", 0);
+    const { seen, transfer } = network((item) => {
+      if (item.id === 30) throw refused;
+    });
+    const failed = await settle(runTransfers(items(200), { lanes: 1, bytesOf, transfer }));
+    expect(seen.peak).toBeGreaterThan(1);
+    expect(failed).toBe(refused);
+    expect(seen.started.filter((id) => id === 30)).toHaveLength(1);
   });
 
   it("waits longer each time for an answer that is only slow", async () => {

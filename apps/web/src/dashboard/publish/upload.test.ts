@@ -521,6 +521,26 @@ describe("uploadObjects with multipart targets", () => {
     expect(run.api.reportPart).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a part once, even when that fails beside other uploads", async () => {
+    const small = Array.from({ length: 40 }, (_, i) =>
+      target(i.toString(16).padStart(4, "0"), 300, 600_000),
+    );
+    const { transport, calls } = scriptedStorage();
+    const put = transport.put;
+    transport.put = async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return put(...args);
+    };
+    let clock = NOW;
+    const run = job([...small, multipart("m", 900, 300)], transport, { now: () => ++clock });
+    run.api.reportPart.mockRejectedValue(new ApiFailure("network", 0));
+    await expect(uploadObjects(run)).rejects.toBeInstanceOf(ApiFailure);
+    const parts = run.api.reportPart.mock.calls.map(([, part]) => part.partNumber);
+    expect(parts.length).toBeGreaterThan(0);
+    expect(new Set(parts).size).toBe(parts.length);
+    expect(new Set(calls).size).toBe(calls.length);
+  });
+
   it("fails when storage stores a part but its ETag cannot be read", async () => {
     const big = multipart("m", 4, 4);
     const transport: StorageTransport = {
