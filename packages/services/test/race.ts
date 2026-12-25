@@ -47,9 +47,14 @@ export function raceBeforeStatement(pattern: RegExp, before: () => Promise<void>
  * statement whose SQL matches `pattern`: a race placed just before a given batch of writes (one
  * database, so whichever handle runs it).
  */
-export function raceBeforeBatchWith(pattern: RegExp, before: () => Promise<void>): RegionalDb {
-  const raced = aliasBinding(racedD1(before, env.DB, pattern, true), env.DB);
-  return regionalDb(raced, globalDb(raced));
+export function raceBeforeBatchWith(
+  pattern: RegExp,
+  before: () => Promise<void>,
+  /** Another region's database (`env.DB_EU`), a separate one. */
+  binding: D1Database = env.DB,
+): RegionalDb {
+  const raced = aliasBinding(racedD1(before, binding, pattern, true), binding);
+  return regionalDb(raced, globalDb(binding === env.DB ? raced : env.DB));
 }
 
 function racedD1(

@@ -757,24 +757,33 @@ async function objectProblem(
   return hex(actual) === sha256 ? null : `${sha256} does not match its hash`;
 }
 
+/**
+ * How long a commit distrusts the bytes of a file whose key a storage delete still names. Every
+ * delete first reads that no row has the key (`releaseOrphans`, `deleteUnreferencedKeys`), so one
+ * decided before the file's row existed is over long before this, and a later one keeps the key.
+ * The job itself may stay for hours while storage fails; the wait must not.
+ */
+const LEAVING_MS = 5 * 60_000;
+
 interface UploadedFile {
   sha256: string;
   size: number;
   /** Null when the owner has no row for the file: it was released before the prepare named it. */
   r2Key: string | null;
-  /** 1 while a release still owes (or is running) the delete of these bytes from R2. */
+  /** 1 while a delete of these bytes from R2, decided before the row existed, may still land. */
   leaving: number;
 }
 
 /**
  * The files of an upload that are not stored and verified yet. A release writes its
  * `delete_objects` job with the rows it deletes and closes it once the bytes are gone, so a file
- * uploaded again meanwhile cannot be trusted while such a job names its key. Any owner's job
- * counts: a transferred artifact's rows keep the key they were stored under.
+ * uploaded again meanwhile cannot be trusted while such a job names its key, for `LEAVING_MS` at
+ * most. Any owner's job counts: a transferred artifact's rows keep the key they were stored under.
  */
 function unverifiedFiles(
   db: Db,
   session: { versionId: string; ownerId: string },
+  now: number,
 ): Promise<UploadedFile[]> {
   const [vf, o, job] = [schema.versionFiles, schema.objects, schema.outbox];
   return db
@@ -782,7 +791,7 @@ function unverifiedFiles(
       sha256: vf.sha256,
       size: sql<number>`coalesce(${o.size}, ${vf.size})`,
       r2Key: o.r2Key,
-      leaving: sql<number>`coalesce(${o.r2Key} in (select "gone"."value" from ${job}, json_each(${job.payload}, '$.keys') as "gone" where ${job.topic} = 'delete_objects'), 0)`,
+      leaving: sql<number>`coalesce(${o.createdAt} > ${now - LEAVING_MS} and ${o.r2Key} in (select "gone"."value" from ${job}, json_each(${job.payload}, '$.keys') as "gone" where ${job.topic} = 'delete_objects'), 0)`,
     })
     .from(vf)
     .leftJoin(o, and(eq(o.ownerId, session.ownerId), eq(o.sha256, vf.sha256)))
@@ -899,7 +908,7 @@ export async function commitPublish(
   const pending: { sha256: string; size: number; r2Key: string }[] = [];
   const lost: UploadedFile[] = [];
   let leaving = false;
-  for (const file of await unverifiedFiles(db, session)) {
+  for (const file of await unverifiedFiles(db, session, input.now)) {
     if (file.r2Key === null) lost.push(file);
     else pending.push({ ...file, r2Key: file.r2Key });
     leaving ||= file.leaving === 1;
@@ -1241,10 +1250,13 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
-    const done = await alreadyCommitted(db, bucket, input);
+    // A server publish answers for its own claim, which its batch may have taken already.
+    const done = await alreadyCommitted(db, bucket, input, server ? undefined : session);
     if (done) return done;
     if (await accountSuspension(db, input.userId)) return suspendedAccount();
-    const gone = (await unverifiedFiles(db, session)).filter((file) => file.r2Key === null);
+    const gone = (await unverifiedFiles(db, session, input.now)).filter(
+      (file) => file.r2Key === null,
+    );
     if (gone.length > 0) return reclaimFiles(db, session, gone, input.now);
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
     return fail(
@@ -1265,19 +1277,27 @@ export async function commitPublish(
 /**
  * What a commit that could not finish answers when another commit of the same upload did
  * meanwhile (a client that sent it again after losing the connection): exactly what repeating it
- * afterwards answers, authorized again. Null when the upload is not committed.
+ * afterwards answers, authorized again. With the session as this commit `read` it, one whose
+ * reservation grew since (another commit asked for a lost file, `reclaimFiles`) is committed again
+ * from the start: nothing conflicts. Null when neither is the case.
  */
 async function alreadyCommitted(
   db: RegionalDb,
   bucket: R2Bucket,
   input: CommitInput,
+  read?: { reservedBytes: number },
 ): Promise<Result<CommittedPublish> | null> {
   const [session] = await db
-    .select({ state: schema.uploadSessions.state })
+    .select({
+      state: schema.uploadSessions.state,
+      reservedBytes: schema.uploadSessions.reservedBytes,
+    })
     .from(schema.uploadSessions)
     .where(eq(schema.uploadSessions.id, input.sessionId))
     .limit(1);
-  return session?.state === "committed" ? commitPublish(db, bucket, input) : null;
+  const open = session?.state === "uploading" || session?.state === "ready";
+  const grew = open && read !== undefined && session.reservedBytes !== read.reservedBytes;
+  return session?.state === "committed" || grew ? commitPublish(db, bucket, input) : null;
 }
 
 interface RenderVersionInput {
@@ -1293,11 +1313,11 @@ interface RenderVersionInput {
   now: number;
 }
 
-/** The upload stays open: the same commit works once the delete is done. */
+/** The upload stays open: the same commit works once the delete is done, or after `LEAVING_MS`. */
 function bytesLeaving(): Result<never> {
   return fail(
     "upload_incomplete",
-    "An earlier copy of these files is still being deleted from storage. Try again in a moment.",
+    "An earlier copy of these files is still being deleted from storage. Try again in a few minutes.",
   );
 }
 
@@ -1352,8 +1372,10 @@ async function renderVersion(
     guard: input.guard,
     now: input.now,
   });
-  const keys = rendered.value.files.map((file) => objectKey(input.ownerId, file.sha256));
-  const job = schema.outbox;
+  const keys = JSON.stringify(
+    rendered.value.files.map((file) => [file.sha256, objectKey(input.ownerId, file.sha256)]),
+  );
+  const [job, o] = [schema.outbox, schema.objects];
   // A rendering always has its page, so there is a first statement.
   if (first) {
     // The same question as `unverifiedFiles`, asked before the bytes are written.
@@ -1364,7 +1386,7 @@ async function renderVersion(
         .where(
           and(
             eq(job.topic, "delete_objects"),
-            sql`exists (select 1 from json_each(${job.payload}, '$.keys') where value in ${jsonValues(keys)})`,
+            sql`exists (select 1 from json_each(${job.payload}, '$.keys') as "gone", json_each(${keys}) as "file" where "gone"."value" = json_extract("file"."value", '$[1]') and not exists (select 1 from ${o} where ${o.ownerId} = ${input.ownerId} and ${o.sha256} = json_extract("file"."value", '$[0]') and ${o.createdAt} <= ${input.now - LEAVING_MS}))`,
           ),
         )
         .limit(1),
