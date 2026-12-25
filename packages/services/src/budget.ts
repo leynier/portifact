@@ -1,7 +1,7 @@
 // Budget state, alerts and the operator override (plan section 12). The jobs Worker records a
 // measurement every run; services read the effective protection to enforce it; the operator tool
 // shows the state and overrides it. The rules themselves are in packages/domain/src/budget.ts.
-import { type GlobalDb, type RegionalDb, schema } from "@portifact/db";
+import { type Db, type GlobalDb, type RegionalDb, schema } from "@portifact/db";
 import {
   assessBudget,
   type BudgetAssessment,
@@ -16,6 +16,7 @@ import {
   effectiveProtection,
   type FailedScan,
   holdAlertKind,
+  holdAlertPrefix,
   NO_PROTECTION,
   ok,
   type PlatformMetrics,
@@ -26,7 +27,7 @@ import {
   readMetrics,
   scanAlertKind,
 } from "@portifact/domain";
-import { and, count, desc, eq, gte, isNull, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, type SQL, sql, sum } from "drizzle-orm";
 import { emailsSentInCycle } from "./email.ts";
 import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 
@@ -356,34 +357,58 @@ export async function recordScanAlerts(
 ): Promise<void> {
   await recordAlerts(
     db,
-    failed.map((scan) => scanAlertKind(scan, now)),
+    failed.map((scan) => [scanAlertKind(scan, now)]),
     now,
   );
 }
 
-/** Records an alert for each hold about to end without its last warning (`holdAlertKind`). */
+/**
+ * Records an alert for each hold about to end without its last warning (`holdAlertKind`), only
+ * while the owner's plan row is there: its deletion removes both (`eraseOwnerHoldAlerts`), and a
+ * scan that read the owner before must not bring its ID back.
+ */
 export async function recordHoldAlerts(
   db: GlobalDb,
   holds: readonly { ownerId: string; until: number }[],
   now: number,
 ): Promise<void> {
+  const p = schema.ownerPlans;
   await recordAlerts(
     db,
-    holds.map((hold) => holdAlertKind(hold, now)),
+    holds.map((hold) => [holdAlertKind(hold, now), hold.ownerId]),
     now,
+    sql`exists (select 1 from ${p} where ${p.ownerId} = ${jsonColumn(1)})`,
   );
 }
 
-/** Alerts that are not about spend, each kind once per cycle. */
-async function recordAlerts(db: GlobalDb, list: readonly string[], now: number): Promise<void> {
+/**
+ * Deletes the alerts about an owner's holds, the only ones that name an owner, with the owner
+ * (the final batch of an account's or a workspace's deletion). The start is compared as it is:
+ * in a `like` pattern the `_` of an ID stands for any character.
+ */
+export function eraseOwnerHoldAlerts(db: Db, ownerId: string, condition: SQL) {
+  const a = schema.budgetAlerts;
+  const prefix = holdAlertPrefix(ownerId);
+  return db
+    .delete(a)
+    .where(and(sql`substr(${a.kind}, 1, length(${prefix})) = ${prefix}`, condition));
+}
+
+/** Alerts that are not about spend, each kind (a row's first value) once per cycle. */
+async function recordAlerts(
+  db: GlobalDb,
+  rows: readonly (readonly string[])[],
+  now: number,
+  // `true` keeps SQLite from reading the conflict clause as a join.
+  condition: SQL = sql`true`,
+): Promise<void> {
   // Columns in schema order: id, cycle, kind, level, projected, created, notified.
   const cycle = budgetCycle(now).start;
-  for (const kinds of jsonRows(list.map((kind) => [kind]))) {
+  for (const chunk of jsonRows(rows)) {
     await db
       .insert(schema.budgetAlerts)
-      // `where true` keeps SQLite from reading the conflict clause as a join.
       .select(
-        sql`select null, ${cycle}, ${jsonColumn(0)}, 'none', 0, ${now}, null from ${kinds} where true`,
+        sql`select null, ${cycle}, ${jsonColumn(0)}, 'none', 0, ${now}, null from ${chunk} where ${condition}`,
       )
       .onConflictDoNothing();
   }

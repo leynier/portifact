@@ -353,13 +353,18 @@ export interface UnannouncedHold {
 
 const GRACE_UNANNOUNCED = "grace_unannounced";
 
+/** How every alert about an owner's holds starts, and no other owner's: an ID holds no colon. */
+export function holdAlertPrefix(ownerId: string): string {
+  return `${GRACE_UNANNOUNCED}:${ownerId}:`;
+}
+
 /**
  * The alert of a hold whose data goes without its last warning (decision 0022): its wait is used
  * up, or it could not be moved. Once a day until it ends, like a failed scan's.
  */
 export function holdAlertKind(hold: { ownerId: string; until: number }, now: number): string {
   const day = (at: number) => new Date(at).toISOString().slice(0, 10);
-  return [GRACE_UNANNOUNCED, hold.ownerId, day(hold.until), day(now)].join(":");
+  return `${holdAlertPrefix(hold.ownerId)}${day(hold.until)}:${day(now)}`;
 }
 
 /** The hold an alert is about, or null for any other alert. */

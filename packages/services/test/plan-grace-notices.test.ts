@@ -31,8 +31,8 @@ import {
 } from "@portifact/domain";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requestAccountDeletion } from "../src/account-data.ts";
-import { listBudgetAlerts } from "../src/budget.ts";
+import { advanceAccountDeletion, requestAccountDeletion } from "../src/account-data.ts";
+import { listBudgetAlerts, recordHoldAlerts } from "../src/budget.ts";
 import {
   emailsSentInCycle,
   isEmailSuppressed,
@@ -58,7 +58,7 @@ import {
   removeOwnerPlan,
   setOwnerPlan,
 } from "../src/plans.ts";
-import { createWorkspace } from "../src/workspaces.ts";
+import { advanceWorkspaceDeletion, createWorkspace, deleteWorkspace } from "../src/workspaces.ts";
 import { DAY, db, MINUTE, NOW, publishSite, racing, session, user, value } from "./fixtures.ts";
 import { raceGlobalBeforeFirstWrite } from "./race.ts";
 
@@ -1508,5 +1508,59 @@ describe("a hold whose last warning cannot be scheduled", () => {
     expect(await run(await onlyJob(owner.id), NOW + 16 * MINUTE, graceNotifier)).toBe("done");
     expect(sent[0]).toMatchObject({ moment: "three_days", until: NOW + 3 * DAY });
     expect((await marksOf(owner.id))[0]).not.toHaveProperty("original");
+  });
+
+  it("forgets a deleted account's and a deleted workspace's alerts, and no other owner's", async () => {
+    const owner = await user();
+    const admin = await user("Admin");
+    const workspace = value(
+      await createWorkspace(regions().global, {
+        slug: `gone-${crypto.randomUUID().slice(0, 8)}`,
+        name: "Gone",
+        adminUserId: admin.id,
+        now: NOW,
+      }),
+    );
+    // IDs a pattern would take for the deleted ones: `_` is any character to `like`, and an ID may
+    // start as another one does.
+    const similar = [
+      workspace.id.replace("_", "x"),
+      `${workspace.id}0`,
+      owner.id.replace("_", "x"),
+      `${owner.id}0`,
+    ];
+    const holds = [owner.id, workspace.id, ...similar].map((ownerId) => ({
+      ownerId,
+      until: NOW + 3 * DAY,
+    }));
+    for (const { ownerId } of holds) await holding(ownerId, [slot(NOW - 50 * DAY)]);
+    await recordHoldAlerts(db().global, holds, NOW);
+    await recordHoldAlerts(db().global, holds, NOW + DAY);
+    for (const { ownerId } of holds) expect(await unannounced(ownerId)).toHaveLength(2);
+
+    value(
+      await requestAccountDeletion(regions(), {
+        userId: owner.id,
+        sessionId: await session(owner.id, NOW + DAY),
+        confirmEmail: owner.email,
+        now: NOW + DAY + MINUTE,
+      }),
+    );
+    let ended = await advanceAccountDeletion(regions(), owner.id, NOW + DAY + 2 * MINUTE);
+    for (let i = 0; i < 3 && ended === "pending"; i += 1) {
+      ended = await advanceAccountDeletion(regions(), owner.id, NOW + DAY + 3 * MINUTE);
+    }
+    expect(ended).toBe("finished");
+    expect(await unannounced(owner.id)).toEqual([]);
+    expect(await unannounced(workspace.id)).toHaveLength(2);
+
+    value(await deleteWorkspace(regions(), { workspaceId: workspace.id, now: NOW + DAY }));
+    await advanceWorkspaceDeletion(regions(), workspace.id, NOW + DAY + MINUTE);
+    expect(await unannounced(workspace.id)).toEqual([]);
+    for (const ownerId of similar) expect(await unannounced(ownerId)).toHaveLength(2);
+
+    // A scan that read the owner before the deletion ended records nothing about it after.
+    await recordHoldAlerts(db().global, [{ ownerId: owner.id, until: NOW + 3 * DAY }], NOW + DAY);
+    expect(await unannounced(owner.id)).toEqual([]);
   });
 });
