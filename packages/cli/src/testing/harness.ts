@@ -6,6 +6,7 @@ import { run } from "../cli.ts";
 import { KEYRING_SERVICE } from "../credentials.ts";
 import { type Git, gitRunner } from "../git.ts";
 import {
+  after,
   nodeFileBody,
   type ProcessRunner,
   processAlive,
@@ -116,6 +117,7 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
       sleeps.push(ms);
       clock += ms;
     },
+    after,
     openBrowser: async (url) => {
       opened.push(url);
       return options.browserOpens ?? true;

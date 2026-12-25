@@ -605,8 +605,8 @@ export async function auditExport(
       // Only a resumed part is safe to repeat: the first one starts the export and records it.
       const answer: { text: string; headers: Headers } =
         cursor === null
-          ? await downloadApi(session, path)
-          : await withRetries(session, () => downloadApi(session, path));
+          ? await downloadApi(session, path, false)
+          : await withRetries(session, () => downloadApi(session, path, true));
       if (file) await file.write(answer.text);
       else io.stdout(answer.text);
       bytes += Buffer.byteLength(answer.text);

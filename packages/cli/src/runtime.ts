@@ -26,8 +26,15 @@ export type RequestBody = NonNullable<RequestInit["body"]>;
 export interface Runtime {
   env: Readonly<Record<string, string | undefined>>;
   fetch: typeof fetch;
+  /** Sends an API call by its rule; without it calls wait as long as it takes. */
+  api?: (
+    rule: WhenUnanswered,
+    ask: (signal?: AbortSignal) => Promise<Response>,
+  ) => Promise<Response>;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
+  /** Calls `run` after `ms`, unless the answered function is called first. */
+  after: (ms: number, run: () => void) => () => void;
   /** Resolves true when a browser was launched. */
   openBrowser: (url: string) => Promise<boolean>;
   /** Undefined when the CLI does not run on Bun, which provides the OS credential store. */
@@ -60,6 +67,16 @@ export interface Runtime {
   /** Whether a process with this ID runs on this machine (for a lock a stopped run left). */
   processAlive: (pid: number) => boolean;
 }
+
+/**
+ * What an API call without an answer does once a command opened more connections than it used to,
+ * which may be why there is none (`Ramp`). It is decided at each call:
+ * - `wait`: goes on waiting, as always. For what may take long, or must not run twice at once.
+ * - `repeat`: ends as a dropped connection does, so the usual retries send it again. Only for a
+ *   call that may run again while the first still does.
+ * - `fail`: ends with an error that nothing retries. For what works only once.
+ */
+export type WhenUnanswered = "wait" | "repeat" | "fail";
 
 export type StopSignal = "SIGINT" | "SIGTERM";
 
@@ -115,6 +132,7 @@ export function defaultRuntime(): Runtime {
     fetch: (input, init) => fetch(input, init),
     now: () => Date.now(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    after,
     openBrowser: (url) => {
       const [command, args] = browserCommand(process.platform, url);
       return launchDetached(command, args);
@@ -148,6 +166,11 @@ export function defaultRuntime(): Runtime {
     processAlive,
   };
 }
+
+export const after: Runtime["after"] = (ms, run) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
 
 export const runProcess: ProcessRunner = (command, args, options) =>
   new Promise((resolve, reject) => {
