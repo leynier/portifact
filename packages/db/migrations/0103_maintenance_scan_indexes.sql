@@ -1,0 +1,3 @@
+CREATE INDEX `account_usage_off_free_idx` ON `account_usage` (`owner_id`) WHERE "account_usage"."active_limit" <> 50 or "account_usage"."bytes_limit" <> 2500000000;--> statement-breakpoint
+CREATE INDEX `annotation_usage_off_free_idx` ON `annotation_usage` (`owner_id`) WHERE "annotation_usage"."messages_limit" <> 5000 or "annotation_usage"."bytes_limit" <> 50000000;--> statement-breakpoint
+CREATE INDEX `moderation_decisions_created_idx` ON `moderation_decisions` (`created_at`);

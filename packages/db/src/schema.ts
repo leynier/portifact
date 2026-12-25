@@ -680,6 +680,10 @@ export const accountUsage = sqliteTable(
     bytesLimit: integer("bytes_limit").notNull().default(2_500_000_000),
   },
   (t) => [
+    // Owners off the free limits, for `alignPlanLimits`: the numbers are the columns' defaults.
+    index("account_usage_off_free_idx")
+      .on(t.ownerId)
+      .where(sql`${t.activeLimit} <> 50 or ${t.bytesLimit} <> 2500000000`),
     check(
       "account_usage_nonnegative",
       sql`${t.activeArtifacts} >= 0 and ${t.storedBytes} >= 0 and ${t.reservedBytes} >= 0 and ${t.openUploads} >= 0`,
@@ -1063,6 +1067,8 @@ export const moderationDecisions = sqliteTable(
   (t) => [
     index("moderation_decisions_target_idx").on(t.targetKind, t.targetId, t.createdAt),
     index("moderation_decisions_suspension_idx").on(t.suspensionId),
+    // Decisions past their retention, oldest first (`pruneGoneHistory`).
+    index("moderation_decisions_created_idx").on(t.createdAt),
   ],
 );
 
@@ -2467,6 +2473,10 @@ export const annotationUsage = sqliteTable(
     bytesLimit: integer("bytes_limit").notNull().default(50_000_000),
   },
   (t) => [
+    // Owners off the free limits, for `alignPlanLimits`: the numbers are the columns' defaults.
+    index("annotation_usage_off_free_idx")
+      .on(t.ownerId)
+      .where(sql`${t.messagesLimit} <> 5000 or ${t.bytesLimit} <> 50000000`),
     check("annotation_usage_nonnegative", sql`${t.messages} >= 0 and ${t.bytes} >= 0`),
     check(
       "annotation_usage_limits_nonnegative",
