@@ -80,6 +80,32 @@ async function committed(sessionId: string, now = NOW) {
   return result.value;
 }
 
+/** The bucket with its calls counted by method, the most in flight at once, and a hook before each. */
+function watched(before: (key: string, method: string) => Promise<void> = async () => {}) {
+  const calls: Record<string, number> = {};
+  let open = 0;
+  let most = 0;
+  const bucket = new Proxy(env.ARTIFACTS, {
+    get(target, property) {
+      const real = Reflect.get(target, property, target);
+      if (typeof real !== "function") return real;
+      const method = String(property);
+      return async (key: string, ...rest: unknown[]) => {
+        calls[method] = (calls[method] ?? 0) + 1;
+        open += 1;
+        most = Math.max(most, open);
+        try {
+          await before(key, method);
+          return await real.call(target, key, ...rest);
+        } finally {
+          open -= 1;
+        }
+      };
+    },
+  });
+  return { bucket, calls, most: () => most };
+}
+
 const v1 = { "index.html": "<h1>Plan v1</h1>", "app.js": "console.log(1)" };
 const v2 = { "index.html": "<h1>Plan v2</h1>", "app.js": "console.log(1)" };
 
@@ -496,6 +522,82 @@ describe("commit", () => {
         })
       ).ok,
     ).toBe(true);
+  });
+
+  it("checks uploads by their metadata, six at a time, without opening a body", async () => {
+    const bodies = Object.fromEntries(
+      Array.from({ length: 14 }, (_, i) => [i ? `${i}.html` : "index.html", `<p>${i}</p>`]),
+    );
+    const first = await prepared(await site(bodies));
+    await upload(bodies);
+    const { bucket, calls, most } = watched();
+
+    const result = await commitPublish(db(), bucket, {
+      userId: OWNER,
+      sessionId: first.sessionId,
+      now: NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual({ head: 14 });
+    expect(most()).toBe(6);
+  });
+
+  it("lists every problem in the same order, whichever check answers first", async () => {
+    const bodies = Object.fromEntries(
+      Array.from({ length: 14 }, (_, i) => [i ? `${i}.html` : "index.html", `<p>${i}</p>`]),
+    );
+    const files = await site(bodies);
+    const first = await prepared(files);
+    await upload(bodies);
+    const hashes = files.map((file) => file.sha256).sort();
+    const [missing, short, , , , , , , , , , , , other] = hashes as [string, string, ...string[]];
+    const key = (hash: string) => `objects/${OWNER}/${hash}`;
+    await env.ARTIFACTS.delete(key(missing));
+    await env.ARTIFACTS.put(key(short), "short");
+    const size = files.find((file) => file.sha256 === other)?.size ?? 0;
+    await env.ARTIFACTS.put(key(other as string), "x".repeat(size));
+    const shortSize = files.find((file) => file.sha256 === short)?.size;
+    // The first problems answer last.
+    const { bucket } = watched(async (asked) => {
+      if (asked === key(missing)) await scheduler.wait(60);
+      if (asked === key(short)) await scheduler.wait(30);
+    });
+
+    const result = await commitPublish(db(), bucket, {
+      userId: OWNER,
+      sessionId: first.sessionId,
+      now: NOW,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      code: "upload_incomplete",
+      message: `Some files are missing or invalid: ${missing} is missing; ${short} has 5 bytes, expected ${shortSize}; ${other} does not match its hash.`,
+    });
+  });
+
+  it.each<[string, string | null, string]>([
+    ["another size", "a longer body than the declared one", "bytes, expected"],
+    ["nothing", null, "is missing"],
+  ])("checks the object it hashes when %s replaced it after the head", async (_, body, message) => {
+    const first = await prepared(await site({ "index.html": v1["index.html"] }));
+    await upload({ "index.html": v1["index.html"] }, OWNER, false);
+    const { bucket, calls } = watched(async (key, method) => {
+      if (method !== "get") return;
+      if (body === null) await env.ARTIFACTS.delete(key);
+      else await env.ARTIFACTS.put(key, body);
+    });
+
+    const result = await commitPublish(db(), bucket, {
+      userId: OWNER,
+      sessionId: first.sessionId,
+      now: NOW,
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "upload_incomplete" });
+    if (!result.ok) expect(result.message).toContain(message);
+    expect(calls).toEqual({ head: 1, get: 1 });
   });
 
   it("returns the same result when a successful commit is retried, without counting twice", async () => {
