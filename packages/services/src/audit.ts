@@ -10,8 +10,9 @@
 // Where: an owner's events live in its region's database next to its artifacts; the changes to
 // global rows (members, invitations, plans, decision 0005) are written in the global database by
 // their own global batch. No batch spans two databases. `GLOBAL_AUDIT_KINDS` says which, and the
-// reader asks each database only for its kinds, so with one region (both handles on one database)
-// nothing is listed twice.
+// reader asks a separate database only for its kinds; one database under both handles is asked
+// once for every kind (`auditSources`), so nothing is listed twice and a page never reads the
+// whole window looking for the kinds an owner rarely has.
 //
 // Reading: only the owner's admins (`audit` role action), gated on the owner's plan, within the
 // plan's `auditRetentionDays`. Events are written for every owner, so a plan that lapses keeps
@@ -37,6 +38,7 @@ import {
   type GlobalDb,
   hitRateLimit,
   type RegionalDb,
+  sameDatabase,
   schema,
   sharedHandle,
 } from "@portifact/db";
@@ -234,12 +236,18 @@ interface PageQuery {
   until?: AuditPosition | null;
 }
 
-/** Where an owner's events match the filters, between the cursor and an export part's stop. */
+/**
+ * Where an owner's events match the filters, between the cursor and an export part's stop. Both
+ * positions also narrow the time range: SQLite seeks `(owner_id, at, id)` only by that range, and
+ * would read every row newer than the cursor, or older than the stop, to test the `or` alone.
+ */
 function matching(input: PageQuery): SQL | undefined {
+  const from = input.until ? Math.max(input.from, input.until.at) : input.from;
+  const to = input.after ? Math.min(input.to, input.after.at + 1) : input.to;
   return and(
     eq(ae.ownerId, input.ownerId),
-    gte(ae.at, input.from),
-    lt(ae.at, input.to),
+    gte(ae.at, from),
+    lt(ae.at, to),
     sql`${ae.kind} in ${ids(input.kinds)}`,
     input.filters.actor === undefined ? undefined : eq(ae.actorId, input.filters.actor),
     input.filters.target === undefined
@@ -263,6 +271,29 @@ async function page(db: Db, input: PageQuery & { limit: number }): Promise<Audit
     .where(matching(input))
     .orderBy(desc(ae.at), desc(ae.id))
     .limit(input.limit);
+}
+
+interface AuditSource {
+  handle: Db;
+  kinds: readonly AuditKind[];
+}
+
+/** Each side's handle with the wanted kinds it holds: the regional one first, then the global. */
+function auditSides(db: RegionalDb, wanted: readonly AuditKind[]): [AuditSource, AuditSource] {
+  return [
+    { handle: db, kinds: REGIONAL_AUDIT_KINDS.filter((k) => wanted.includes(k)) },
+    { handle: db.global, kinds: GLOBAL_AUDIT_KINDS.filter((k) => wanted.includes(k)) },
+  ];
+}
+
+/**
+ * What to read for the wanted kinds: each database for its own, or the one database under both
+ * handles once for all of them. Asked by side, that database would read an owner's whole window
+ * to find a page of the kinds it rarely has.
+ */
+function auditSources(db: RegionalDb, wanted: readonly AuditKind[]): AuditSource[] {
+  if (!sameDatabase(db)) return auditSides(db, wanted);
+  return [{ handle: db, kinds: AUDIT_KINDS.filter((k) => wanted.includes(k)) }];
 }
 
 /** The display names of the accounts that are members of the owner now (its user, if personal). */
@@ -354,7 +385,8 @@ async function artifactNames(db: RegionalDb, ownerId: string, artifactIds: reado
     .from(a)
     .where(
       and(
-        eq(a.ownerId, ownerId),
+        // The `+` keeps SQLite on the primary key: by owner it would read all the owner has.
+        sql`+${a.ownerId} = ${ownerId}`,
         sql`${a.id} in ${ids(artifactIds)}`,
         sql`${a.state} not in ('purging', 'deleted')`,
       ),
@@ -468,16 +500,11 @@ export async function getAuditLog(
     after,
     limit: limit + 1,
   };
-  const rows = [
-    ...(await page(db, {
-      ...query,
-      kinds: REGIONAL_AUDIT_KINDS.filter((k) => wanted.includes(k)),
-    })),
-    ...(await page(db.global, {
-      ...query,
-      kinds: GLOBAL_AUDIT_KINDS.filter((k) => wanted.includes(k)),
-    })),
-  ].sort((x, y) => y.at - x.at || (y.id < x.id ? -1 : y.id > x.id ? 1 : 0));
+  const rows: AuditRow[] = [];
+  for (const { handle, kinds } of auditSources(db, wanted)) {
+    rows.push(...(await page(handle, { ...query, kinds })));
+  }
+  rows.sort(newerFirst);
   const shown = rows.slice(0, limit);
   const last = shown.at(-1);
   return ok({
@@ -584,16 +611,7 @@ export async function exportAuditLog(
     to: Math.min(window.value.to, input.now),
     after,
   };
-  const sources = [
-    { handle: db as Db, kinds: REGIONAL_AUDIT_KINDS.filter((k) => wanted.includes(k)) },
-    { handle: db.global as Db, kinds: GLOBAL_AUDIT_KINDS.filter((k) => wanted.includes(k)) },
-  ];
-  const boundaries = await Promise.all(
-    sources.map(({ handle, kinds }) =>
-      boundary(handle, { ...query, kinds }, bounds.rowsPerDatabase),
-    ),
-  );
-  const stop = auditExportStop(boundaries);
+  const stop = await partStop(db, wanted, query, bounds.rowsPerDatabase);
   const format = input.format;
   return ok({
     format,
@@ -605,7 +623,11 @@ export async function exportAuditLog(
         const preamble = auditExportPreamble(format);
         if (preamble) yield preamble;
       }
-      for await (const rows of merged(sources, { ...query, until: stop }, bounds.pageSize)) {
+      for await (const rows of merged(
+        auditSources(db, wanted),
+        { ...query, until: stop },
+        bounds.pageSize,
+      )) {
         const events = await present(db, ownerId, rows);
         yield events.map((event) => auditExportLine(format, event)).join("");
       }
@@ -650,12 +672,33 @@ async function boundary(db: Db, query: PageQuery, count: number): Promise<AuditP
 }
 
 /**
+ * Where an export part stops (`auditExportStop`). With one database under both handles the second
+ * side is counted only down to the first one's position, because an older one never sets the
+ * stop: the same stop, without reading the rest of the window for the kinds an owner rarely has.
+ */
+async function partStop(
+  db: RegionalDb,
+  wanted: readonly AuditKind[],
+  query: PartQuery,
+  count: number,
+): Promise<AuditPosition | null> {
+  const [regional, global] = auditSides(db, wanted);
+  const of = ({ handle, kinds }: AuditSource, until: AuditPosition | null) =>
+    boundary(handle, { ...query, kinds, until }, count);
+  if (!sameDatabase(db)) {
+    return auditExportStop(await Promise.all([of(regional, null), of(global, null)]));
+  }
+  const first = await of(regional, null);
+  return auditExportStop([first, await of(global, first)]);
+}
+
+/**
  * The rows of both databases in one order, newest first, a page at a time: each database is
  * read `pageSize` rows at a time and only refilled when its rows are used up, so at most two
  * pages are held.
  */
 async function* merged(
-  sources: readonly { handle: Db; kinds: readonly AuditKind[] }[],
+  sources: readonly AuditSource[],
   query: PartQuery & { until: AuditPosition | null },
   pageSize: number,
 ): AsyncGenerator<AuditRow[]> {
