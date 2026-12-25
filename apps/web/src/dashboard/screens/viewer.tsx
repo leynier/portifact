@@ -1094,6 +1094,10 @@ function ReviewSession({
       setSelection({ ids: [id], fromFrame: false });
     }
   }, [threads.data]);
+  // The linked thread may be on a later page: once the reader chose another, it stays chosen.
+  useEffect(() => {
+    if (selection.ids.length > 0) pendingLink.current = undefined;
+  }, [selection]);
   // Changes start from the same selection as comments, or from the keyboard tools.
   // Only an explicit reviewer action can open an editor on a comment target.
   const [suggest, dispatchSuggest] = useReducer(suggestReducer, SUGGEST_OFF);
@@ -1132,9 +1136,20 @@ function ReviewSession({
   };
 
   const [filterState, setFilter] = useState<ThreadFilter>(ALL_THREADS);
-  // Numbers follow creation over every thread of the version, so filtering never renumbers.
-  const numbers = new Map((threads.data?.threads ?? []).map((thread, i) => [thread.id, i + 1]));
+  // Numbers follow creation over every thread of the version, so filtering never renumbers. Pages
+  // land in change order, so no thread has a number until the last one is here.
+  const complete = threads.data?.complete === true;
+  const numbers = new Map(
+    (complete ? (threads.data?.threads ?? []) : []).map((thread, i) => [thread.id, i + 1]),
+  );
+  // While pages load, the chosen author stays a choice even if none of theirs has landed yet.
+  const offeredAuthors = useRef<SelectOption[]>([]);
   const authors = authorOptions(t, threads.data?.threads ?? []);
+  const chosenAuthor = offeredAuthors.current.find((o) => o.value === filterState.author);
+  if (!complete && chosenAuthor && !authors.some((o) => o.value === chosenAuthor.value)) {
+    authors.push(chosenAuthor);
+  }
+  offeredAuthors.current = authors;
   // An author who has no thread in the chosen version any more stops filtering.
   const filter = authors.some((option) => option.value === filterState.author)
     ? filterState
@@ -1234,21 +1249,20 @@ function ReviewSession({
         dispatchSuggest({ type: "page-change" });
       },
       onStatus() {
-        // The page can forge a status: the API says what really holds for comments.
-        void threads.refetch();
+        // The page can forge a status: the API says what really holds for comments. It never
+        // interrupts pages still loading, or a page could keep the list from ever completing.
+        void threads.refetch({ cancelRefetch: threads.data?.complete !== false });
       },
       onSelect(ids) {
         // Only threads this panel shows count; the hook already dropped IDs never sent to the page.
-        const known = ids.filter(
-          (id) => numbers.has(id) && shown.some((thread) => thread.id === id),
-        );
+        const known = ids.filter((id) => shown.some((thread) => thread.id === id));
         if (known.length === 0) {
           setSelection((current) => (current.fromFrame ? NO_SELECTION : current));
           return;
         }
         setSelection({ ids: known, fromFrame: true });
         setSidebarOpen(true);
-        const list = known.map((id) => numbers.get(id)).join(", ");
+        const list = complete ? known.map((id) => numbers.get(id)).join(", ") : "none";
         // A polite announcement, not the toast: a click in the artifact must not cover the threads.
         setHint(
           known.length === 1
@@ -1947,7 +1961,11 @@ function ReviewSession({
         editor ? !minimized : sidebarOpen && !(suggest.mode === "structuring" && suggest.choosing)
       }
       onSidebar={editor ? (open) => setMinimized(!open) : setSidebarOpen}
-      openCount={data?.threads.filter((thread) => thread.current && thread.state === "open").length}
+      openCount={
+        complete
+          ? data?.threads.filter((thread) => thread.current && thread.state === "open").length
+          : undefined
+      }
     />
   );
 }
@@ -2583,6 +2601,7 @@ interface ThreadListProps {
   filtered: boolean;
   /** The reader can start a comment by selecting text: the empty list says so. */
   selectToStart: boolean;
+  /** Empty until every page has landed. */
   numbers: Map<string, number>;
   selection: ThreadSelection;
   resolutions: ReadonlyMap<string, { confidence: string }>;
@@ -2630,22 +2649,25 @@ function ThreadList({
     afterDelete.current = { deleted: id, next: next?.id ?? null };
   }, []);
   if (threads.isPending) return <LoadingState label={t("review.comments.loading")} />;
-  if (threads.isError && !threads.data) {
-    return (
-      <Callout
-        tone="error"
-        title={t("review.comments.error.title")}
-        icon={<CircleAlert className="size-5" />}
-        action={
-          <Button icon={<RefreshCw className="size-4" />} onClick={() => threads.refetch()}>
-            {t("action.retry")}
-          </Button>
-        }
-      >
-        {errorMessage(t, threads.error)}
-      </Callout>
-    );
-  }
+  const failed = (
+    <Callout
+      tone="error"
+      title={t("review.comments.error.title")}
+      icon={<CircleAlert className="size-5" />}
+      action={
+        <Button
+          icon={<RefreshCw className="size-4" />}
+          busy={threads.isFetching}
+          onClick={() => threads.refetch()}
+        >
+          {t("action.retry")}
+        </Button>
+      }
+    >
+      {errorMessage(t, threads.error)}
+    </Callout>
+  );
+  if (threads.isError && !threads.data) return failed;
   const data = threads.data;
   if (!data) return null;
   // Several threads chosen by one click in the artifact are shown together, first.
@@ -2657,12 +2679,16 @@ function ThreadList({
   const grouped = new Set(group.map((thread) => thread.id));
   const current = visible.findIndex((thread) => thread.id === selection.ids[0]);
   const step = (direction: number) => {
+    const last = visible.length - 1;
     const index =
       current < 0
         ? direction > 0
           ? 0
-          : visible.length - 1
-        : (current + direction + visible.length) % visible.length;
+          : last
+        : data.complete
+          ? (current + direction + visible.length) % visible.length
+          : // Going round would say the list ends here.
+            Math.min(last, Math.max(0, current + direction));
     const next = visible[index];
     if (!next) return;
     rest.onSelect(next.id, false);
@@ -2684,7 +2710,7 @@ function ThreadList({
       key={thread.id}
       artifactId={start.artifactId}
       thread={thread}
-      number={numbers.get(thread.id) ?? 0}
+      number={numbers.get(thread.id) ?? "none"}
       role={data.role}
       annotations={data.annotations}
       humanCheck={data.humanCheck}
@@ -2708,15 +2734,17 @@ function ThreadList({
   );
   return (
     <MinuteContext.Provider value={Math.floor(Date.now() / 60_000)}>
-      {threads.isError ? (
+      {threads.isError && data.complete ? (
         <p role="status" className="text-sm text-text-muted">
           {t("review.comments.refreshFailed")}
         </p>
       ) : null}
+      {threads.isError && !data.complete ? failed : null}
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
         <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
           {countMessage(t, {
             loading: threads.isPlaceholderData,
+            missing: data.complete ? null : threads.isError ? "stopped" : "loading",
             total: data.threads.length,
             shown: shown.length,
             filtered,
@@ -2725,7 +2753,7 @@ function ThreadList({
         </p>
         {visible.length > 1 ? (
           <div className="flex shrink-0 items-center gap-1">
-            {current >= 0 ? (
+            {current >= 0 && data.complete ? (
               <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
                 {current + 1} / {visible.length}
               </span>
@@ -2772,6 +2800,8 @@ function countMessage(
   t: T,
   state: {
     loading: boolean;
+    /** Why threads are missing from the list; the same words for every page, so read once. */
+    missing: "loading" | "stopped" | null;
     total: number;
     shown: number;
     filtered: boolean;
@@ -2779,6 +2809,7 @@ function countMessage(
   },
 ): string {
   if (state.loading) return t("review.comments.loading");
+  if (state.missing) return t(`review.comments.missing.${state.missing}`);
   if (state.total === 0)
     return t(state.selectToStart ? "review.comments.emptyStart" : "review.comments.empty");
   if (!state.filtered) return t("review.comments.count", { count: state.total });

@@ -12,6 +12,7 @@ import {
   type AccountSettings,
   type AccountSuspensionView,
   type AccountUsageView,
+  ANNOTATION_LIMITS,
   type AnnotationHistoryEntry,
   type AnnotationMessageView,
   type AnnotationRole,
@@ -2690,9 +2691,20 @@ function reviewRoute(
     if (store.mode === "off" && store.role !== "owner") {
       return Response.json({ error: { code: "forbidden", message: "x" } }, { status: 403 });
     }
-    const scoped = inVersion(store, url.searchParams.get("version") ?? "current");
+    const version = url.searchParams.get("version") ?? "current";
+    const scoped = inVersion(store, version);
     if (!scoped) return apiError("forbidden", 403);
+    // Pages like `listAnnotations`: in change order. After the first page `current` reads every
+    // version's threads and lists the others in `removed`; a version named by its ID only its own.
+    const limit = Number(url.searchParams.get("limit") ?? ANNOTATION_LIMITS.pageDefault);
+    if (!(limit >= 1 && limit <= ANNOTATION_LIMITS.pageMax)) return apiError("invalid_input", 400);
     const since = Number(url.searchParams.get("cursor") ?? 0);
+    const changed = store.threads
+      .filter((t) => t.seq > since && ((since > 0 && version === "current") || scoped(t)))
+      .sort((a, b) => a.seq - b.seq);
+    const page = changed.slice(0, limit);
+    const hasMore = changed.length > limit;
+    const upper = hasMore ? (page.at(-1)?.seq ?? since) : Math.max(since, store.seq);
     return Response.json({
       artifactId: id,
       annotations: store.mode,
@@ -2700,10 +2712,16 @@ function reviewRoute(
       role: store.role,
       commentScope: store.commentScope ?? "all",
       humanCheck: store.role === "participant" && (store.humanChecks ?? 0) > 0,
-      threads: store.threads.filter((t) => t.seq > since && scoped(t)).map(view),
-      removed: since > 0 ? store.deleted.filter((d) => d.seq > since).map((d) => d.id) : [],
-      cursor: String(store.seq),
-      hasMore: false,
+      threads: page.filter(scoped).map(view),
+      removed:
+        since > 0
+          ? [
+              ...page.filter((t) => !scoped(t)),
+              ...store.deleted.filter((d) => d.seq > since && d.seq <= upper),
+            ].map((gone) => gone.id)
+          : [],
+      cursor: String(upper),
+      hasMore,
     });
   }
   if (rest === "/history" && method === "GET") {

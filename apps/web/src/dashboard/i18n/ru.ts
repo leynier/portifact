@@ -1402,6 +1402,9 @@ export const ru = {
   "review.mode.locked.body": "Комментарии можно читать, но добавлять новые нельзя.",
   "review.comments.heading": "Комментарии",
   "review.comments.loading": "Загрузка комментариев",
+  "review.comments.missing.loading":
+    "Загружаются остальные комментарии. Ветки получат номера, когда загрузятся все.",
+  "review.comments.missing.stopped": "Показаны не все комментарии: загрузка прервалась.",
   "review.comments.error.title": "Не удалось загрузить комментарии",
   "review.comments.refreshFailed":
     "Не удалось обновить комментарии. Portifact скоро попробует снова.",
@@ -1532,9 +1535,10 @@ export const ru = {
     "Область {path}, по ширине от {left}% до {right}%, по высоте от {top}% до {bottom}%",
   "review.thread.imageUnchanged": "Изображение то же",
   "review.thread.imageChanged": "Изображение изменилось",
-  "review.thread.title": "Ветка {number}",
+  "review.thread.title": "{number, select, none {Ветка, пока без номера} other {Ветка {number}}}",
   "review.thread.titlePrefix": "Ветка ",
-  "review.thread.more": "Другие действия с веткой {number}",
+  "review.thread.more":
+    "{number, select, none {Другие действия с этой веткой} other {Другие действия с веткой {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Показать # комментарий} few {Показать # комментария} many {Показать # комментариев} other {Показать # комментария}}",
   "review.thread.hideMessages": "Свернуть комментарии",
@@ -1551,15 +1555,21 @@ export const ru = {
   "review.thread.reopen": "Открыть снова",
   "review.thread.reply": "Ответить",
   "review.thread.delete": "Удалить ветку",
-  "review.thread.resolvedDone": "Ветка {number} закрыта.",
-  "review.thread.reopenedDone": "Ветка {number} открыта снова.",
-  "review.thread.deletedDone": "Ветка {number} удалена.",
-  "review.thread.activated": "Выбрана ветка {number}.",
-  "review.thread.activatedMany": "Выбраны ветки {numbers}.",
+  "review.thread.resolvedDone":
+    "{number, select, none {Ветка закрыта.} other {Ветка {number} закрыта.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Ветка открыта снова.} other {Ветка {number} открыта снова.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Ветка удалена.} other {Ветка {number} удалена.}}",
+  "review.thread.activated":
+    "{number, select, none {Ветка выбрана.} other {Выбрана ветка {number}.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Выбрано несколько веток.} other {Выбраны ветки {numbers}.}}",
   "review.group.heading":
     "{count, plural, one {# ветка у текста, на который вы нажали} few {# ветки у текста, на который вы нажали} many {# веток у текста, на который вы нажали} other {# ветки у текста, на который вы нажали}}",
   "review.group.clear": "Показать все ветки",
-  "review.thread.confirmDelete.title": "Удалить ветку {number}?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {Удалить эту ветку?} other {Удалить ветку {number}?}}",
   "review.thread.confirmDelete.body":
     "Все сообщения в ней будут удалены для всех. Это действие нельзя отменить.",
   "review.thread.confirmDelete.confirm": "Удалить ветку",
@@ -1581,7 +1591,8 @@ export const ru = {
   "review.message.edited.done": "Сообщение изменено.",
   "review.message.editConflict":
     "Тем временем это сообщение изменили в другом месте. Показана последняя версия; измените её ещё раз.",
-  "review.reply.label": "Ответ в ветке {number}",
+  "review.reply.label":
+    "{number, select, none {Ответ в этой ветке} other {Ответ в ветке {number}}}",
   "review.reply.body": "Ответ",
   "review.reply.hint.owner":
     "Эту ветку начал владелец, поэтому ваш ответ увидят все, кто видит комментарии.",
@@ -3221,7 +3232,8 @@ export const ru = {
   "integrations.confirm.slackBody":
     "Bot token и signing secret удаляются из Portifact, и Portifact отзывает bot token в Slack. Удалите приложение и в Slack.",
   "issues.create": "Создать задачу",
-  "issues.dialog.title": "Создать задачу из ветки {number}",
+  "issues.dialog.title":
+    "{number, select, none {Создать задачу из этой ветки} other {Создать задачу из ветки {number}}}",
   "issues.dialog.close": "Закрыть",
   "issues.dialog.connection": "Подключение",
   "issues.dialog.target": "Репозиторий, команда или проект",

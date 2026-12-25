@@ -94,9 +94,9 @@ describe("dashboard API client", () => {
     expect(markdown.fileName).toBe("k7d2qm4xab-annotations.md");
     expect(await markdown.blob.text()).toBe("# Plan\n");
     expect(calls.map((c) => c.path)).toEqual([
-      "/api/v1/artifacts/k7d2qm4xab/annotations?version=all",
-      "/api/v1/artifacts/k7d2qm4xab/annotations?cursor=9&version=v1",
-      "/api/v1/artifacts/k7d2qm4xab/annotations",
+      "/api/v1/artifacts/k7d2qm4xab/annotations?limit=50&version=all",
+      "/api/v1/artifacts/k7d2qm4xab/annotations?limit=50&cursor=9&version=v1",
+      "/api/v1/artifacts/k7d2qm4xab/annotations?limit=50",
       "/api/v1/artifacts/k7d2qm4xab/annotations/export?format=json&version=all",
       "/api/v1/artifacts/k7d2qm4xab/annotations/export?format=markdown&version=current&state=open",
     ]);

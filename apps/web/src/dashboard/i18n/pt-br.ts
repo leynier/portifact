@@ -1390,6 +1390,9 @@ export const ptBR = {
   "review.mode.locked.body": "Você pode ler os comentários, mas não adicionar novos.",
   "review.comments.heading": "Comentários",
   "review.comments.loading": "Carregando comentários",
+  "review.comments.missing.loading":
+    "Carregando mais comentários. As conversas recebem seus números quando todas estiverem aqui.",
+  "review.comments.missing.stopped": "Faltam comentários: o carregamento parou antes do fim.",
   "review.comments.error.title": "Não foi possível carregar os comentários",
   "review.comments.refreshFailed":
     "Não foi possível atualizar os comentários. O Portifact tenta de novo em instantes.",
@@ -1522,9 +1525,11 @@ export const ptBR = {
     "Região de {path}, de {left}% a {right}% na largura, de {top}% a {bottom}% na altura",
   "review.thread.imageUnchanged": "Imagem igual",
   "review.thread.imageChanged": "Imagem alterada",
-  "review.thread.title": "Conversa {number}",
+  "review.thread.title":
+    "{number, select, none {Conversa, ainda sem número} other {Conversa {number}}}",
   "review.thread.titlePrefix": "Conversa ",
-  "review.thread.more": "Mais ações da conversa {number}",
+  "review.thread.more":
+    "{number, select, none {Mais ações desta conversa} other {Mais ações da conversa {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Mostrar o comentário} other {Mostrar os # comentários}}",
   "review.thread.hideMessages": "Recolher os comentários",
@@ -1540,15 +1545,21 @@ export const ptBR = {
   "review.thread.reopen": "Reabrir",
   "review.thread.reply": "Responder",
   "review.thread.delete": "Excluir conversa",
-  "review.thread.resolvedDone": "Conversa {number} resolvida.",
-  "review.thread.reopenedDone": "Conversa {number} reaberta.",
-  "review.thread.deletedDone": "Conversa {number} excluída.",
-  "review.thread.activated": "Conversa {number} selecionada.",
-  "review.thread.activatedMany": "Conversas {numbers} selecionadas.",
+  "review.thread.resolvedDone":
+    "{number, select, none {Conversa resolvida.} other {Conversa {number} resolvida.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Conversa reaberta.} other {Conversa {number} reaberta.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Conversa excluída.} other {Conversa {number} excluída.}}",
+  "review.thread.activated":
+    "{number, select, none {Conversa selecionada.} other {Conversa {number} selecionada.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Várias conversas selecionadas.} other {Conversas {numbers} selecionadas.}}",
   "review.group.heading":
     "{count, plural, one {# conversa no texto em que você clicou} other {# conversas no texto em que você clicou}}",
   "review.group.clear": "Mostrar todas as conversas",
-  "review.thread.confirmDelete.title": "Excluir a conversa {number}?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {Excluir esta conversa?} other {Excluir a conversa {number}?}}",
   "review.thread.confirmDelete.body":
     "Todas as mensagens dela são removidas para todos. Isso não pode ser desfeito.",
   "review.thread.confirmDelete.confirm": "Excluir conversa",
@@ -1570,7 +1581,8 @@ export const ptBR = {
   "review.message.edited.done": "Mensagem editada.",
   "review.message.editConflict":
     "Esta mensagem foi alterada em outro lugar enquanto isso. A versão mais recente está sendo exibida; edite-a de novo.",
-  "review.reply.label": "Responder à conversa {number}",
+  "review.reply.label":
+    "{number, select, none {Responder a esta conversa} other {Responder à conversa {number}}}",
   "review.reply.body": "Resposta",
   "review.reply.hint.owner":
     "O proprietário iniciou esta conversa, então todos que podem ver os comentários veem sua resposta.",
@@ -3196,7 +3208,8 @@ export const ptBR = {
   "integrations.confirm.slackBody":
     "O bot token e o signing secret são excluídos do Portifact, e o Portifact revoga o bot token no Slack. Exclua também o app no Slack.",
   "issues.create": "Criar issue",
-  "issues.dialog.title": "Criar uma issue a partir da conversa {number}",
+  "issues.dialog.title":
+    "{number, select, none {Criar uma issue a partir desta conversa} other {Criar uma issue a partir da conversa {number}}}",
   "issues.dialog.close": "Fechar",
   "issues.dialog.connection": "Conexão",
   "issues.dialog.target": "Repositório, equipe ou projeto",

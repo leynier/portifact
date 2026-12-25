@@ -1280,6 +1280,8 @@ export const zhCN = {
   "review.mode.locked.body": "你可以阅读评论，但不能添加新评论。",
   "review.comments.heading": "评论",
   "review.comments.loading": "正在加载评论",
+  "review.comments.missing.loading": "正在加载更多评论。全部加载后，讨论串会显示编号。",
+  "review.comments.missing.stopped": "部分评论缺失：加载在完成前中断。",
   "review.comments.error.title": "无法加载评论",
   "review.comments.refreshFailed": "无法刷新评论。Portifact 稍后会重试。",
   "review.comments.empty": "还没有评论。",
@@ -1393,9 +1395,10 @@ export const zhCN = {
   "review.target.region": "{path} 的区域，横向 {left}% 到 {right}%，纵向 {top}% 到 {bottom}%",
   "review.thread.imageUnchanged": "图片未变",
   "review.thread.imageChanged": "图片已更改",
-  "review.thread.title": "讨论串 {number}",
+  "review.thread.title": "{number, select, none {讨论串，尚未编号} other {讨论串 {number}}}",
   "review.thread.titlePrefix": "讨论串 ",
-  "review.thread.more": "讨论串 {number} 的更多操作",
+  "review.thread.more":
+    "{number, select, none {此讨论串的更多操作} other {讨论串 {number} 的更多操作}}",
   "review.thread.showMessages": "{count, plural, one {显示评论} other {显示 # 条评论}}",
   "review.thread.hideMessages": "收起评论",
   "review.thread.open": "未解决",
@@ -1410,15 +1413,21 @@ export const zhCN = {
   "review.thread.reopen": "重新打开",
   "review.thread.reply": "回复",
   "review.thread.delete": "删除讨论串",
-  "review.thread.resolvedDone": "讨论串 {number} 已解决。",
-  "review.thread.reopenedDone": "讨论串 {number} 已重新打开。",
-  "review.thread.deletedDone": "讨论串 {number} 已删除。",
-  "review.thread.activated": "已选中讨论串 {number}。",
-  "review.thread.activatedMany": "已选中讨论串 {numbers}。",
+  "review.thread.resolvedDone":
+    "{number, select, none {讨论串已解决。} other {讨论串 {number} 已解决。}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {讨论串已重新打开。} other {讨论串 {number} 已重新打开。}}",
+  "review.thread.deletedDone":
+    "{number, select, none {讨论串已删除。} other {讨论串 {number} 已删除。}}",
+  "review.thread.activated":
+    "{number, select, none {已选中讨论串。} other {已选中讨论串 {number}。}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {已选中多个讨论串。} other {已选中讨论串 {numbers}。}}",
   "review.group.heading":
     "{count, plural, one {你点击的文本上有 # 个讨论串} other {你点击的文本上有 # 个讨论串}}",
   "review.group.clear": "显示所有讨论串",
-  "review.thread.confirmDelete.title": "删除讨论串 {number}？",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {删除此讨论串？} other {删除讨论串 {number}？}}",
   "review.thread.confirmDelete.body": "其中的每条消息都会对所有人移除。此操作无法撤销。",
   "review.thread.confirmDelete.confirm": "删除讨论串",
   "review.thread.confirmDelete.cancel": "保留",
@@ -1438,7 +1447,7 @@ export const zhCN = {
   "review.message.editSave": "保存",
   "review.message.edited.done": "消息已编辑。",
   "review.message.editConflict": "此消息已在其他地方被更改。现在显示的是最新版本；请重新编辑。",
-  "review.reply.label": "回复讨论串 {number}",
+  "review.reply.label": "{number, select, none {回复此讨论串} other {回复讨论串 {number}}}",
   "review.reply.body": "回复",
   "review.reply.hint.owner": "此讨论串由所有者发起，因此所有能看到评论的人都能看到你的回复。",
   "review.reply.submit": "发表回复",
@@ -2905,7 +2914,8 @@ export const zhCN = {
   "integrations.confirm.slackBody":
     "bot token 和 signing secret 会从 Portifact 删除，Portifact 也会在 Slack 撤销该 bot token。请同时在 Slack 中删除该应用。",
   "issues.create": "创建 issue",
-  "issues.dialog.title": "从讨论串 {number} 创建 issue",
+  "issues.dialog.title":
+    "{number, select, none {从此讨论串创建 issue} other {从讨论串 {number} 创建 issue}}",
   "issues.dialog.close": "关闭",
   "issues.dialog.connection": "连接",
   "issues.dialog.target": "仓库、团队或项目",
