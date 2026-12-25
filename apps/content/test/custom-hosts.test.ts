@@ -271,6 +271,20 @@ describe("serving on a custom host", () => {
     }
   });
 
+  it("lets hashed files be used again for a minute as on `.dev`, and refuses them once detached", async () => {
+    const hostname = host();
+    await attach(hostname);
+    await run("UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'");
+    const file = () => send(`https://${hostname}/app-a1b2c3d4.js`, { headers: SUBRESOURCE });
+    expect((await file()).headers.get("cache-control")).toBe("private, max-age=60");
+    await run("UPDATE artifacts SET state = 'suspended' WHERE id = ?", ID);
+    expect((await file()).headers.get("cache-control")).toBe("no-store");
+    await run("UPDATE artifacts SET state = 'active' WHERE id = ?", ID);
+    await detach(hostname);
+    const gone = await file();
+    expect([gone.status, gone.headers.get("cache-control")]).toEqual([404, "no-store"]);
+  });
+
   it("follows a host that moved to another artifact on the first request after the move", async () => {
     const hostname = host();
     await attach(hostname);
