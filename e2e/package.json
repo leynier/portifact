@@ -22,6 +22,6 @@
     "@types/node": "catalog:",
     "axe-core": "catalog:",
     "typescript": "catalog:",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.176.2"
   }
 }
