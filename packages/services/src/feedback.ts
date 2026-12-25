@@ -320,27 +320,39 @@ export async function readActivity(
     .from(seen)
     .where(and(eq(seen.userId, actor.userId), eq(seen.spaceId, actor.ownerId)))
     .limit(1);
-  const threads = await db
-    .select({
-      artifactId: t.id,
-      name: t.name,
-      threadId: th.id,
-      path: th.path,
-      at: th.updatedAt,
-      state: th.suggestionState,
-      count: th.messageCount,
-    })
-    .from(th)
-    .innerJoin(t, eq(t.id, th.artifactId))
-    .where(
-      and(
-        visibleThreads(caller, input, true),
-        eq(t.state, "active"),
-        sql`${effectiveStateSql(now)} = 'active'`,
-      ),
-    )
-    .orderBy(desc(th.updatedAt), desc(th.id))
-    .limit(50);
+  // One bounded read per thread state, because the index orders by activity only within a state;
+  // together they hold the newest 50. A batch keeps them one round trip on one snapshot, and its
+  // rows are keyed by column name, so the two `id` columns need aliases.
+  const latest = (state: SQL) =>
+    db
+      .select({
+        artifactId: sql<string>`${t.id}`.as("activity_artifact_id"),
+        name: t.name,
+        threadId: sql<string>`${th.id}`.as("activity_thread_id"),
+        path: th.path,
+        at: th.updatedAt,
+        state: th.suggestionState,
+        count: th.messageCount,
+      })
+      .from(th)
+      .innerJoin(t, eq(t.id, th.artifactId))
+      .where(
+        and(
+          sql`${th.state} = ${state}`,
+          visibleThreads(caller, input, true),
+          eq(t.state, "active"),
+          sql`${effectiveStateSql(now)} = 'active'`,
+        ),
+      )
+      .orderBy(desc(th.updatedAt), desc(th.id))
+      .limit(50);
+  const [open, resolved] = await db.batch([
+    latest(literals(["open"])),
+    latest(literals(["resolved"])),
+  ]);
+  const threads = [...open, ...resolved]
+    .sort((a, b) => b.at - a.at || (a.threadId < b.threadId ? 1 : -1))
+    .slice(0, 50);
   const items: ActivityPage["items"] = threads.map(({ state, count, ...item }) => ({
     ...item,
     kind:
