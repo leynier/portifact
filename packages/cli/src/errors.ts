@@ -52,6 +52,8 @@ export class CliError extends Error {
   constructor(
     readonly code: CliErrorCode,
     message: string,
+    /** The API's `error.details`, when it sent some; never printed. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(plain(message));
     this.name = "CliError";

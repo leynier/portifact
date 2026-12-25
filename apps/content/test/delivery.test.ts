@@ -339,6 +339,159 @@ describe("artifact delivery", () => {
     }
   });
 
+  describe("reusing a public page's hashed files", () => {
+    const HASHED = "assets/index-a1b2c3d4.js";
+    const REUSED = "private, max-age=60";
+    const TAG = `"${sha("c")}"`;
+    const load = { "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "script" };
+    const run = (sql: string, ...values: unknown[]) =>
+      env.DB.prepare(sql)
+        .bind(...values)
+        .run();
+    const rename = (path: string, to: string) =>
+      run("UPDATE version_files SET path = ? WHERE path = ?", to, path);
+    const policy = async (headers: Record<string, string>, path = `/${HASHED}`, method = "GET") => {
+      const response = await get(path, { headers, method });
+      return [response.status, response.headers.get("cache-control")];
+    };
+
+    beforeEach(() => rename("assets/app.js", HASHED));
+
+    it("lets the page's own scripts, styles, fonts and images be used again for a minute", async () => {
+      for (const dest of ["script", "style", "font", "image"]) {
+        expect(await policy({ ...load, "Sec-Fetch-Dest": dest })).toEqual([200, REUSED]);
+      }
+      expect(await policy({ ...load, "If-None-Match": TAG })).toEqual([304, REUSED]);
+    });
+
+    it("keeps a held copy to the same kind of load of the same page, and to this browser", async () => {
+      const { headers } = await get(`/${HASHED}`, { headers: load });
+      // A typed address, a sibling artifact and a `fetch` send other values, so they ask again.
+      expect(headers.get("vary")).toBe("Sec-Fetch-Dest, Sec-Fetch-Mode, Sec-Fetch-Site");
+      for (const name of ["age", "expires", "set-cookie", "cdn-cache-control"]) {
+        expect(headers.get(name), name).toBeNull();
+      }
+    });
+
+    it("asks again for everything else", async () => {
+      for (const headers of [
+        {},
+        { ...load, "Sec-Fetch-Site": "same-site" },
+        { ...load, "Sec-Fetch-Site": "cross-site" },
+        { ...load, "Sec-Fetch-Site": "none" },
+        ...[
+          "document",
+          "iframe",
+          "object",
+          "empty",
+          "manifest",
+          "video",
+          "worker",
+          "serviceworker",
+        ].map((dest) => ({ ...load, "Sec-Fetch-Dest": dest })),
+      ]) {
+        expect(await policy(headers), JSON.stringify(headers)).toEqual([200, "no-cache"]);
+      }
+      expect(await policy(load, `/${HASHED}`, "HEAD")).toEqual([200, "no-cache"]);
+      expect(await policy(load, "/data.txt")).toEqual([200, "no-cache"]);
+      await rename("docs/index.html", "docs/page-a1b2c3d4.html");
+      expect(await policy(load, "/docs/page-a1b2c3d4.html")).toEqual([200, "no-cache"]);
+    });
+
+    it("asks again for ranges, whatever their answer", async () => {
+      const range = (value: string, more = {}) => policy({ ...load, Range: value, ...more });
+      expect(await range("bytes=0-3")).toEqual([206, "no-cache"]);
+      expect(await range("bytes=999-")).toEqual([416, "no-cache"]);
+      expect(await range("bytes=0-1,3-4")).toEqual([200, "no-cache"]);
+      expect(await range("bytes=0-3", { "If-Range": '"old"' })).toEqual([200, "no-cache"]);
+      expect(await range("bytes=0-3", { "If-None-Match": TAG })).toEqual([304, "no-cache"]);
+    });
+
+    it("never lets an answer that sets a cookie be used again", async () => {
+      // A cookie a sibling planted, which the answer expires.
+      const response = await get(`/${HASHED}`, {
+        headers: { ...load, Cookie: "__Secure-pf_read=planted" },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.getSetCookie()).not.toEqual([]);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+    });
+
+    it("never lets a refusal, an error or Portifact's own paths be used again", async () => {
+      const refused = async (headers = {}, path = `/${HASHED}`) => {
+        const [status, cache] = await policy({ ...load, ...headers }, path);
+        expect(cache, `${status} ${path}`).toBe("no-store");
+        return status;
+      };
+      expect(await refused({}, "/assets/gone-a1b2c3d4.js")).toBe(404);
+      expect(await refused({}, "/__portifact/index-a1b2c3d4.js")).toBe(404);
+      expect(await refused({ "Service-Worker": "script" })).toBe(403);
+      await env.ARTIFACTS.delete(`objects/u_owner/${sha("c")}`);
+      expect(await refused()).toBe(503);
+      const month = Date.UTC(2026, 10, 1);
+      await run(
+        "INSERT INTO traffic_counters (owner_id, cycle_start, requests, bytes, updated_at) VALUES ('u_owner', ?, 1000000000, 0, ?)",
+        month,
+        NOW,
+      );
+      expect(await refused()).toBe(429);
+      await run("DELETE FROM traffic_counters");
+    });
+
+    it("follows the access mode of the moment", async () => {
+      const become = (mode: string) => run("UPDATE artifacts SET access_mode = ?", mode);
+      for (const mode of ["restricted", "authenticated", "workspace", "domain"]) {
+        await become(mode);
+        expect(await policy(load), mode).toEqual([401, "no-store"]);
+        expect(await policy({ ...load, "If-None-Match": TAG }), mode).toEqual([401, "no-store"]);
+      }
+      await become("public");
+      expect(await policy(load)).toEqual([200, REUSED]);
+    });
+
+    // A page left open that needs the file every second, in a browser that follows the headers.
+    it.each([
+      ["suspended", "UPDATE artifacts SET state = 'suspended'"],
+      ["archived", "UPDATE artifacts SET state = 'archived'"],
+      ["deleted", "UPDATE artifacts SET state = 'purging'"],
+      ["made private", "UPDATE artifacts SET access_mode = 'restricted'"],
+    ])("holds a file less than a minute after the artifact is %s", async (_, change) => {
+      const longest = [];
+      for (const changedAt of [1, 59, 60, 61, 121]) {
+        await seed();
+        await rename("assets/app.js", HASHED);
+        let freshUntil = 0;
+        let tag: string | null = null;
+        let lastUse = 0;
+        const answers: number[] = [];
+        for (let second = 0; second < changedAt + 130; second++) {
+          if (second === changedAt) await run(change);
+          if (second < freshUntil) {
+            lastUse = second;
+            continue;
+          }
+          const headers = { ...load, ...(tag === null ? {} : { "If-None-Match": tag }) };
+          const response = await handle(
+            new Request(`${ORIGIN}/${HASHED}`, { headers }),
+            env,
+            NOW + second * 1000,
+          );
+          answers.push(response.status);
+          if (response.status >= 400) break;
+          lastUse = second;
+          tag = response.headers.get("etag") ?? tag;
+          const age = /^private, max-age=(\d+)$/.exec(response.headers.get("cache-control") ?? "");
+          freshUntil = second + Number(age?.[1] ?? 0);
+        }
+        // Renewed by a 304 each minute, then refused at the first question after the change.
+        expect(answers).toEqual([200, ...Array(Math.ceil(changedAt / 60) - 1).fill(304), 401]);
+        longest.push(lastUse - changedAt);
+      }
+      // The worst case is an answer in the second before the change.
+      expect(longest).toEqual([58, 0, -1, 58, 58]);
+    });
+  });
+
   it("keeps two artifacts' files apart when they share a path", async () => {
     const otherId = "p3n5wq7yzc";
     const otherPage = "<h1>Other</h1>";

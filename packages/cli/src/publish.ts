@@ -25,6 +25,7 @@ import type { Session } from "./session.ts";
 import { buildSourceManifest, type SourceManifest } from "./sources.ts";
 import { starSuggestion } from "./star.ts";
 import { uploadAll } from "./upload.ts";
+import { waitForUploadSlot } from "./upload-slots.ts";
 import { chosenWorkspace, workspaceQuery } from "./workspaces.ts";
 
 export interface PublishOptions extends OutputOptions {
@@ -272,17 +273,20 @@ async function sendVersion(
 ): Promise<Sent> {
   const ramp = new Ramp(session.runtime);
   const active = { ...session, runtime: ramp.runtime };
-  // One key for every attempt: a retry after a lost answer gets the same upload back.
-  const idempotencyKey = randomUUID();
-  const prepared = await withRetries(active, () =>
-    callApi(active, {
-      method: "POST",
-      path: `/publishes${artifactId ? "" : workspaceQuery(workspace)}`,
-      headers: { "idempotency-key": idempotencyKey },
-      body: request,
-      schema: PreparedPublish,
-    }),
-  );
+  const prepared = await waitForUploadSlot(io, active.runtime, () => {
+    // One key for every attempt: a retry after a lost answer gets the same upload back. A refusal
+    // is an answer, kept with its key, so asking again after one takes a new key.
+    const idempotencyKey = randomUUID();
+    return withRetries(active, () =>
+      callApi(active, {
+        method: "POST",
+        path: `/publishes${artifactId ? "" : workspaceQuery(workspace)}`,
+        headers: { "idempotency-key": idempotencyKey },
+        body: request,
+        schema: PreparedPublish,
+      }),
+    );
+  });
 
   const uploadBytes = prepared.uploads.reduce((sum, target) => sum + target.size, 0);
   io.stderr(

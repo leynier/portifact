@@ -117,6 +117,32 @@ describe("an artifact in the EU region", () => {
     expect(charges[0]?.charge.ownerId).toBe(OWNER);
   });
 
+  it("lets hashed files be used again for a minute, and refuses them at once when suspended", async () => {
+    await seedInEu();
+    const run = (query: string) => env.DB_EU?.prepare(query).bind(ID).run();
+    await eu()
+      .insert(schema.versionFiles)
+      .values({
+        versionId: `${ID}-v1`,
+        kind: "published",
+        path: "app-a1b2c3d4.js",
+        ownerId: OWNER,
+        sha256: HASH,
+        size: BODY.length,
+        contentType: "text/javascript",
+      });
+    const headers = { "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "script" };
+    const get = () =>
+      handle(new Request(`https://${ID}.portifact.dev/app-a1b2c3d4.js`, { headers }), env, NOW);
+    const file = await get();
+    expect([file.status, file.headers.get("cache-control")]).toEqual([200, "private, max-age=60"]);
+    // The isolate remembers the region and the plan, never the state.
+    await run("UPDATE artifacts SET state = 'suspended' WHERE id = ?");
+    const refused = await get();
+    expect([refused.status, refused.headers.get("cache-control")]).toEqual([401, "no-store"]);
+    await run("UPDATE artifacts SET state = 'active' WHERE id = ?");
+  });
+
   it("answers an ID the directory does not know exactly as with one region, and asks again only after a while", async () => {
     const request = () => new Request("https://zzzzzzzzzz.portifact.dev/");
     const first = counted();

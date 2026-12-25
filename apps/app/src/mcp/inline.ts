@@ -1,7 +1,12 @@
 // Inline publishing for MCP (plan sections 6 and 9). A remote server cannot read the client's
 // files, so a small document arrives in the tool call. It still goes through the same manifest,
 // reservation and commit as any upload: the Worker only stands in for the client's PUT.
-import { type ArtifactType, type ErrorCode, LIMITS } from "@portifact/contracts";
+import {
+  type ArtifactType,
+  type ErrorCode,
+  LIMITS,
+  type OpenUploadsDetails,
+} from "@portifact/contracts";
 import type { RegionalDb } from "@portifact/db";
 import {
   abortPublish,
@@ -9,8 +14,11 @@ import {
   commitPublish,
   preparePublish,
 } from "@portifact/services";
+import { refusalDetails } from "../api/http.ts";
 
-export type Outcome<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string };
+export type Outcome<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: ErrorCode; message: string; details?: OpenUploadsDetails | undefined };
 
 /** The single file an inline document becomes, by artifact type. */
 export const INLINE_FILES: Record<ArtifactType, { path: string; contentType: string }> = {
@@ -65,7 +73,10 @@ export async function publishInline(
     key: input.key,
     now: input.now,
   });
-  if (!prepared.ok) return prepared;
+  if (!prepared.ok) {
+    const { code, message } = prepared;
+    return { ok: false, code, message, details: refusalDetails(prepared) };
+  }
 
   const session = { userId: input.userId, sessionId: prepared.value.sessionId, now: input.now };
   try {

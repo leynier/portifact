@@ -58,6 +58,7 @@ import {
   reportUnreadablePolicy,
 } from "@portifact/services";
 import { type LogOpening, OpeningLog } from "./access-log.ts";
+import { ASSET_REUSE, reusableAsset } from "./asset-reuse.ts";
 import { type BudgetEnv, overTrafficLimit } from "./budget.ts";
 import { hintAgrees, isolateHosts, resolveCustomHost } from "./custom-hosts.ts";
 import { type DataContext, handleData, isDataPath, sessionRequest } from "./data.ts";
@@ -333,6 +334,10 @@ export async function handle(
   const clearing = stray ? [stray, ...injected] : injected;
   const answered = new Response(response.body, response);
   for (const cookie of clearing) answered.headers.append("Set-Cookie", cookie);
+  // An answer that sets a cookie is never one to use again.
+  if (answered.headers.has("Set-Cookie") && answered.headers.get("Cache-Control") === ASSET_REUSE) {
+    answered.headers.set("Cache-Control", "no-cache");
+  }
   // Whether a request opens the viewer, is served in review mode or may use a session depends
   // on its fetch metadata, so no cache may reuse one answer for another kind of request.
   answered.headers.append("Vary", FETCH_METADATA_VARY);
@@ -900,6 +905,11 @@ async function serveFile(
   const headers = contentHeaders(artifact, env, review, link);
   for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
   headers.set("Content-Type", file.contentType);
+  // Not on a custom host: a proxy the customer puts in front may lengthen what a browser keeps.
+  const open = artifact.accessMode === "public" && !review && !link && onDevHost;
+  if (open && role === "file" && !page && reusableAsset(request, file.path)) {
+    headers.set("Cache-Control", ASSET_REUSE);
+  }
   const inject = review && role !== "original" && file.contentType.startsWith("text/html");
   // Only the bridge is a script; the review tab's banner is markup and keeps the page's policy.
   const nonce =
