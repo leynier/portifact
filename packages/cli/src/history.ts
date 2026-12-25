@@ -2,11 +2,11 @@
 // repository, one commit and tag per version from the oldest to the newest (plan section 6,
 // "Historial como repo git"). It only composes the version list and the source downloads of the
 // API. Every path is checked with the manifest rules before anything is written, so nothing lands
-// inside `.git`. Each blob is downloaded once by SHA-256 and checked, then stored with git
-// plumbing (hash-object, update-index on a separate index file, commit-tree and one update-ref
-// transaction), which runs no hooks and no filters. The work tree is updated by `read-tree -u -m`,
-// which refuses to overwrite local changes or to write through a symbolic link.
-import { lstat, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+// inside `.git`. Each blob is downloaded once by SHA-256 and checked, then given to the one
+// `git fast-import` that stores every blob and commit, which runs no hooks and no filters and
+// leaves no ref. The work tree is updated by `read-tree -u -m`, which refuses to overwrite local
+// changes or to write through a symbolic link, and one update-ref transaction moves the branch.
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { DownloadLink, VersionDownload, VersionSummary } from "@portifact/contracts";
@@ -14,7 +14,8 @@ import { isGitSegment } from "@portifact/domain";
 import { parseArtifactId } from "./artifacts.ts";
 import { type OutputOptions, openSession, signedInPrincipal, writeJson } from "./commands.ts";
 import { CliError } from "./errors.ts";
-import type { Git, GitCallOptions } from "./git.ts";
+import { blobCommand, commitCommand, importEnd, parseMarks } from "./fast-import.ts";
+import type { Git, GitCallOptions, GitWriter } from "./git.ts";
 import { messages } from "./messages.ts";
 import {
   checkDownloadPaths,
@@ -122,9 +123,11 @@ export async function pullHistory(
     const emptyTree = await objectId(git, ["hash-object", "-w", "-t", "tree", "--stdin"], out, {
       input: Buffer.alloc(0),
     });
-    const blobs = await storeBlobs(io, session, git, out, artifactId, versions);
-    const base = previous ?? { head: undefined, tree: emptyTree };
-    committed = await commitVersions(git, out, versions, blobs, base, author);
+    committed = await importVersions(io, session, git, out, artifactId, versions, {
+      parent: previous?.head,
+      author,
+      emptyTree,
+    });
     await publishCommits(git, out, previous?.head ?? emptyTree, previous?.head, committed);
   } catch (error) {
     // The folder is new and only this command wrote to it, so nothing else is lost.
@@ -293,15 +296,104 @@ async function initHistory(git: Git, out: string, artifactId: string): Promise<v
   await must(git, ["config", "--local", ARTIFACT_KEY, artifactId], out);
 }
 
-/** Downloads every distinct blob once, checks it and stores it; resolves SHA-256 to Git IDs. */
-async function storeBlobs(
+interface ImportBase {
+  /** The commit the first new one follows; undefined in a new history. */
+  parent: string | undefined;
+  author: string;
+  emptyTree: string;
+}
+
+/**
+ * Stores every blob and commit with one `git fast-import`. Its branch is never written, so the
+ * repository's refs change only in `publishCommits`, whatever happens here.
+ */
+async function importVersions(
   io: Io,
   session: Session,
   git: Git,
   out: string,
   artifactId: string,
   versions: PendingVersion[],
-): Promise<Map<string, string>> {
+  base: ImportBase,
+): Promise<Committed[]> {
+  const scratch = await mkdtemp(join(tmpdir(), "portifact-history-"));
+  try {
+    const [, ident, encoding] = await Promise.all([
+      requireAcceptedPaths(git, out, join(scratch, "index"), versions, base.emptyTree),
+      authorIdent(git, out, base.author),
+      commitEncoding(git, out),
+    ]);
+    const marksFile = join(scratch, "marks");
+    const reports = new Set(await crashReports(out));
+    let firstCommit = 0;
+    try {
+      // --done: a stream cut short is an error, never a shorter history. --depth=0: consecutive
+      // blobs are unrelated files, so looking for differences between them only costs memory.
+      const args = ["fast-import", "--quiet", "--done", "--date-format=raw", "--depth=0"];
+      await must(git, [...args, `--export-marks=${marksFile}`], out, {
+        input: async (write) => {
+          try {
+            const blobs = await writeBlobs(io, session, artifactId, versions, write);
+            firstCommit = blobs.size + 1;
+            for (const [index, version] of versions.entries()) {
+              const seconds = Math.floor(Date.parse(version.summary.committedAt) / 1000);
+              await write(
+                commitCommand({
+                  mark: firstCommit + index,
+                  ident: `${ident} ${seconds} +0000`,
+                  encoding,
+                  message: commitMessage(version),
+                  parent: index === 0 ? base.parent : undefined,
+                  files:
+                    version.sources === "attached"
+                      ? version.download?.files.map(({ path, sha256 }) => ({
+                          path,
+                          mark: blobs.get(sha256) as number,
+                        }))
+                      : undefined,
+                }),
+              );
+            }
+          } finally {
+            // After a failed download too: git ends normally and only keeps blobs nothing uses.
+            await write(importEnd());
+          }
+        },
+      });
+    } catch (error) {
+      // A git that failed leaves a report of its last commands in `.git`.
+      for (const report of await crashReports(out)) {
+        if (!reports.has(report)) await rm(join(out, ".git", report), { force: true });
+      }
+      throw error;
+    }
+    const marks = parseMarks(await readFile(marksFile, "utf8"));
+    return versions.map((version, index) => {
+      const commit = marks.get(firstCommit + index);
+      if (commit === undefined) throw gitFailed("fast-import", out);
+      return { version, commit };
+    });
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+async function crashReports(out: string): Promise<string[]> {
+  const names = await readdir(join(out, ".git"));
+  return names.filter((name) => name.startsWith("fast_import_crash_"));
+}
+
+/**
+ * Downloads every distinct blob once, checks it and writes it to the import as soon as it is
+ * here, so only the downloads in flight are in memory; resolves SHA-256 to the blob's mark.
+ */
+async function writeBlobs(
+  io: Io,
+  session: Session,
+  artifactId: string,
+  versions: PendingVersion[],
+  write: GitWriter,
+): Promise<Map<string, number>> {
   const jobs = new Map<string, { versionId: string; link: DownloadLink }>();
   for (const { download } of versions) {
     if (!download) continue;
@@ -310,8 +402,9 @@ async function storeBlobs(
     }
   }
   const queue = [...jobs.values()];
-  const blobs = new Map<string, string>();
+  const marks = new Map<string, number>();
   let next = 0;
+  let done = 0;
   let failure: { error: unknown } | undefined;
   const worker = async () => {
     while (!failure && next < queue.length) {
@@ -334,11 +427,12 @@ async function storeBlobs(
             if (link && link.sha256 === job.link.sha256) job.link = link;
           },
         );
-        const blob = await objectId(git, ["hash-object", "-w", "--no-filters", "--stdin"], out, {
-          input: bytes,
-        });
-        blobs.set(job.link.sha256, blob);
-        io.stderr(`${messages.downloaded(blobs.size, queue.length)}\n`);
+        const mark = marks.size + 1;
+        marks.set(job.link.sha256, mark);
+        // The pieces are queued in one go, so another download's blob cannot land between them.
+        await Promise.all(blobCommand(mark, bytes).map(write));
+        done += 1;
+        io.stderr(`${messages.downloaded(done, queue.length)}\n`);
       } catch (error) {
         failure ??= { error };
       }
@@ -346,83 +440,56 @@ async function storeBlobs(
   };
   await Promise.all(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, queue.length) }, worker));
   if (failure) throw failure.error;
-  return blobs;
+  return marks;
 }
 
-async function commitVersions(
-  git: Git,
-  out: string,
-  versions: PendingVersion[],
-  blobs: Map<string, string>,
-  base: { head: string | undefined; tree: string },
-  author: string,
-): Promise<Committed[]> {
-  let tree = base.tree;
-  let parent = base.head;
-  const committed: Committed[] = [];
-  const scratch = await mkdtemp(join(tmpdir(), "portifact-history-"));
-  try {
-    for (const version of versions) {
-      if (version.download && version.sources === "attached") {
-        tree = await writeTree(
-          git,
-          out,
-          join(scratch, `index-${version.summary.number}`),
-          version.download,
-          blobs,
-        );
-      }
-      const date = `@${Math.floor(Date.parse(version.summary.committedAt) / 1000)} +0000`;
-      const env = {
-        GIT_AUTHOR_NAME: author,
-        GIT_AUTHOR_EMAIL: "",
-        GIT_AUTHOR_DATE: date,
-        GIT_COMMITTER_NAME: author,
-        GIT_COMMITTER_EMAIL: "",
-        GIT_COMMITTER_DATE: date,
-      };
-      const args = ["commit-tree", "--no-gpg-sign", tree];
-      if (parent) args.push("-p", parent);
-      args.push("-F", "-");
-      const commit = await objectId(git, args, out, {
-        input: Buffer.from(commitMessage(version), "utf8"),
-        env,
-      });
-      committed.push({ version, commit });
-      parent = commit;
-    }
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-  return committed;
-}
-
-/** The tree of one version's sources, built in a separate index so the repository's is untouched. */
-async function writeTree(
+/**
+ * Refuses the history when git would not take one of its paths. fast-import does not check them,
+ * so they go through a separate index, which does (with the repository's settings) and skips the
+ * ones it considers unsafe instead of failing. Each path gets a folder of its own there: a file
+ * of one version may be a folder in another.
+ */
+async function requireAcceptedPaths(
   git: Git,
   out: string,
   index: string,
-  download: VersionDownload,
-  blobs: Map<string, string>,
-): Promise<string> {
+  versions: PendingVersion[],
+  object: string,
+): Promise<void> {
+  const paths = new Set(versions.flatMap(({ download }) => download?.files ?? []).map(pathOf));
+  if (paths.size === 0) return;
+  const folder = (position: number) => `${String(position).padStart(7, "0")}/`;
+  const entries = [...paths].map((path, i) => `100644 ${object}\t${folder(i)}${path}\0`).join("");
   const env = { GIT_INDEX_FILE: index };
-  const entries = download.files
-    .map((file) => `100644 ${blobs.get(file.sha256)}\t${file.path}\0`)
-    .join("");
   await must(git, ["update-index", "--add", "-z", "--index-info"], out, {
     input: Buffer.from(entries, "utf8"),
     env,
   });
-  // git skips paths it considers unsafe instead of failing; every file must be in the tree.
   const listed = await git(["ls-files", "-z"], out, { env });
-  const count = listed.stdout.toString("utf8").split("\0").filter(Boolean).length;
-  if (listed.code !== 0 || count !== download.files.length) {
-    throw new CliError(
-      "server_error",
-      messages.errors.unsafePath(download.files[0]?.path ?? "", "refused by git"),
-    );
-  }
-  return objectId(git, ["write-tree"], out, { env });
+  const accepted = listed.stdout.toString("utf8").split("\0").filter(Boolean);
+  if (listed.code === 0 && accepted.length === paths.size) return;
+  const known = new Set(accepted);
+  const refused = [...paths].find((path, i) => !known.has(`${folder(i)}${path}`)) ?? "";
+  throw new CliError("server_error", messages.errors.unsafePath(refused, "refused by git"));
+}
+
+const pathOf = (file: DownloadLink) => file.path;
+
+/** `name <>` as git writes it in a commit: git drops some characters around names. */
+async function authorIdent(git: Git, out: string, author: string): Promise<string> {
+  const env = { GIT_AUTHOR_NAME: author, GIT_AUTHOR_EMAIL: "", GIT_AUTHOR_DATE: "@0 +0000" };
+  const ident = await must(git, ["var", "GIT_AUTHOR_IDENT"], out, { env });
+  const name = /^([^<>\n]* <>) 0 \+0000$/.exec(ident)?.[1];
+  if (name === undefined) throw gitFailed("var", out);
+  return name;
+}
+
+/** The encoding git would name in a commit: `i18n.commitEncoding`, unless it is UTF-8. */
+async function commitEncoding(git: Git, out: string): Promise<string | undefined> {
+  const encoding = await text(git, ["config", "--get", "i18n.commitEncoding"], out);
+  if (encoding === undefined || /^utf-?8$/i.test(encoding)) return undefined;
+  if (/[\r\n]/.test(encoding)) throw gitFailed("config", out);
+  return encoding;
 }
 
 export function commitMessage(version: PendingVersion): string {

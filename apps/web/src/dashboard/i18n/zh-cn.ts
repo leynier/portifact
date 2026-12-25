@@ -1425,6 +1425,7 @@ export const zhCN = {
     "{numbers, select, none {已选中多个讨论串。} other {已选中讨论串 {numbers}。}}",
   "review.group.heading":
     "{count, plural, one {你点击的文本上有 # 个讨论串} other {你点击的文本上有 # 个讨论串}}",
+  "review.group.headingPartial": "你点击的文本上的讨论串",
   "review.group.clear": "显示所有讨论串",
   "review.thread.confirmDelete.title":
     "{number, select, none {删除此讨论串？} other {删除讨论串 {number}？}}",

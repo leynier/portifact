@@ -1519,6 +1519,7 @@ export const en = {
     "{numbers, select, none {Several threads selected.} other {Threads {numbers} selected.}}",
   "review.group.heading":
     "{count, plural, one {# thread on the text you clicked} other {# threads on the text you clicked}}",
+  "review.group.headingPartial": "Threads on the text you clicked",
   "review.group.clear": "Show all threads",
   "review.thread.confirmDelete.title":
     "{number, select, none {Delete this thread?} other {Delete thread {number}?}}",

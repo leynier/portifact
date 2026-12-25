@@ -53,7 +53,7 @@ The Cloudflare Access application in front of it is configured in the Zero Trust
 
 ### Jobs Worker queue
 
-The `portifact-jobs` Worker produces to and consumes from the Cloudflare Queue `portifact-jobs` (`queues` in `apps/jobs/wrangler.jsonc`): its schedule relays pending rows of the transactional outbox to the queue and its consumer runs them (see "Maintenance and the outbox" in [operations.md](operations.md)). Wrangler does not create queues on deploy, and deploying a Worker bound to a missing queue fails, so the maintainer creates it once before the first release that ships the binding, with the deploy credentials:
+The `portifact-jobs` Worker produces to and consumes from the Cloudflare Queue `portifact-jobs` (`queues` in `apps/jobs/wrangler.jsonc`): its schedule relays pending rows of the transactional outbox to the queue and its consumer runs them (see "Maintenance and the outbox" in [operations.md](operations.md)). The `portifact-app` Worker only produces to it (`queues` in `apps/app/wrangler.jsonc`), to give a job someone waits for a head start; the schedule relays that row anyway, so either Worker works with an older version of the other, and an app Worker without the binding only starts those jobs up to a minute later. Wrangler does not create queues on deploy, and deploying a Worker bound to a missing queue fails, so the maintainer creates it once before the first release that ships the binding, with the deploy credentials:
 
 ```bash
 npx wrangler queues create portifact-jobs

@@ -1,12 +1,20 @@
 import { env } from "cloudflare:test";
 import type { JobMessage } from "@portifact/contracts";
 import { regionsFromEnv, schema } from "@portifact/db";
-import { and, eq, inArray, ne } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
 import { requestAccountDeletion } from "../src/account-data.ts";
 import { archiveArtifact, deleteArtifact } from "../src/lifecycle.ts";
 import { purgeArchived, releaseOrphans } from "../src/maintenance.ts";
-import { OUTBOX_INLINE_GRACE_MS, OUTBOX_REDELIVER_MS, relayOutbox, runJob } from "../src/outbox.ts";
+import {
+  acceptanceJobOf,
+  OUTBOX_INLINE_GRACE_MS,
+  OUTBOX_LEASE_MS,
+  OUTBOX_REDELIVER_MS,
+  relayNow,
+  relayOutbox,
+  runJob,
+} from "../src/outbox.ts";
 import { artifactRow, db, MINUTE, NOW, publishSite, session, sha256, user } from "./fixtures.ts";
 
 /** The value, or a failed test when it is missing. */
@@ -434,5 +442,140 @@ describe("relaying the outbox", () => {
     expect(await relayOutbox(db(), asQueue(queue), NOW, 2)).toEqual({ relayed: 160 });
     expect(await relayOutbox(db(), asQueue(queue), NOW)).toEqual({ relayed: 10 });
     expect(new Set(queue.sent.map((sent) => sent.id)).size).toBe(170);
+  });
+});
+
+describe("a head start for one job", () => {
+  const o = schema.outbox;
+  const artifactId = "head-start";
+  const mine = (attemptId = "att_1") => acceptanceJobOf("suggestion_accept", artifactId, attemptId);
+
+  async function acceptance(attemptId = "att_1", availableAt = NOW) {
+    const [row] = await db()
+      .insert(o)
+      .values({
+        topic: "suggestion_accept",
+        payload: { attemptId },
+        availableAt,
+        subject: artifactId,
+      })
+      .returning();
+    return must(row);
+  }
+  const rowOf = async (id: number) => must((await db().select().from(o).where(eq(o.id, id))).at(0));
+
+  /** The database, except that every update after the first `n` fails: the Worker died. */
+  function crashAfterUpdates(n: number) {
+    let updates = 0;
+    return new Proxy(db(), {
+      get(target, property, receiver) {
+        if (property === "update" && ++updates > n) throw new Error("worker crashed");
+        return Reflect.get(target, property, receiver);
+      },
+    });
+  }
+
+  beforeEach(async () => {
+    await db().delete(o);
+  });
+
+  it("sends only its own row, once, and the scheduled relay does not send it again", async () => {
+    const row = await acceptance();
+    const other = await acceptance("att_2");
+    const queue = fakeQueue();
+    expect(await relayNow(db(), asQueue(queue), mine(), NOW)).toEqual({ relayed: 1 });
+    expect(queue.sent).toEqual([{ id: row.id, topic: "suggestion_accept" }]);
+    expect(await rowOf(row.id)).toMatchObject({ dispatchedAt: NOW, attempts: 1 });
+    await relayOutbox(db(), asQueue(queue), NOW + MINUTE);
+    await relayOutbox(db(), asQueue(queue), NOW + OUTBOX_LEASE_MS);
+    expect(queue.sent.map((sent) => sent.id)).toEqual([row.id, other.id]);
+  });
+
+  it("names a region other than the default one", async () => {
+    const row = await acceptance();
+    const queue = fakeQueue();
+    await relayNow(db(), asQueue(queue), mine(), NOW, "eu");
+    expect(queue.sent).toEqual([{ id: row.id, topic: "suggestion_accept", region: "eu" }]);
+  });
+
+  it("sends a row once when two head starts race for it", async () => {
+    await acceptance();
+    const queue = fakeQueue();
+    await Promise.all([1, 2, 3].map(() => relayNow(db(), asQueue(queue), mine(), NOW)));
+    expect(queue.sent).toHaveLength(1);
+  });
+
+  it("does nothing for a row withdrawn, not visible yet, not due or already sent", async () => {
+    const queue = fakeQueue();
+    expect(await relayNow(db(), asQueue(queue), mine(), NOW)).toEqual({ relayed: 0 });
+    const later = await acceptance("att_1", NOW + 1);
+    expect(await relayNow(db(), asQueue(queue), mine(), NOW)).toEqual({ relayed: 0 });
+    expect((await rowOf(later.id)).dispatchedAt).toBeNull();
+    await relayOutbox(db(), asQueue(queue), NOW + MINUTE);
+    expect(await relayNow(db(), asQueue(queue), mine(), NOW + MINUTE)).toEqual({ relayed: 0 });
+    expect(queue.sent).toHaveLength(1);
+  });
+
+  it("gives the row back when the queue refuses it, so the next relay sends it", async () => {
+    const row = await acceptance();
+    const queue = fakeQueue();
+    queue.failing = true;
+    await expect(relayNow(db(), asQueue(queue), mine(), NOW)).rejects.toThrow("queue unavailable");
+    expect(await rowOf(row.id)).toMatchObject({ dispatchedAt: null, attempts: 0 });
+    queue.failing = false;
+    expect(await relayOutbox(db(), asQueue(queue), NOW)).toEqual({ relayed: 1 });
+  });
+
+  it.each([
+    ["before the send", true, 0],
+    ["between the send and the mark", false, 1],
+  ])("is sent again after the lease when the Worker dies %s", async (_, failing, sent) => {
+    const row = await acceptance();
+    const queue = fakeQueue();
+    queue.failing = failing;
+    await expect(
+      relayNow(crashAfterUpdates(1) as ReturnType<typeof db>, asQueue(queue), mine(), NOW),
+    ).rejects.toThrow("worker crashed");
+    expect(queue.sent).toHaveLength(sent);
+    queue.failing = false;
+    const relay = (at: number) => relayOutbox(db(), asQueue(queue), at);
+    expect(await relay(NOW + OUTBOX_LEASE_MS - 1)).toEqual({ relayed: 0 });
+    expect(await relay(NOW + OUTBOX_LEASE_MS)).toEqual({ relayed: 1 });
+    expect(queue.sent.at(-1)?.id).toBe(row.id);
+  });
+
+  it("leaves a row its job already moved to a later time", async () => {
+    const row = await acceptance();
+    const queue = {
+      async sendBatch() {
+        await db()
+          .update(o)
+          .set({ dispatchedAt: null, availableAt: NOW + MINUTE })
+          .where(eq(o.id, row.id));
+      },
+    } as unknown as Queue<JobMessage>;
+    await relayNow(db(), queue, mine(), NOW);
+    expect(await rowOf(row.id)).toMatchObject({ dispatchedAt: null, availableAt: NOW + MINUTE });
+  });
+
+  it("takes at most one page of a burst and reads one job through its subject", async () => {
+    await env.DB.prepare(
+      `with recursive n(i) as (select 1 union all select i + 1 from n where i < 1000)
+       insert into outbox (topic, payload, available_at, attempts, created_at, subject)
+       select 'purge_artifact', '{}', ?, 0, ?, 'a' || i from n`,
+    )
+      .bind(NOW, NOW)
+      .run();
+    const row = await acceptance();
+    const queue = fakeQueue();
+    await relayNow(db(), asQueue(queue), mine(), NOW);
+    expect(queue.sent.map((sent) => sent.id)).toEqual([row.id]);
+    const all: SQL = sql`${o.topic} = 'purge_artifact'`;
+    expect(await relayNow(db(), asQueue(queue), all, NOW)).toEqual({ relayed: 80 });
+
+    const plan = await db().all<{ detail: string }>(
+      sql`explain query plan select id from ${o} where ${mine()} and ${o.availableAt} <= ${NOW} and ${o.dispatchedAt} is null order by ${o.id} limit 80`,
+    );
+    expect(plan.map((step) => step.detail).join()).toContain("outbox_subject_idx (topic=? AND");
   });
 });
