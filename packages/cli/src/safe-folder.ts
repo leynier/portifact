@@ -113,6 +113,12 @@ export class SafeFolder {
     return (await digest(target)) === sha256;
   }
 
+  /** The size of the regular file at `segments` (never through a link), or null without one. */
+  async sizeOf(segments: readonly string[]): Promise<number | null> {
+    const target = await this.file(segments);
+    return target === null ? null : (await lstat(target)).size;
+  }
+
   /** Removes the regular file at `segments` if there is one (never through a link). */
   async remove(segments: readonly string[]): Promise<void> {
     const target = await this.file(segments);

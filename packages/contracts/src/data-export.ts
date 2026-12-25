@@ -224,6 +224,16 @@ export const ExportManifest = z.strictObject({
       id: ArtifactId,
       name: z.string(),
       versions: z.array(ExportedVersion),
+      /** Versions that stopped being kept while the export ran; the artifact is still there. */
+      skippedVersions: z
+        .array(
+          z.strictObject({
+            id: z.string().min(1),
+            number: z.number().int().min(1),
+            skipped: ExportSkipReason,
+          }),
+        )
+        .optional(),
       accessLog: ExportedLog,
       /** `records.json`: settings, access, share links, review, analytics, comments and history. */
       records: ExportedRecordFile,
@@ -243,7 +253,8 @@ export const ExportManifest = z.strictObject({
     bytes: z.number().int().nonnegative(),
   }),
   /**
-   * False when a part must be fetched later (the run exited 8): the next run resumes this export
+   * False when a part must be fetched later, or the last check found something neither written nor
+   * skipped with a reason (the run exited 8): the next run resumes this export
    * and keeps the records it already wrote. True closes the export: the next run reads them again.
    */
   complete: z.boolean(),
