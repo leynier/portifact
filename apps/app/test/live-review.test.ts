@@ -183,6 +183,121 @@ describe("live review", () => {
     expect(await closed).toBe(4001);
   });
 
+  describe("renewals", () => {
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    // The messages of the last step have arrived; far below the time a renewal may take.
+    const arrived = () => sleep(200);
+
+    async function room() {
+      if (!env.REVIEW_ROOMS) throw Error("Missing room binding");
+      const stub = roomFor(env.REVIEW_ROOMS, crypto.randomUUID(), "default");
+      const join = async (user: string) => {
+        const response = await stub.fetch("https://room/join", {
+          headers: {
+            Upgrade: "websocket",
+            "X-Guest": JSON.stringify({ user, workspace: "ws", name: user }),
+          },
+        });
+        const socket = response.webSocket;
+        if (!socket) throw Error("Missing socket");
+        const heard: LiveReviewEvent[] = [];
+        const closed: number[] = [];
+        socket.addEventListener("message", (event) => {
+          heard.push(LiveReviewEvent.parse(JSON.parse(String(event.data))));
+        });
+        socket.addEventListener("close", (event) => {
+          closed.push(event.code);
+          // A browser answers the close; this runtime leaves it to the code.
+          socket.close(event.code);
+        });
+        socket.accept();
+        return { socket, closed, take: () => heard.splice(0) };
+      };
+      /** Rewrites what the room keeps about these readers, then runs its alarm. */
+      const alarm = async (users: string[], change: Record<string, number>) => {
+        await runInDurableObject(stub, (_, ctx) => {
+          for (const peer of ctx.getWebSockets()) {
+            const guest = peer.deserializeAttachment();
+            if (users.includes(guest.user)) peer.serializeAttachment({ ...guest, ...change });
+          }
+        });
+        expect(await runDurableObjectAlarm(stub)).toBe(true);
+        await arrived();
+      };
+      const readers = [await join("Ada"), await join("Ben"), await join("Cleo")] as const;
+      await arrived();
+      for (const reader of readers) reader.take();
+      return { stub, join, alarm, readers };
+    }
+    const roster = (...names: string[]) => ({
+      kind: "presence",
+      count: names.length,
+      member: true,
+      people: names.map((name) => ({ name, typing: false })),
+    });
+
+    it("greets a renewed reader at once and tells the others nothing", async () => {
+      const { join, alarm, readers } = await room();
+      const [ada, ben, cleo] = readers;
+      await alarm(["Cleo"], { expires: 0 });
+      expect(cleo.closed).toEqual([4001]);
+      const again = await join("Cleo");
+      await arrived();
+      expect(again.take()).toEqual([roster("Ada", "Ben", "Cleo")]);
+      await sleep(2200);
+      expect([ada.take(), ben.take(), again.take()]).toEqual([[], [], []]);
+    });
+
+    it("shows the same names in the same order whoever renews, above the cap too", async () => {
+      const { join, alarm, readers } = await room();
+      const more = [];
+      for (let i = 10; i < 10 + LIVE_REVIEW.names; i++) more.push(await join(`Reader ${i}`));
+      await arrived();
+      const [ada] = readers;
+      const before = ada.take().at(-1);
+      await alarm(["Ben", "Reader 21"], { expires: 0 });
+      await join("Reader 21");
+      const ben = await join("Ben");
+      await sleep(2200);
+      expect(ada.take()).toEqual([]);
+      expect(ben.take().at(-1)).toEqual(before);
+    });
+
+    it("tells the others once when a reader does not renew, and at once when one leaves", async () => {
+      const { alarm, readers } = await room();
+      const [ada, ben, cleo] = readers;
+      await alarm(["Cleo"], { expires: 0 });
+      expect([ada.take(), ben.take()]).toEqual([[], []]);
+      await sleep(2200);
+      expect([ada.take(), ben.take()]).toEqual([[roster("Ada", "Ben")], [roster("Ada", "Ben")]]);
+      ben.socket.close();
+      await arrived();
+      expect(ada.take()).toEqual([roster("Ada")]);
+      expect(cleo.take()).toEqual([]);
+    });
+
+    it("never holds back typing, review signals or publications during a renewal", async () => {
+      const { stub, alarm, readers } = await room();
+      const [ada, ben] = readers;
+      await alarm(["Cleo"], { expires: 0 });
+      ada.socket.send("typing");
+      await arrived();
+      const typing = { people: [{ name: "Ada", typing: true }, { name: "Ben" }] };
+      expect(ben.take()).toMatchObject([typing]);
+      await alarm(["Ada"], { typingUntil: 1 });
+      expect(ben.take()).toEqual([roster("Ada", "Ben")]);
+      for (const signal of ["refresh", "refresh", "publication", "publication"])
+        await stub.fetch(`https://room/${signal}`, { method: "POST" });
+      await arrived();
+      expect(ben.take().map((event) => event.kind)).toEqual([
+        "refresh",
+        "refresh",
+        "publication",
+        "publication",
+      ]);
+    });
+  });
+
   it("caps the named roster independently of the reader count and drops a failed peer", async () => {
     if (!env.REVIEW_ROOMS) throw Error("Missing room binding");
     const room = roomFor(env.REVIEW_ROOMS, crypto.randomUUID(), "default");
