@@ -6,6 +6,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ExportManifest } from "@portifact/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FEW_CONNECTIONS_ENV } from "./ramp.ts";
 import { READS_AT_ONCE } from "./reads.ts";
 import { SafeFolder } from "./safe-folder.ts";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
@@ -118,6 +119,21 @@ describe("portifact export side by side", () => {
     expect(peak("downloads")).toBeGreaterThan(TRANSFER_LIMITS.anySize);
     expect(peak("downloads")).toBeLessThanOrEqual(TRANSFER_LIMITS.small);
     expect((await manifestOf(out)).totals.artifacts).toBe(artifacts.length);
+  });
+
+  it(`does one thing after another with ${FEW_CONNECTIONS_ENV}`, async () => {
+    const artifacts = seed(6, 2, 9);
+    h.runtime.env = { ...h.runtime.env, [FEW_CONNECTIONS_ENV]: "1" };
+    const seen = watch();
+    const out = join(h.workspace, "export");
+    expect((await h.invoke("export", out)).code).toBe(0);
+    // An artifact's files a few at a time, then the parts of its records side by side.
+    expect(Math.max(...seen.map((sent) => sent.downloads))).toBe(TRANSFER_LIMITS.anySize);
+    expect(seen.filter((sent) => sent.downloads > 0 && sent.reads > 0)).toEqual([]);
+    const links = server.requests.flatMap(
+      (r) => /artifacts\/(\w+)\/versions\/\w+\/download/.exec(r.path)?.[1] ?? [],
+    );
+    expect(links.filter((id, i) => id !== links[i - 1])).toHaveLength(artifacts.length);
   });
 
   it("does not take a slow disk for a network without answer", async () => {

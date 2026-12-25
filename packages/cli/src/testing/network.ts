@@ -5,44 +5,36 @@ import type { Harness } from "./harness.ts";
 /** Real time to let the CLI ask for what it wants next. Longer or shorter changes no outcome. */
 const QUIET_MS = 5;
 
-/** What every answer takes on the CLI's clock. */
+/** What an answer takes on the CLI's clock, unless the test says otherwise. */
 export const ROUND_TRIP_MS = 100;
 
+/** Whether a file operation is under way: the CLI goes on after it, so time waits for it too. */
+const atTheDisk = () => process.getActiveResourcesInfo().some((name) => /^(FS|File)/.test(name));
+
 export interface Network {
-  /** Runs `ask` in the next round trip, beside whatever else was asked by then. */
-  answer<T>(ask: () => Promise<T>): Promise<T>;
+  /** Runs `ask` once its time passed, beside whatever else is due by then. */
+  answer<T>(ask: () => Promise<T>, ms?: number): Promise<T>;
 }
 
 /**
- * Time passes only here: by one round trip once the answers of the last one have all arrived, or
- * up to the next timer when nothing is on its way, as while the CLI waits for a dead connection.
+ * Time passes only here: up to the next answer or timer, once everything that was due before has
+ * arrived and is on disk.
  */
 export function networkOf(h: Harness): Network {
-  const asked: (() => void)[] = [];
-  const timers = new Set<{ at: number; run: () => void }>();
-  let elapsed = 0;
+  const due = new Set<{ at: number; run: () => void }>();
   let arriving = 0;
   let scheduled = false;
 
-  const pass = (ms: number) => {
-    elapsed += ms;
-    h.advance(ms);
-    for (const timer of [...timers]) {
-      if (timer.at <= elapsed && timers.delete(timer)) timer.run();
-    }
-  };
   const step = () => {
     scheduled = false;
-    if (arriving > 0) return;
-    if (asked.length > 0) {
-      const round = asked.splice(0);
-      arriving = round.length;
-      pass(ROUND_TRIP_MS);
-      for (const start of round) start();
-    } else if (timers.size > 0) {
-      pass(Math.min(...[...timers].map((timer) => timer.at)) - elapsed);
-      next();
+    if (arriving > 0 || due.size === 0) return;
+    if (atTheDisk()) return next();
+    const at = Math.min(...[...due].map((event) => event.at));
+    h.advance(Math.max(0, at - h.runtime.now()));
+    for (const event of [...due]) {
+      if (event.at <= at && due.delete(event)) event.run();
     }
+    next();
   };
   const next = () => {
     if (scheduled) return;
@@ -51,16 +43,18 @@ export function networkOf(h: Harness): Network {
   };
 
   h.runtime.after = (ms, run) => {
-    const timer = { at: elapsed + ms, run };
-    timers.add(timer);
+    const event = { at: h.runtime.now() + ms, run };
+    due.add(event);
     next();
-    return () => void timers.delete(timer);
+    return () => void due.delete(event);
   };
   return {
-    async answer(ask) {
+    async answer(ask, ms = ROUND_TRIP_MS) {
       await new Promise<void>((start) => {
-        asked.push(start);
-        next();
+        h.runtime.after(ms, () => {
+          arriving += 1;
+          start();
+        });
       });
       try {
         return await ask();
@@ -70,4 +64,40 @@ export function networkOf(h: Harness): Network {
       }
     },
   };
+}
+
+export interface Connection {
+  host: string;
+  busy: boolean;
+  /** An answer came through it. */
+  used: boolean;
+}
+
+/**
+ * The connections as Bun's client keeps them: a request takes an idle one to its host or opens one,
+ * and it stays open after the answer, unless the request asked to close it or was cut off. (Tests
+ * run on Node, whose client opens more than there are requests.)
+ */
+export class Connections {
+  readonly #open: Connection[] = [];
+
+  take(host: string): Connection {
+    let connection = this.#open.findLast((other) => other.host === host && !other.busy);
+    if (!connection) {
+      connection = { host, busy: true, used: false };
+      this.#open.push(connection);
+    }
+    connection.busy = true;
+    return connection;
+  }
+
+  /** How many that are open came before it: the first ones are those a network goes on answering. */
+  before(connection: Connection): number {
+    return this.#open.indexOf(connection);
+  }
+
+  close(connection: Connection): void {
+    const index = this.#open.indexOf(connection);
+    if (index !== -1) this.#open.splice(index, 1);
+  }
 }

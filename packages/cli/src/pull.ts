@@ -83,7 +83,7 @@ export async function pull(io: Io, runtime: Runtime, id: string, options: PullOp
     // The folder is new and only this command wrote to it, so nothing else is lost.
     await rm(out, { recursive: true, force: true });
     io.stderr(`${messages.errors.pullCleanedUp(out)}\n`);
-    throw error;
+    throw ramp.explained(error);
   }
 
   const files = downloads.flatMap((download) =>

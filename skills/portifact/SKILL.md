@@ -299,6 +299,8 @@ With `--json`, the result is one JSON object on stdout, and a failure is `{"erro
 | 9         | The account has not accepted the current terms (`terms_not_accepted`): the message says to open the dashboard and select Agree and continue; reading and downloading keep working until then |
 | 130, 143  | Stopped by Ctrl-C (SIGINT) or `kill` (SIGTERM); `portifact export` removes its lock first, so running it again resumes |
 
+Only in versions whose `--help` mentions `PORTIFACT_FEW_CONNECTIONS`: `publish`, `pull` and `export` open more connections while the network takes them. If one stalls for minutes, or fails with `network_error`, `upload_failed` or `download_failed` more than once, run it again with `PORTIFACT_FEW_CONNECTIONS=1` in its environment: it opens fewer and takes longer. Some proxies, VPNs and routers take only a few. Do not set it otherwise.
+
 ## Choosing the CLI or MCP
 
 - Use the CLI for local files, folders, ZIP archives, large uploads and scripting. Prefer `--json` output when parsing results.

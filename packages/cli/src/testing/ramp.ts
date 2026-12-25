@@ -3,7 +3,7 @@ import { after, type Runtime } from "../runtime.ts";
 
 /** The parts of a runtime a ramp needs. */
 export function rampRuntime(parts: Partial<Runtime> & Pick<Runtime, "now">): Runtime {
-  return { sleep: async () => {}, after, ...parts } as Runtime;
+  return { env: {}, sleep: async () => {}, after, ...parts } as Runtime;
 }
 
 /** A ramp whose network already took every extra it was asked for. */

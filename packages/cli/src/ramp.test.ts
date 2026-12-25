@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EXTRAS, Ramp, type Sending, StartOver, type Turn } from "./ramp.ts";
+import { CliError } from "./errors.ts";
+import { EXTRAS, FEW_CONNECTIONS_ENV, Ramp, type Sending, StartOver, type Turn } from "./ramp.ts";
 import { after, type WhenUnanswered } from "./runtime.ts";
 import { rampRuntime } from "./testing/ramp.ts";
 
@@ -236,6 +237,32 @@ describe("Ramp", () => {
       expect([...(await answer)]).toEqual([1, 2, 3]);
     });
 
+    it("goes on waiting for a small file while its bytes keep coming", async () => {
+      ramp.widened = true;
+      let cut = false;
+      const answer = ramp.begin().request(
+        ({ body, signal }) => {
+          signal.addEventListener("abort", () => {
+            cut = true;
+          });
+          let sent = 0;
+          const slow = new ReadableStream<Uint8Array>({
+            async pull(stream) {
+              await new Promise((resolve) => setTimeout(resolve, 900));
+              sent += 1;
+              stream.enqueue(new Uint8Array([sent]));
+              if (sent === 10) stream.close();
+            },
+          });
+          return body(new Response(slow));
+        },
+        { bytes: 10 },
+      );
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect([...(await answer)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(cut).toBe(false);
+    });
+
     it("gives a large file more time, counted from its last byte, and an upload by the speed so far", async () => {
       for (let i = 0; i < 12; i++) round();
       fill();
@@ -387,6 +414,55 @@ describe("Ramp", () => {
       expect(answer?.status).toBe(status);
       expect(ramp.narrowed).toBe(true);
     });
+  });
+
+  it(`adds nothing, times nothing and leaves API calls alone with ${FEW_CONNECTIONS_ENV}`, async () => {
+    let timers = 0;
+    const after = () => {
+      timers += 1;
+      return () => {};
+    };
+    const runtime = rampRuntime({ now: () => now, after, env: { [FEW_CONNECTIONS_ENV]: "1" } });
+    ramp = new Ramp(runtime);
+    ramp.extras = () => Math.max(0, count - LANES);
+    ramp.expected = 10_000;
+    expect(ramp.runtime).toBe(runtime);
+    for (let i = 0; i < 12; i++) expect(round()).toBe(LANES);
+    const headers = await ramp.begin().request(async (how) => how.headers);
+    expect(headers).toEqual({});
+    expect(timers).toBe(0);
+  });
+
+  it("names the way to do without extras only when they may be why the network failed", () => {
+    const failure = new CliError("download_failed", "Could not download a.txt.", { reason: "x" });
+    expect(ramp.explained(failure)).toBe(failure);
+    ramp.widened = true;
+    const told = ramp.explained(failure) as CliError;
+    expect(told.message).toContain("Could not download a.txt. ");
+    expect(told.message).toContain(`${FEW_CONNECTIONS_ENV}=1`);
+    expect([told.code, told.details]).toEqual(["download_failed", { reason: "x" }]);
+    for (const other of [new CliError("not_found", "Gone."), new Error("a bug")]) {
+      expect(ramp.explained(other)).toBe(other);
+    }
+  });
+
+  it("does not count a connection the extras left behind as a file's attempt", async () => {
+    const waits: number[] = [];
+    ramp = new Ramp(rampRuntime({ now: () => now, sleep: async (ms) => void waits.push(ms) }));
+    ramp.extras = () => Math.max(0, count - LANES);
+    ramp.expected = 10_000;
+    for (let i = 0; i < 12; i++) round();
+    // Its failure ends the extras; their twelve connections, less this one, stay open.
+    await expect((ramp.begin() as Turn).retry(0)).rejects.toBeInstanceOf(StartOver);
+    const left = Math.max(...EXTRAS) - 1;
+    const turn = ramp.begin();
+    // A refusal is an answer, so it is no such connection.
+    expect(await turn.retry(503)).toBe(true);
+    expect(waits).toEqual([1_000]);
+    for (let i = 0; i < left; i++) expect(await turn.retry(0)).toBe(true);
+    expect(waits).toEqual([1_000]);
+    expect([await turn.retry(0), await turn.retry(0)]).toEqual([true, false]);
+    expect(waits).toEqual([1_000, 2_000]);
   });
 
   it("closes nothing in a run that never had extras", async () => {

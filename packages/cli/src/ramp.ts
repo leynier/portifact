@@ -5,8 +5,22 @@
 // first failure of any kind; and what failed or got no answer beside them starts over in the old
 // lanes with all its attempts. Such a network costs at most a few files sent twice.
 import { RETRY_ATTEMPTS, RETRY_BASE_MS } from "./api.ts";
-import { Unanswered } from "./errors.ts";
+import { CliError, Unanswered } from "./errors.ts";
+import { messages } from "./messages.ts";
 import type { Runtime, WhenUnanswered } from "./runtime.ts";
+
+/**
+ * The way back for a network where any of this goes wrong: set, a command opens the connections it
+ * had before there were extras, one thing after another where it did so, and waits for each answer.
+ */
+export const FEW_CONNECTIONS_ENV = "PORTIFACT_FEW_CONNECTIONS";
+
+/** What a network that takes few connections may end in. */
+const NETWORK_FAILURES: ReadonlySet<string> = new Set([
+  "network_error",
+  "upload_failed",
+  "download_failed",
+]);
 
 /** Files a command always moved at once. */
 export const OLD_LANES = 4;
@@ -80,10 +94,12 @@ export class Ramp {
   /** Tells how many extras are in flight. */
   extras: () => number = () => 0;
 
+  /** `FEW_CONNECTIONS_ENV` is set: no extras, no timer, and API calls go straight to the network. */
+  readonly off: boolean;
   /** There were extras, so a failure may be theirs. */
   widened = false;
   /** No more extras, ever. */
-  narrowed = false;
+  narrowed: boolean;
 
   #step = -1;
   /** Transfers that wait for the network. The others are at the disk and use no connection. */
@@ -103,7 +119,21 @@ export class Ramp {
   #since: number | undefined;
 
   constructor(runtime: Runtime) {
-    this.runtime = { ...runtime, api: (rule, ask) => this.#api(rule, ask) };
+    this.off = Boolean(runtime.env[FEW_CONNECTIONS_ENV]);
+    this.narrowed = this.off;
+    this.runtime = this.off ? runtime : { ...runtime, api: (rule, ask) => this.#api(rule, ask) };
+  }
+
+  /** `error`, naming the way to do without extras when they may be why the network failed. */
+  explained(error: unknown): unknown {
+    if (!this.widened || !(error instanceof CliError) || !NETWORK_FAILURES.has(error.code)) {
+      return error;
+    }
+    return new CliError(
+      error.code,
+      `${error.message} ${messages.errors.fewConnections}`,
+      error.details,
+    );
   }
 
   /** Whether one more extra may start. */
@@ -176,7 +206,12 @@ export class Ramp {
    * would never be answered.
    */
   closes(): boolean {
-    if (!this.#ending || this.#open <= 0) return false;
+    return this.#ending && this.gone();
+  }
+
+  /** A connection is gone; tells whether the extras had left one more than there always were. */
+  gone(): boolean {
+    if (this.#open <= 0) return false;
     this.#open -= 1;
     return true;
   }
@@ -198,6 +233,7 @@ export class Ramp {
     let stop = () => {};
     const progress = () => {
       stop();
+      if (this.off) return;
       stop = this.runtime.after(ms(), () => (this.widened ? cut.abort() : progress()));
     };
     progress();
@@ -269,10 +305,11 @@ export class Turn {
             ramp.arrived(this);
           },
           body: async (response) => {
-            // Chunk by chunk takes more memory, so only a large file that may be on a connection the
-            // network forgot. Before there were extras it is waited for as always.
-            if (bytes > SMALL_BYTES && ramp.widened) return bodyOf(response, quiet.progress, bytes);
-            if (bytes > SMALL_BYTES) quiet.stop();
+            // Chunk by chunk takes more memory for a large file, so one waits as always before there
+            // were extras. Of any other each chunk counts: a slow line is no dead connection.
+            if (!ramp.off && (bytes <= SMALL_BYTES || ramp.widened))
+              return bodyOf(response, quiet.progress, bytes);
+            quiet.stop();
             return Buffer.from(await response.arrayBuffer());
           },
         });
@@ -300,14 +337,20 @@ export class Turn {
   }
 
   /**
-   * After a storage answer that failed (`status` 0 when there was none): waits and answers true to
-   * send it again, or answers false when that would not help or its attempts are used up. Beside
-   * extras it throws `StartOver` instead.
+   * After a storage answer that failed (`status` 0 when there was none): answers true to send it
+   * again, in most cases after a wait, or false when that would not help or its attempts are used
+   * up. Beside extras it throws `StartOver` instead.
    */
   async retry(status: number): Promise<boolean> {
     if (status !== 0 && status < 500 && status !== 429) return false;
     this.ramp.failed(this);
     if (this.crowded) throw new StartOver();
+    // A network may drop every connection the extras left. A file that meets one of those has done
+    // nothing wrong, and there are only so many: it is sent again at once, with all its attempts.
+    if (status === 0 && this.ramp.gone()) {
+      this.check();
+      return true;
+    }
     this.#failures += 1;
     if (this.#failures >= RETRY_ATTEMPTS) return false;
     await this.ramp.runtime.sleep(RETRY_BASE_MS * 2 ** (this.#failures - 1));
