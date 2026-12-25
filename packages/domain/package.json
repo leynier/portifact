@@ -5,6 +5,7 @@
   "description": "Business rules shared by the API, MCP, CLI and dashboard.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./locale": "./src/locale.ts",
