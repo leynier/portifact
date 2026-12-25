@@ -507,6 +507,14 @@ describe("how long what an ended plan kept is held", () => {
     expect(text(name)).toContain("an email that we sent but that did not arrive does not extend");
   });
 
+  it("the Privacy Policy discloses the alert to the operator, and that it stays outside the EU", () => {
+    const privacy = text("privacy");
+    expect(privacy).toContain("which we keep until that account or workspace is deleted");
+    expect(privacy).toMatch(
+      /These stay in our main databases, outside the EU:.*alerts to the operator about data due to be deleted without a last reminder/,
+    );
+  });
+
   it("the dashboard names both in every language", () => {
     for (const { code } of LOCALES) {
       const file = new URL(`./dashboard/i18n/${code.toLowerCase()}.ts`, import.meta.url);
