@@ -900,6 +900,8 @@ export async function commitPublish(
   );
   const problems = found.filter((problem) => problem !== null);
   if (problems.length > 0) {
+    const done = await alreadyCommitted(db, bucket, input);
+    if (done) return done;
     return fail("upload_incomplete", `Some files are missing or invalid: ${problems.join("; ")}.`);
   }
 
@@ -1204,6 +1206,8 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
+    const done = await alreadyCommitted(db, bucket, input);
+    if (done) return done;
     if (await accountSuspension(db, input.userId)) return suspendedAccount();
     const gone = (await unverifiedFiles(db, session)).filter((file) => file.r2Key === null);
     if (gone.length > 0) return reclaimFiles(db, session, gone, input.now);
@@ -1221,6 +1225,24 @@ export async function commitPublish(
     accessMode: switchResult[0]?.accessMode ?? "restricted",
     created: session.baseVersionId === null,
   });
+}
+
+/**
+ * What a commit that could not finish answers when another commit of the same upload did
+ * meanwhile (a client that sent it again after losing the connection): exactly what repeating it
+ * afterwards answers, authorized again. Null when the upload is not committed.
+ */
+async function alreadyCommitted(
+  db: RegionalDb,
+  bucket: R2Bucket,
+  input: CommitInput,
+): Promise<Result<CommittedPublish> | null> {
+  const [session] = await db
+    .select({ state: schema.uploadSessions.state })
+    .from(schema.uploadSessions)
+    .where(eq(schema.uploadSessions.id, input.sessionId))
+    .limit(1);
+  return session?.state === "committed" ? commitPublish(db, bucket, input) : null;
 }
 
 interface RenderVersionInput {
