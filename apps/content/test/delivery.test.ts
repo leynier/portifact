@@ -1,6 +1,6 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { artifactIdFromHost, byteSpan, handle, requestedPath } from "../src/index.ts";
 
 const ID = "k7d2qm4xab";
@@ -179,6 +179,54 @@ describe("artifact delivery", () => {
     expect(response.status).toBe(304);
     expect(response.headers.get("etag")).toBe(`"${sha("a")}"`);
     expect(await response.text()).toBe("");
+  });
+
+  // The edge weakens the ETag of what it compresses, so browsers revalidate with `W/"…"`.
+  it.each([
+    ["weak", `W/"${sha("d")}"`],
+    ["a list", `"${sha("a")}", W/"${sha("d")}"`],
+    ["any", "*"],
+  ])("answers 304 without reading storage for a matching If-None-Match: %s", async (_, tag) => {
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      const headers = { "If-None-Match": tag };
+      for (const init of [
+        { headers },
+        { headers, method: "HEAD" },
+        // If-None-Match is evaluated before Range (RFC 9110, section 13.2.2).
+        { headers: { ...headers, Range: "bytes=2-5" } },
+      ]) {
+        const response = await get("/data.txt", init);
+        expect(response.status).toBe(304);
+        expect(response.headers.get("etag")).toBe(`"${sha("d")}"`);
+        expect(response.headers.get("cache-control")).toBe("no-cache");
+        expect(response.headers.get("content-range")).toBeNull();
+        expect(await response.text()).toBe("");
+      }
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it.each([
+    ["another weak tag", `W/"${sha("a")}"`],
+    ["malformed", `W/${sha("d")}`],
+  ])("sends the file or the range when If-None-Match does not match: %s", async (_, tag) => {
+    const headers = { "If-None-Match": tag };
+    const whole = await get("/data.txt", { headers });
+    expect(whole.status).toBe(200);
+    expect(await whole.text()).toBe("0123456789");
+    const head = await get("/data.txt", { headers, method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-length")).toBe("10");
+    const part = await get("/data.txt", { headers: { ...headers, Range: "bytes=2-5" } });
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe("2345");
+  });
+
+  it("answers a missing file with 404 whatever If-None-Match says", async () => {
+    expect((await get("/missing.css", { headers: { "If-None-Match": "*" } })).status).toBe(404);
   });
 
   it("answers HEAD without a body", async () => {

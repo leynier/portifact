@@ -64,6 +64,7 @@ import { type DataContext, handleData, isDataPath, sessionRequest } from "./data
 import { StorageReports } from "./data-storage.ts";
 import { DIAGRAM_VERSION, diagramScript, isDiagramPath } from "./diagrams.ts";
 import { deliveryRegion, lookupDelivery } from "./directory.ts";
+import { matchesIfNoneMatch } from "./etag.ts";
 import {
   BRIDGE_PATH,
   bannerLocale,
@@ -921,10 +922,11 @@ async function serveFile(
     const response = await serveWithBridge(request, env, file, headers, nonce, reviewSession);
     return sent(response, file.size);
   }
-  headers.set("ETag", `"${file.sha256}"`);
+  const etag = `"${file.sha256}"`;
+  headers.set("ETag", etag);
   headers.set("Accept-Ranges", "bytes");
 
-  if (request.headers.get("If-None-Match") === `"${file.sha256}"`) {
+  if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
     return sent(new Response(null, { status: 304, headers }));
   }
   if (request.method === "HEAD") {
