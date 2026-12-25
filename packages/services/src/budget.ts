@@ -138,15 +138,21 @@ export async function checkDataWriteCapacity(
   return checkDataCapacity((await platformProtection(db, now)).actions, work);
 }
 
+/** Whether a source measured a metric: anything but a finite number counts as not measured. */
+const isMeasured = (value: number | null | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
 /**
  * Estimates the cycle's usage from what D1 already knows: the bytes of every stored object (what
  * R2 holds for Portifact) and the objects created this cycle (each one at least one class A
  * upload), and the emails counted as they were sent (`email_counters`). Cloudflare's analytics,
- * when configured, replace the estimates with measured values.
+ * when configured, replace the estimates with the values in `measured`. Each estimate of the
+ * objects reads the whole table in every region, so it runs only when `measured` lacks its value.
  */
 export async function measurePlatformUsage(
   regions: { global: GlobalDb; all(): readonly { db: RegionalDb }[] },
   now: number,
+  measured: Partial<PlatformMetrics> = {},
 ): Promise<PlatformMetrics> {
   const { start } = budgetCycle(now);
   const o = schema.objects;
@@ -154,13 +160,17 @@ export async function measurePlatformUsage(
   let storedBytes = 0;
   let classA = 0;
   for (const { db } of regions.all()) {
-    const [stored] = await db.select({ bytes: sum(o.size) }).from(o);
-    const [created] = await db.select({ count: count() }).from(o).where(gte(o.createdAt, start));
-    storedBytes += Number(stored?.bytes ?? 0);
-    classA += created?.count ?? 0;
+    if (!isMeasured(measured.storedBytes)) {
+      const [stored] = await db.select({ bytes: sum(o.size) }).from(o);
+      storedBytes += Number(stored?.bytes ?? 0);
+    }
+    if (!isMeasured(measured.r2ClassA)) {
+      const [created] = await db.select({ count: count() }).from(o).where(gte(o.createdAt, start));
+      classA += created?.count ?? 0;
+    }
   }
   const db = regions.global;
-  return {
+  const metrics: PlatformMetrics = {
     storedBytes,
     r2ClassA: classA,
     r2ClassB: null,
@@ -175,6 +185,10 @@ export async function measurePlatformUsage(
     dataRowsWritten: null,
     dataStoredBytes: null,
   };
+  for (const [key, value] of Object.entries(measured) as [keyof PlatformMetrics, number][]) {
+    if (isMeasured(value)) metrics[key] = value;
+  }
+  return metrics;
 }
 
 export interface RecordedMeasurement {

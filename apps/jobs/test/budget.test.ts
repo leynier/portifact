@@ -1,9 +1,9 @@
 import { env } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
-import { CodedError } from "@portifact/domain";
+import { CodedError, EMPTY_METRICS } from "@portifact/domain";
 import { emailsSentInCycle, getBudgetState, listBudgetAlerts } from "@portifact/services";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AnalyticsCollector } from "../src/analytics.ts";
+import type { AnalyticsCollector, AnalyticsMetrics } from "../src/analytics.ts";
 import { alertEmail, type BudgetEmail, notifierFromEnv, runBudget } from "../src/budget.ts";
 import { runScheduledBudget } from "../src/index.ts";
 
@@ -29,6 +29,36 @@ function recordingNotifier(fail = false) {
   };
 }
 
+/** A binding that adds the rows D1 reports read by every statement over the objects table. */
+function countingObjects(binding: D1Database, read: (rows: number) => void): D1Database {
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, property) {
+        if (property === "bind") return (...args: unknown[]) => wrap(target.bind(...args));
+        if (property === "raw") {
+          return async () => {
+            read((await target.all()).meta.rows_read);
+            return target.raw();
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  return new Proxy(binding, {
+    get(target, property) {
+      if (property === "prepare") {
+        return (query: string) => {
+          const statement = target.prepare(query);
+          return query.includes('from "objects"') ? wrap(statement) : statement;
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 let logs: ReturnType<typeof vi.spyOn>;
 let errors: ReturnType<typeof vi.spyOn>;
 
@@ -36,6 +66,7 @@ beforeEach(async () => {
   await db().delete(schema.platformBudget);
   await db().delete(schema.budgetAlerts);
   await db().delete(schema.emailCounters);
+  for (const region of regionsFromEnv(env).all()) await region.db.delete(schema.objects);
   logs = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -149,6 +180,143 @@ describe("budget run", () => {
     expect(email.text).toContain("Protection in effect: none.");
     expect(email.html).toContain("Protection in effect");
     expect(email.html).toContain("US$25.00");
+  });
+});
+
+describe("what a budget run reads from the objects table", () => {
+  const LAST_CYCLE = Date.UTC(2026, 9, 20);
+  /** Per region, 2 of them created this cycle. */
+  const OBJECTS = 3;
+  const complete: AnalyticsMetrics = {
+    storedBytes: 7_000,
+    r2ClassA: 40,
+    r2ClassB: 50,
+    workerRequests: 60,
+    d1RowsRead: 70,
+    d1RowsWritten: 80,
+  };
+  const { storedBytes: _bytes, ...withoutBytes } = complete;
+  const { r2ClassA: _classA, ...withoutClassA } = complete;
+  const { storedBytes: _both, ...withoutObjects } = withoutClassA;
+  const answers = (metrics: AnalyticsMetrics): AnalyticsCollector => ({
+    collect: async () => metrics,
+  });
+
+  async function seed() {
+    for (const [index, { db: regional }] of regionsFromEnv(env).all().entries()) {
+      await regional.insert(schema.objects).values(
+        [LAST_CYCLE, MID - 2, MID - 1].map((createdAt, i) => ({
+          ownerId: `u_budget_${index}`,
+          sha256: `${index}${i}`.padEnd(64, "0"),
+          size: (index + 1) * 100 + i,
+          r2Key: `objects/${index}/${i}`,
+          createdAt,
+        })),
+      );
+    }
+  }
+
+  describe.each([
+    // The D1 figures of the seed above: 100 + 101 + 102, and 200 + 201 + 202 in the EU.
+    { name: "one region", regions: 1, d1Bytes: 303, d1ClassA: 2 },
+    { name: "two regions", regions: 2, d1Bytes: 906, d1ClassA: 4 },
+  ])("with $name", ({ regions, d1Bytes, d1ClassA }) => {
+    async function run(analytics: AnalyticsCollector | null) {
+      let rowsRead = 0;
+      const count = (rows: number) => {
+        rowsRead += rows;
+      };
+      const measured = regionsFromEnv({
+        DB: countingObjects(env.DB, count),
+        ...(regions === 2 ? { DB_EU: countingObjects(env.DB_EU, count) } : {}),
+      });
+      expect(measured.all()).toHaveLength(regions);
+      const result = await runBudget(measured, MID, { analytics, notifier: null });
+      const metrics = (await getBudgetState(db().global, MID))?.metrics;
+      return { analytics: result.analytics, metrics, scans: rowsRead / (OBJECTS * regions) };
+    }
+
+    beforeEach(seed);
+
+    it.each<{ name: string; metrics: AnalyticsMetrics; delay: number }>([
+      { name: "complete", metrics: complete, delay: 0 },
+      { name: "slow", metrics: complete, delay: 50 },
+      // Zero is a measurement, never a missing one.
+      { name: "zero", metrics: { ...complete, storedBytes: 0, r2ClassA: 0 }, delay: 0 },
+    ])("reads no object when the analytics are $name", async ({ metrics, delay }) => {
+      const collector: AnalyticsCollector = {
+        collect: () => new Promise((resolve) => setTimeout(resolve, delay, metrics)),
+      };
+      expect(await run(collector)).toEqual({
+        analytics: "ok",
+        metrics: { ...EMPTY_METRICS, emails: 0, ...metrics },
+        scans: 0,
+      });
+    });
+
+    it("reads only the stored bytes when only they are missing", async () => {
+      expect(await run(answers(withoutBytes))).toEqual({
+        analytics: "ok",
+        metrics: { ...EMPTY_METRICS, emails: 0, ...complete, storedBytes: d1Bytes },
+        scans: 1,
+      });
+    });
+
+    it("reads only the uploads when only they are missing", async () => {
+      expect(await run(answers(withoutClassA))).toEqual({
+        analytics: "ok",
+        metrics: { ...EMPTY_METRICS, emails: 0, ...complete, r2ClassA: d1ClassA },
+        scans: 1,
+      });
+    });
+
+    it.each([
+      { name: "neither is there", metrics: withoutObjects },
+      {
+        name: "neither is a finite number",
+        metrics: { ...complete, storedBytes: Number.NaN, r2ClassA: null },
+      },
+    ])("reads both when $name", async ({ metrics }) => {
+      expect(await run(answers(metrics))).toEqual({
+        analytics: "ok",
+        metrics: {
+          ...EMPTY_METRICS,
+          emails: 0,
+          ...complete,
+          storedBytes: d1Bytes,
+          r2ClassA: d1ClassA,
+        },
+        scans: 2,
+      });
+    });
+
+    it("reads both without analytics", async () => {
+      expect(await run(null)).toEqual({
+        analytics: "off",
+        metrics: { ...EMPTY_METRICS, emails: 0, storedBytes: d1Bytes, r2ClassA: d1ClassA },
+        scans: 2,
+      });
+    });
+
+    it("reads both when the analytics fail, and carries the other counters forward", async () => {
+      await run(answers(complete));
+      const failing: AnalyticsCollector = {
+        collect: async () => {
+          throw new CodedError("ANALYTICS_HTTP", 500);
+        },
+      };
+      expect(await run(failing)).toEqual({
+        analytics: "failed",
+        metrics: {
+          ...EMPTY_METRICS,
+          emails: 0,
+          ...complete,
+          storedBytes: d1Bytes,
+          r2ClassA: d1ClassA,
+        },
+        scans: 2,
+      });
+    });
   });
 });
 

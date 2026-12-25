@@ -73,14 +73,6 @@ export function alertEmail(
   return budgetAlertEmail({ alerts, ...result });
 }
 
-function merge(d1: PlatformMetrics, measured: Partial<PlatformMetrics>): PlatformMetrics {
-  const merged = { ...d1 };
-  for (const [key, value] of Object.entries(measured) as [keyof PlatformMetrics, number][]) {
-    if (typeof value === "number" && Number.isFinite(value)) merged[key] = value;
-  }
-  return merged;
-}
-
 /** One budget run. Analytics failures fall back to D1 and carried-forward counters. */
 export async function runBudget(
   regions: Regions,
@@ -89,11 +81,11 @@ export async function runBudget(
 ): Promise<BudgetRunResult> {
   const cycle = budgetCycle(now);
   const db = regions.global;
-  let metrics = await measurePlatformUsage(regions, now);
+  let measured: Partial<PlatformMetrics> = {};
   let analytics: AnalyticsStatus = "off";
   if (deps.analytics) {
     try {
-      metrics = merge(metrics, await deps.analytics.collect({ start: cycle.start, end: now }));
+      measured = await deps.analytics.collect({ start: cycle.start, end: now });
       analytics = "ok";
     } catch (error) {
       analytics = "failed";
@@ -101,6 +93,8 @@ export async function runBudget(
       logEvent("error", "budget_analytics_failed", { error: errorLabel(error) });
     }
   }
+  // After the analytics, so D1 scans its objects only for what they did not measure.
+  const metrics = await measurePlatformUsage(regions, now, measured);
   const recorded = await recordBudgetMeasurement(db, { metrics, analytics, now });
   const result: BudgetRunResult = {
     level: recorded.effective.level,
