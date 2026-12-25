@@ -883,12 +883,26 @@ export function orphanPage(db: Db, after: SQL, until: string | null, size: numbe
     .limit(size);
 }
 
+/** The re-render scan's caps, with the pages a run reads while it catches up. */
+export interface RerenderCaps extends ScanCaps {
+  catchUpPages: number;
+}
+
 /**
- * How many artifacts the re-render scan reads per run, sites included: a pass over a million
- * takes 100 runs, about a day, and a run stops sooner only at its limit of due documents.
+ * How many artifacts the re-render scan reads per run, sites included: 10,000, so an idle pass
+ * over a million takes about a day. After `SECURE_RENDERER_VERSION` changes, 200,000 until
+ * `CATCH_UP_PASSES` whole passes have ended: a pass over a million takes 5 runs. A run stops
+ * sooner only at its limit of due documents.
  */
-export const RERENDER_CAPS: ScanCaps = { pageSize: 2_000, maxPages: 5 };
+export const RERENDER_CAPS: RerenderCaps = { pageSize: 2_000, maxPages: 5, catchUpPages: 100 };
 const RERENDER_CURSOR = "rerender_documents";
+/** `<secure version>:<whole passes ended since it was first seen>`. */
+const RERENDER_PASSES = "rerender_passes";
+/**
+ * The second pass finds at once what turned up behind the first one: a document an older app
+ * Worker committed during the deploy, or a rollback's copy of a version not re-rendered yet.
+ */
+const CATCH_UP_PASSES = 2;
 
 /** What makes a version's rendering due: older than the oldest secure renderer, or missing. */
 const OUTDATED_RENDERING = sql`(${schema.versions.rendererVersion} is null or cast(${schema.versions.rendererVersion} as integer) < ${Number(SECURE_RENDERER_VERSION)})`;
@@ -917,38 +931,46 @@ export function documentPage(db: Db, after: SQL, size: number) {
 
 /**
  * The next document versions to re-render, at most `limit`, walking the artifacts from where the
- * last run stopped, and where the next run resumes (null once the pass reached the end).
+ * last run stopped, and where the next run resumes (null once the pass reached the end). The walk
+ * never stops, whatever the passes recorded: they only decide how many pages a run reads, so a
+ * wrong record can make a document wait for the idle pass but never hide it.
  */
-export async function outdatedDocuments(db: Db, limit: number, caps: ScanCaps = RERENDER_CAPS) {
+export async function outdatedDocuments(db: Db, limit: number, caps: RerenderCaps = RERENDER_CAPS) {
   const due: Awaited<ReturnType<typeof outdatedVersions>> = [];
-  let started = "";
-  let position: string | null = null;
-  for (let pages = 0; pages < caps.maxPages; pages += 1) {
-    let page: Awaited<ReturnType<typeof documentPage>>;
-    if (position === null) {
-      const [saved, first] = await db.batch([
-        cursorRead(db, RERENDER_CURSOR),
-        documentPage(db, savedCursorSql(RERENDER_CURSOR), caps.pageSize),
-      ]);
-      started = saved[0]?.cursor ?? "";
-      position = started;
-      page = first;
-    } else {
-      page = await documentPage(db, sql`${position}`, caps.pageSize);
-    }
+  const [saved, recorded, first] = await db.batch([
+    cursorRead(db, RERENDER_CURSOR),
+    cursorRead(db, RERENDER_PASSES),
+    documentPage(db, savedCursorSql(RERENDER_CURSOR), caps.pageSize),
+  ]);
+  const started = saved[0]?.cursor ?? "";
+  const progress = recorded[0]?.cursor ?? "";
+  const [version, ended] = progress.split(":");
+  const known = version === SECURE_RENDERER_VERSION;
+  const passes = known ? Number(ended) || 0 : 0;
+  const maxPages = passes < CATCH_UP_PASSES ? caps.catchUpPages : caps.maxPages;
+  // Another secure version than the one recorded: its first pass starts at the beginning.
+  let position = known ? started : "";
+  let page = position === started ? first : await documentPage(db, sql`${""}`, caps.pageSize);
+  const stop = (resume: string | null) => ({
+    due,
+    started,
+    resume,
+    progress,
+    nextProgress: `${SECURE_RENDERER_VERSION}:${Math.min(passes + (resume === null ? 1 : 0), CATCH_UP_PASSES)}`,
+  });
+  for (let pages = 1; ; pages += 1) {
     const outdated = page.filter((row) => row.outdated === 1).map((row) => row.id);
     if (outdated.length > 0) {
       due.push(...(await outdatedVersions(db, outdated, position, limit - due.length)));
       const last = due.at(-1);
-      if (last && due.length >= limit) {
-        return { due, started, resume: last.artifactId + last.versionId };
-      }
+      if (last && due.length >= limit) return stop(last.artifactId + last.versionId);
     }
     const end = page[caps.pageSize - 1];
-    if (!end) return { due, started, resume: null };
+    if (!end) return stop(null);
     position = end.id;
+    if (pages >= maxPages) return stop(position);
+    page = await documentPage(db, sql`${position}`, caps.pageSize);
   }
-  return { due, started, resume: position };
 }
 
 /** The outdated versions of `artifacts` after `position`, by artifact and version. */
@@ -1001,17 +1023,17 @@ function outdatedVersions(db: Db, artifacts: string[], position: string, limit: 
  * renderer, or missing. Documents are otherwise never re-rendered, so this does nothing until a
  * security fix raises `SECURE_RENDERER_VERSION`. The fix applies even to an account at its
  * storage limit: the new bytes are counted up to the limit, never refused. Each run walks the
- * artifacts from where the last one stopped (`RERENDER_CAPS`), and the cursor is saved last, so a
- * run that dies is repeated.
+ * artifacts from where the last one stopped (`RERENDER_CAPS`). The cursor is saved after the work
+ * and the passes after the cursor, so a run that dies is repeated and never counted as a pass.
  */
 export async function rerenderDocuments(
   db: Db,
   bucket: R2Bucket,
   now: number,
   limit = 10,
-  caps: ScanCaps = RERENDER_CAPS,
+  caps: RerenderCaps = RERENDER_CAPS,
 ): Promise<JobResult> {
-  const { due, started, resume } = await outdatedDocuments(db, limit, caps);
+  const { due, started, resume, progress, nextProgress } = await outdatedDocuments(db, limit, caps);
 
   let processed = 0;
   for (const version of due) {
@@ -1074,6 +1096,7 @@ export async function rerenderDocuments(
     processed += 1;
   }
   await resumeAt(db, RERENDER_CURSOR, started, resume, now);
+  await resumeAt(db, RERENDER_PASSES, progress, nextProgress, now);
   return { processed };
 }
 
