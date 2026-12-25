@@ -27,7 +27,7 @@ interface Seen {
   /** The user read the provider makes, which goes through its internal adapter. */
   findUser: (id: string) => Promise<unknown>;
   /** Reads started before the provider asked, by the exact query; each answers one ask. */
-  ahead: Map<string, Promise<unknown>>;
+  ahead: Map<string, { answer: Promise<unknown>; at: number }>;
 }
 
 /** The token row the call in progress is waiting for; one store per validation. */
@@ -37,14 +37,21 @@ type Adapter = GenericEndpointContext["context"]["adapter"];
 const watchedAdapters = new WeakMap<Adapter, Adapter>();
 const watchedContexts = new WeakMap<object, GenericEndpointContext["context"]>();
 
-/** The read started for exactly this query, handed over once, or the provider's own read. */
+/**
+ * How old a started read may be when the provider asks for it. The provider can stop for seconds
+ * between two reads (fetching the metadata document of a client named by its URL, or a slow
+ * database); a session that ended meanwhile must still be noticed, so it then reads for itself.
+ */
+const AHEAD_MS = 1000;
+
+/** The read just started for exactly this query, handed over once, or the provider's own read. */
 function ask<T>(query: readonly [string, unknown], read: () => Promise<T>): Promise<T> {
   const ahead = seenByCall.getStore()?.ahead;
   const key = JSON.stringify(query);
   const started = ahead?.get(key);
-  if (!started) return read();
   ahead?.delete(key);
-  return started as Promise<T>;
+  if (!started || Date.now() - started.at > AHEAD_MS) return read();
+  return started.answer as Promise<T>;
 }
 
 /**
@@ -53,17 +60,18 @@ function ask<T>(query: readonly [string, unknown], read: () => Promise<T>): Prom
  * decides nothing: the provider still asks, checks and orders everything itself, and a query
  * that is not exactly one of these (another provider version) runs as if this did not exist. An
  * expired or revoked token starts nothing, so it costs its one read; introspection-cost.test.ts
- * fails when a provider upgrade stops asking for these.
+ * fails when a provider upgrade stops asking for these, and introspection-provider.test.ts holds
+ * the check to what the provider says alone.
  */
 function readAhead(adapter: Adapter, seen: Seen, row: Record<string, unknown>): void {
   if (row.revoked || !(row.expiresAt instanceof Date) || row.expiresAt.getTime() < Date.now()) {
     return;
   }
   const start = (query: readonly [string, unknown], read: () => Promise<unknown>) => {
-    const started = read();
+    const answer = read();
     // A failure belongs to the provider's ask, if it comes: never an unhandled rejection.
-    started.catch(() => {});
-    seen.ahead.set(JSON.stringify(query), started);
+    answer.catch(() => {});
+    seen.ahead.set(JSON.stringify(query), { answer, at: Date.now() });
   };
   const one = (model: string, field: string, value: unknown) => {
     if (typeof value !== "string") return;
@@ -150,13 +158,9 @@ async function validate(
     ahead: new Map(),
   };
   const provider = getOAuthProviderApi(watching(ctx), providerOptions);
-  try {
-    const payload = await seenByCall.run(seen, () => provider.validateAccessToken(token));
-    return { payload, seen };
-  } finally {
-    // What the provider refused before asking for: no read outlives its validation.
-    await Promise.allSettled(seen.ahead.values());
-  }
+  // A refusal does not wait for what it never asked: a read that hangs must not hold it.
+  const payload = await seenByCall.run(seen, () => provider.validateAccessToken(token));
+  return { payload, seen };
 }
 
 function seconds(value: unknown): number | undefined {
