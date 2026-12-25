@@ -6,7 +6,7 @@ import { AUDIT_KINDS, AUDIT_LIMITS, type AuditFilters, type AuditKind } from "@p
 import { aliasBinding, globalDb, type RegionalDb, regionalDb, schema } from "@portifact/db";
 import { personalActor } from "@portifact/domain";
 import { describe, expect, it } from "vitest";
-import { exportAuditLog, GLOBAL_AUDIT_KINDS, getAuditLog } from "../src/audit.ts";
+import { type AuditExport, exportAuditLog, GLOBAL_AUDIT_KINDS, getAuditLog } from "../src/audit.ts";
 import { DAY, grantPlan, NOW, user, value } from "./fixtures.ts";
 
 const LATER = NOW + DAY;
@@ -106,7 +106,7 @@ describe("what reading the audit log costs", () => {
     let cursor: string | undefined;
     let events = 0;
     do {
-      const part = value(
+      const part: AuditExport = value(
         await exportAuditLog(db, {
           actor: personalActor(ownerId),
           format: "jsonl",
@@ -213,7 +213,7 @@ describe("the same log in one database and in two", () => {
         const bounds = { rowsPerDatabase: 5 + next(15), pageSize: 2 + next(8) };
         let text = "";
         do {
-          const part = value(
+          const part: AuditExport = value(
             await exportAuditLog(db, {
               actor,
               format: "jsonl",
