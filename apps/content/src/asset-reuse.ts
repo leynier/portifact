@@ -19,16 +19,25 @@ const PAGE_PARTS = new Set(["script", "style", "font", "image"]);
 const SHORT = /[^/][-._]([A-Za-z0-9_-]{8})(?:\.(?:min|chunk|module|bundle))?\.[a-z0-9]+$/;
 const LONG = /(?:^|[-._/])([0-9a-f]{9,64})(?:\.(?:min|chunk|module|bundle))?\.[a-z0-9]+$/;
 
+/** What people put in a name with digits: a year (`fy2026q4`) or a size (`1024X768`). */
+const YEAR_OR_SIZE = /(?:19|20)\d\d|\d{3,4}[xX]\d{3,4}/;
+
+/** A UUID names a thing, such as a person's avatar, and stays when its bytes change. */
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f])/i;
+
 /**
- * Whether a file's name carries a content hash, so that other bytes come with another name. It
- * is a guess from the name alone, strict on purpose: a hash it misses is only asked for again,
- * as every file is, while a name someone typed could be reused for a minute after it changed.
- * So digits, small letters and capitals must alternate more than in words, numbers, dates and
- * sizes: `section2`, `iPhone13`, `2026nov5` and `1024x768` are refused.
+ * Whether a file's name looks like it carries a content hash, so that other bytes come with
+ * another name. It is a guess from the name alone: digits, small letters and capitals must
+ * alternate more than in most words and numbers, and years, sizes and UUIDs with dashes are
+ * refused. A name someone typed can still pass (`x-mp3tomp4.js`), and could then be reused for a
+ * minute after its bytes changed. A hash it misses is only asked for again, as every file is.
  */
 export function hasContentHash(path: string): boolean {
-  const token = LONG.exec(path)?.[1] ?? SHORT.exec(path)?.[1];
+  if (UUID.test(path)) return false;
+  const long = LONG.exec(path)?.[1];
+  const token = long ?? SHORT.exec(path)?.[1];
   if (token === undefined || !/\d/.test(token)) return false;
+  if (long === undefined && YEAR_OR_SIZE.test(token)) return false;
   const [lower, upper] = [/[a-z]/.test(token), /[A-Z]/.test(token)];
   if (/[-_]/.test(token) && !(lower && upper)) return false;
   const runs = token.match(/\d+|[a-z]+|[A-Z]+|[-_]+/g)?.length ?? 0;
@@ -39,7 +48,7 @@ export function hasContentHash(path: string): boolean {
 
 /**
  * Whether the artifact's own page is loading a hashed file that is not itself a page. The caller
- * has already checked that the artifact is public and the request is not a review session's.
+ * has already checked that the artifact is public, on its `.dev` host and outside a review session.
  */
 export function reusableAsset(request: Request, path: string): boolean {
   return (

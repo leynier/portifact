@@ -41,6 +41,17 @@ describe("hasContentHash", () => {
     "1234567890123456.png",
     "index-a1b2c3d4",
     "a1b2c3d4-e5f6.js",
+    "part-ABCD1234.png",
+    "chart-MyPdfDoc.js",
+    // Years and sizes among other letters and digits.
+    "revenue-fy2026q4.png",
+    "lib-es2015v2.js",
+    "scan-A1998B2C.png",
+    "banner-1024X768.png",
+    // A UUID names a thing, not its bytes.
+    "avatar-1b4e28ba-2fa1-41d2-883f-0a16d3cca427.png",
+    "1b4e28ba-2fa1-41d2-883f-0a16d3cca427.png",
+    "avatars/1B4E28BA-2FA1-41D2-883F-0A16D3CCA427/photo-a1b2c3d4.png",
   ])("does not take %s for one", (path) => {
     expect(hasContentHash(path)).toBe(false);
   });

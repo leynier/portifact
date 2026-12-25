@@ -379,9 +379,16 @@ describe("artifact delivery", () => {
         { ...load, "Sec-Fetch-Site": "same-site" },
         { ...load, "Sec-Fetch-Site": "cross-site" },
         { ...load, "Sec-Fetch-Site": "none" },
-        ...["document", "iframe", "object", "empty", "video", "worker", "serviceworker"].map(
-          (dest) => ({ ...load, "Sec-Fetch-Dest": dest }),
-        ),
+        ...[
+          "document",
+          "iframe",
+          "object",
+          "empty",
+          "manifest",
+          "video",
+          "worker",
+          "serviceworker",
+        ].map((dest) => ({ ...load, "Sec-Fetch-Dest": dest })),
       ]) {
         expect(await policy(headers), JSON.stringify(headers)).toEqual([200, "no-cache"]);
       }

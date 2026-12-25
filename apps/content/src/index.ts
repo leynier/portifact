@@ -905,7 +905,8 @@ async function serveFile(
   const headers = contentHeaders(artifact, env, review, link);
   for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
   headers.set("Content-Type", file.contentType);
-  const open = artifact.accessMode === "public" && !review && !link;
+  // Not on a custom host: a proxy the customer puts in front may lengthen what a browser keeps.
+  const open = artifact.accessMode === "public" && !review && !link && onDevHost;
   if (open && role === "file" && !page && reusableAsset(request, file.path)) {
     headers.set("Cache-Control", ASSET_REUSE);
   }
