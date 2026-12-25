@@ -11,6 +11,7 @@ import {
   DeleteObjectsPayload,
   EraseAccessEventsPayload,
   type JobMessage,
+  ReleaseObjectsPayload,
 } from "@portifact/contracts";
 import { type AccessDb, type Db, type Region, type RegionalDb, schema } from "@portifact/db";
 import { isAttachmentKey } from "@portifact/domain";
@@ -44,7 +45,7 @@ import { type DirectoryNotifier, sendDirectoryNotice } from "./directory-notices
 import { type DomainNotifier, sendDomainNotice } from "./domain-notices.ts";
 import { type ExpiryNotifier, sendExpiryNotice } from "./expiry-notices.ts";
 import { heldArtifactIds, runHoldRelease } from "./legal-holds.ts";
-import { deleteArtifactData } from "./maintenance.ts";
+import { deleteArtifactData, releaseOrphans } from "./maintenance.ts";
 import {
   type ModerationNotifier,
   type ReportOutcomeNotifier,
@@ -384,6 +385,14 @@ async function runRow(
     case "delete_objects":
       await deleteUnreferencedKeys(db, bucket, DeleteObjectsPayload.parse(row.payload).keys);
       return "done";
+    case "release_objects": {
+      const ownerId = row.subject ?? "";
+      const { hashes } = ReleaseObjectsPayload.parse(row.payload);
+      // Candidates only: what another upload or version uses by now is kept.
+      const candidates = hashes.map((sha256) => ({ ownerId, sha256 }));
+      await releaseOrphans(db, bucket, candidates, now);
+      return "done";
+    }
     case "abort_multipart":
       return abortSessionMultipart(db, bucket, row.subject ?? "");
     case "erase_access_events": {

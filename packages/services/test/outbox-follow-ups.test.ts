@@ -30,6 +30,7 @@ const CLASSIFIED: Record<Topic, "sent on" | string> = {
   account_deletion: "paced: retried by the queue every two minutes until it ends",
   workspace_deletion: "paced: retried by the queue every two minutes until it ends",
   delete_objects: "nobody waits; attachments and logos are deleted after a deliberate delay",
+  release_objects: "due 20 minutes later on purpose; nobody waits",
   abort_multipart: "nobody waits",
   erase_access_events: "nobody waits; paced by the queue's retry",
   access_history_move: "nobody waits; paced by the queue's retry",
