@@ -20,11 +20,12 @@ import { CliError } from "./errors.ts";
 import { messages } from "./messages.ts";
 import type { Io, Runtime } from "./runtime.ts";
 import type { Session } from "./session.ts";
+import { type Pause, runTransfers, TRANSFER_LIMITS } from "./transfers.ts";
 import { URL_EXPIRY_MARGIN_MS } from "./upload.ts";
 import { parseVersionArg, resolveVersionArg } from "./versions.ts";
 
-/** Downloads in flight at once. */
-export const DOWNLOAD_CONCURRENCY = 4;
+/** Downloads in flight at once in `export` and Git history; `pull` uses `runTransfers`. */
+export const DOWNLOAD_CONCURRENCY = TRANSFER_LIMITS.anySize;
 const RETRY_BASE_MS = 1_000;
 
 export interface PullOptions extends OutputOptions {
@@ -200,29 +201,17 @@ async function downloadAll(
     if (link) links.set(key(job.kind, job.path), link);
   };
 
-  let next = 0;
+  const linkOf = (job: Job) => links.get(key(job.kind, job.path)) as DownloadLink;
   let done = 0;
-  let failure: { error: unknown } | undefined;
-  const worker = async () => {
-    while (!failure && next < jobs.length) {
-      const job = jobs[next] as Job;
-      next += 1;
-      try {
-        await downloadOne(
-          session,
-          job,
-          () => links.get(key(job.kind, job.path)) as DownloadLink,
-          renew,
-        );
-        done += 1;
-        io.stderr(`${messages.downloaded(done, jobs.length)}\n`);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, jobs.length) }, worker));
-  if (failure) throw failure.error;
+  await runTransfers(
+    jobs,
+    (job) => linkOf(job).size,
+    async (job, pause) => {
+      await downloadOne(session, job, () => linkOf(job), renew, pause);
+      done += 1;
+      io.stderr(`${messages.downloaded(done, jobs.length)}\n`);
+    },
+  );
 }
 
 async function downloadOne(
@@ -230,8 +219,9 @@ async function downloadOne(
   job: Job,
   link: () => DownloadLink,
   renew: (job: Job) => Promise<void>,
+  pause: Pause,
 ): Promise<void> {
-  const bytes = await downloadVerified(session, job.path, link, () => renew(job));
+  const bytes = await downloadVerified(session, job.path, link, () => renew(job), pause);
   await mkdir(dirname(job.target), { recursive: true });
   // `wx` never replaces or follows anything already at the target.
   await writeFile(job.target, bytes, { flag: "wx" });
@@ -240,13 +230,14 @@ async function downloadOne(
 /**
  * Fetches the bytes behind a short-lived storage link and checks them against its size and
  * SHA-256. `renew` replaces the link `link()` returns: once before it expires, or once after
- * storage refuses it as expired. Transient failures are retried with backoff.
+ * storage refuses it as expired. Transient failures are retried with backoff, through `pause`.
  */
 export async function downloadVerified(
   session: Session,
   path: string,
   link: () => DownloadLink,
   renew: () => Promise<void>,
+  pause: Pause = (wait) => wait,
 ): Promise<Buffer> {
   const { runtime } = session;
   let renewed = false;
@@ -284,7 +275,7 @@ export async function downloadVerified(
     const transient = status === 0 || status >= 500 || status === 429;
     failures += 1;
     if (transient && failures < RETRY_ATTEMPTS) {
-      await runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1));
+      await pause(runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1)));
       continue;
     }
     throw new CliError("download_failed", messages.errors.downloadFailed(path));
