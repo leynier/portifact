@@ -109,7 +109,9 @@ jobs:
       # The system libraries come from Ubuntu's package hosts, which the runner's resolver sometimes
       # cannot resolve ("Temporary failure resolving"), and apt then hangs until the job's timeout.
       # Each try is bounded (it normally takes 15 to 80 seconds), and after a failed one the next
-      # tries use public resolvers, since the hosts themselves answer.
+      # tries use public resolvers, since the hosts themselves answer. The bound cannot stop the
+      # apt-get Playwright started with sudo: left alive, it holds dpkg's lock and every later try
+      # fails at once. So a failed try ends it, and the next one resumes the packages it downloaded.
       - name: Install the browser and its system libraries
         working-directory: e2e
         env:
@@ -120,6 +122,8 @@ jobs:
               exit 0
             fi
             echo "Installing $BROWSER failed (attempt $attempt of 3)."
+            sudo pkill -x apt-get || true
+            sudo dpkg --configure -a || true
             link="$(ip route show default | awk '{ print $5; exit }')"
             sudo resolvectl dns "$link" 1.1.1.1 8.8.8.8 || true
             sudo resolvectl flush-caches || true
