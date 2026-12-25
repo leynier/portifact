@@ -1,12 +1,19 @@
 // What reading the audit log costs and that it stays the same log: with one database under both
 // handles a page reads its own rows, never the owner's whole history looking for the kinds it
-// rarely has, and pages and exports hold the same events in one database and in two.
+// rarely has, and pages and exports hold the same events in one database and in two. The same for
+// an audit stream's polls (decision 0019): they read what is after the position, and only that.
 import { env } from "cloudflare:test";
 import { AUDIT_KINDS, AUDIT_LIMITS, type AuditFilters, type AuditKind } from "@portifact/contracts";
 import { aliasBinding, globalDb, type RegionalDb, regionalDb, schema } from "@portifact/db";
 import { personalActor } from "@portifact/domain";
 import { describe, expect, it } from "vitest";
-import { type AuditExport, exportAuditLog, GLOBAL_AUDIT_KINDS, getAuditLog } from "../src/audit.ts";
+import {
+  type AuditExport,
+  exportAuditLog,
+  GLOBAL_AUDIT_KINDS,
+  getAuditLog,
+  streamEventsAfter,
+} from "../src/audit.ts";
 import { DAY, grantPlan, NOW, user, value } from "./fixtures.ts";
 
 const LATER = NOW + DAY;
@@ -235,4 +242,113 @@ describe("the same log in one database and in two", () => {
       }
     });
   });
+});
+
+describe("what a stream's poll costs", () => {
+  it("reads what is after the position, never the history before it", async () => {
+    const limit = 100;
+    for (const count of [200, 3_000]) {
+      const owner = await user("Ada");
+      const tag = crypto.randomUUID().slice(0, 6);
+      await env.DB.prepare(
+        `with recursive s(i) as (select 0 union all select i + 1 from s where i + 1 < ${count}) insert into audit_events (id, owner_id, at, kind, actor_type, detail, recorded_at) select 'ae_${tag}' || printf('%05d', i), ?1, ?2 + i, 'artifact.published', 'user', '{"version":1}', ?2 + i from s`,
+      )
+        .bind(owner.id, NOW - DAY)
+        .run();
+      const { db, statements } = recorded();
+      const poll = (after: { at: number | null; id: string }) =>
+        streamEventsAfter(db, { ownerId: owner.id, source: "regional", after, settleMs: 0, limit });
+      let after: { at: number | null; id: string } = { at: null, id: "" };
+      let sent = 0;
+      for (;;) {
+        const rows = await poll(after);
+        const last = rows.at(-1);
+        if (!last) break;
+        sent += rows.length;
+        after = { at: last.recordedAt, id: last.id };
+      }
+      expect(sent).toBe(count);
+      // Each poll: its events, the one at the position, the one past the range and the kinds.
+      const pollCost = 2 + AUDIT_KINDS.length;
+      expect(await rowsRead(statements, "audit_events"), `${count} events`).toBeLessThanOrEqual(
+        count + (count / limit + 1) * pollCost,
+      );
+      statements.length = 0;
+      expect(await poll(after)).toEqual([]);
+      expect(await rowsRead(statements, "audit_events"), `idle after ${count}`).toBeLessThanOrEqual(
+        pollCost,
+      );
+    }
+  });
+});
+
+describe("a stream's polls while events are written", () => {
+  it.each([1, 2, 3, 4])(
+    "send each settled event after the position, in order (seed %i)",
+    async (seed) => {
+      const next = random(seed);
+      const owner = await user("Ada");
+      const tag = crypto.randomUUID().slice(0, 8);
+      const handle = globalDb(env.DB);
+      const written: { id: string; kind: AuditKind; recordedAt: number }[] = [];
+      const positions = {
+        regional: { at: null as number | null, id: "" },
+        global: { at: null as number | null, id: "" },
+      };
+      // The database's clock cannot be moved: "settled" is far behind it, "not settled" ahead.
+      let clock = NOW - DAY;
+      for (let round = 0; round < 25; round += 1) {
+        const rows = Array.from({ length: next(8) }, () => {
+          const kinds = next(3) === 0 ? GLOBAL_AUDIT_KINDS : REGIONAL;
+          // Mostly the present moment, which ties with the position; some committed late, behind it.
+          const recordedAt =
+            next(12) === 0 ? Date.now() + DAY : next(5) === 0 ? clock - next(4) : clock;
+          return {
+            id: `ae_${tag}${String(next(1_000_000)).padStart(6, "0")}${written.length}`,
+            ownerId: owner.id,
+            // An operator's loop writes events whose own time is long past.
+            at: clock - next(3) * DAY,
+            kind: kinds[next(kinds.length)] as AuditKind,
+            actorType: "user" as const,
+            detail: {},
+            recordedAt,
+          };
+        });
+        if (rows.length > 0) await handle.insert(schema.auditEvents).values(rows);
+        written.push(...rows);
+        if (next(2) === 0) clock += next(3);
+        for (const source of ["regional", "global"] as const) {
+          const after = positions[source];
+          const limit = 1 + next(6);
+          const expected = written
+            .filter((row) => GLOBAL_AUDIT_KINDS.includes(row.kind) === (source === "global"))
+            .filter((row) => row.recordedAt <= Date.now())
+            .filter(
+              (row) =>
+                after.at === null ||
+                row.recordedAt > after.at ||
+                (row.recordedAt === after.at && row.id > after.id),
+            )
+            .sort((x, y) => x.recordedAt - y.recordedAt || (x.id < y.id ? -1 : 1))
+            .slice(0, limit)
+            .map((row) => row.id);
+          const sent = await streamEventsAfter(handle, {
+            ownerId: owner.id,
+            source,
+            after,
+            settleMs: 1_000,
+            limit,
+          });
+          expect(
+            sent.map((row) => row.id),
+            `seed ${seed}, round ${round}, ${source}`,
+          ).toEqual(expected);
+          const last = sent.at(-1);
+          if (last) positions[source] = { at: last.recordedAt, id: last.id };
+        }
+      }
+      expect(positions.regional.at).not.toBeNull();
+      expect(positions.global.at).not.toBeNull();
+    },
+  );
 });
