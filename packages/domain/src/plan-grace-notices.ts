@@ -194,7 +194,7 @@ function warned(mark: GraceNoticeMark | undefined, slot: GraceSlot, now: number)
 
 /**
  * The most a hold waits over the date it had: data is not kept without end because an email
- * cannot be sent. Decided with the legal pages, which name the length of a grace.
+ * cannot be sent. The legal pages and the dashboard name it (docs/legal.md).
  */
 export const GRACE_WAIT_MAX_MS = 30 * 86_400_000;
 

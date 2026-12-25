@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { LOCALES } from "@portifact/contracts/locales";
+import { PLAN_GRACE_DAYS } from "@portifact/contracts/plans";
 import { TERMS_VERSION } from "@portifact/contracts/terms-version";
+import { GRACE_WAIT_MAX_MS } from "@portifact/domain";
 import { describe, expect, it } from "vitest";
 
 const read = (name: string) => readFileSync(new URL(`../${name}.html`, import.meta.url), "utf8");
@@ -459,6 +462,37 @@ describe("legal links", () => {
         "https://portifact.com/acceptable-use",
         "https://portifact.com/dpa",
       ]);
+    }
+  });
+});
+
+describe("how long what an ended plan kept is held", () => {
+  const more = GRACE_WAIT_MAX_MS / 86_400_000;
+  const text = (name: string) =>
+    read(name)
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ");
+
+  it.each(["terms", "privacy", "dpa"])(
+    "%s names the days and the most they can be exceeded",
+    (name) => {
+      expect(text(name)).toContain(
+        `for ${PLAN_GRACE_DAYS} days (at most ${more} more if we cannot send`,
+      );
+    },
+  );
+
+  it.each(["terms", "privacy"])("%s promises no more time for an email that bounced", (name) => {
+    expect(text(name)).toContain(`we keep it for up to ${more} more days while we try again`);
+    expect(text(name)).toContain("This is a maximum, not a right to more time");
+    expect(text(name)).toContain("an email that we sent but that did not arrive does not extend");
+  });
+
+  it("the dashboard names both in every language", () => {
+    for (const { code } of LOCALES) {
+      const file = new URL(`./dashboard/i18n/${code.toLowerCase()}.ts`, import.meta.url);
+      const hint = /"data\.grace\.hint":\s*"([^"]+)"/.exec(readFileSync(file, "utf8"))?.[1] ?? "";
+      expect(hint.match(/\d+/g), code).toEqual([`${PLAN_GRACE_DAYS}`, `${more}`]);
     }
   });
 });

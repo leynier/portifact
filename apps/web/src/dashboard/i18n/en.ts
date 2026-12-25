@@ -2100,7 +2100,7 @@ export const en = {
   "data.adminsOnly": "Downloading all of {workspace}'s data is for its admins.",
   "data.grace.title": "What goes and when",
   "data.grace.hint":
-    "A plan that ended, was removed or was lowered keeps what it kept for 60 days. After that, what this space's plan does not keep is deleted.",
+    "A plan that ended, was removed or was lowered keeps what it kept for 60 days. After that, what this space's plan does not keep is deleted. If we cannot send you the last warning, it can take up to 30 more days, and the dates here change.",
   "data.grace.body":
     "Download what you need before these dates, or ask for the plan again to keep everything.",
   "data.grace.loading": "Loading what goes and when",
