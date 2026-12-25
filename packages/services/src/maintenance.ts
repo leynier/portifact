@@ -791,20 +791,78 @@ export async function releaseOrphans(
 }
 
 /**
+ * How many objects the orphan sweep reads per run: short pages, so no statement holds the
+ * database for long, and enough of them that a pass over a million objects ends within a day.
+ */
+export const ORPHAN_SWEEP_CAPS: ScanCaps = { pageSize: 2_000, maxPages: 10 };
+const ORPHAN_CURSOR = "orphan_objects";
+
+/**
  * Releases objects that no manifest references, for example the pending uploads of a first
  * publish that was aborted (its draft artifact and version are gone) or leftovers of a crash.
+ * Each run walks the primary key from where the last one stopped and wraps around at the end, so
+ * a table under `maxPages - 1` pages is read whole by every run and a larger one in turns. The
+ * cursor is only a position (its row may be gone) and is saved after the release, so a run that
+ * dies is repeated; what is released is decided again by `releaseOrphans`, never by the page.
  */
 export async function sweepOrphanObjects(
   db: Db,
   bucket: R2Bucket,
   now: number,
   limit = DEFAULT_BATCH,
+  caps: ScanCaps = ORPHAN_SWEEP_CAPS,
 ): Promise<JobResult> {
-  const orphans = await db
-    .select({ ownerId: schema.objects.ownerId, sha256: schema.objects.sha256 })
-    .from(schema.objects)
-    .where(
-      notExists(
+  const orphans: { ownerId: string; sha256: string }[] = [];
+  let started = "";
+  let position: string | null = null;
+  let wrapped = false;
+  for (let pages = 0; pages < caps.maxPages; pages += 1) {
+    let page: OrphanPage;
+    if (position === null) {
+      const [saved, first] = await db.batch([
+        cursorRead(db, ORPHAN_CURSOR),
+        orphanPage(db, savedCursorSql(ORPHAN_CURSOR), null, caps.pageSize),
+      ]);
+      started = saved[0]?.cursor ?? "";
+      page = first;
+    } else {
+      const until = wrapped ? started : null;
+      page = await orphanPage(db, sql`${position}`, until, caps.pageSize);
+    }
+    const found = page.filter((row) => row.orphan === 1).slice(0, limit - orphans.length);
+    orphans.push(...found);
+    const last = orphans.length >= limit ? found.at(-1) : page[caps.pageSize - 1];
+    if (last) position = last.ownerId + last.sha256;
+    if (orphans.length >= limit) break;
+    if (last) continue;
+    // The end of the range: every object was read, or what is before the start is left.
+    position = "";
+    if (wrapped || started === "") break;
+    wrapped = true;
+  }
+  await releaseOrphans(db, bucket, orphans, now);
+  await resumeAt(db, ORPHAN_CURSOR, started, position, now);
+  return { processed: orphans.length };
+}
+
+type OrphanPage = Awaited<ReturnType<typeof orphanPage>>;
+
+/**
+ * The `size` objects after `after` (and up to `until`) in primary key order, each with whether it
+ * is an orphan. A position is an owner ID followed by a SHA-256, whose 64 characters tell them
+ * apart; the empty one is the start. Every row is returned: picking the orphans and the page's
+ * last object in an outer query makes D1 read, and bill, each row twice.
+ */
+export function orphanPage(db: Db, after: SQL, until: string | null, size: number) {
+  const o = schema.objects;
+  const key = sql`(${o.ownerId}, ${o.sha256})`;
+  const at = (position: SQL) =>
+    sql`(substr(${position}, 1, length(${position}) - 64), substr(${position}, -64))`;
+  return db
+    .select({
+      ownerId: o.ownerId,
+      sha256: o.sha256,
+      orphan: sql<number>`${notExists(
         db
           .select({ one: sql`1` })
           .from(schema.versionFiles)
@@ -814,11 +872,17 @@ export async function sweepOrphanObjects(
               eq(schema.versionFiles.sha256, schema.objects.sha256),
             ),
           ),
+      )}`,
+    })
+    .from(o)
+    .where(
+      and(
+        sql`${key} > ${at(after)}`,
+        until === null ? undefined : sql`${key} <= ${at(sql`${until}`)}`,
       ),
     )
-    .limit(limit);
-  await releaseOrphans(db, bucket, orphans, now);
-  return { processed: orphans.length };
+    .orderBy(asc(o.ownerId), asc(o.sha256))
+    .limit(size);
 }
 
 /**
