@@ -14,6 +14,7 @@ import { Drawer } from "../components/drawer.tsx";
 import { IconButton } from "../components/icon-button.tsx";
 import { ResizeHandle } from "../components/resize-handle.tsx";
 import { Tooltip } from "../components/tooltip.tsx";
+import { useSteadyWhilePressed } from "../hooks/use-steady-while-pressed.ts";
 
 /** One item of the primary navigation. */
 export interface AppShellNavItem {
@@ -152,12 +153,13 @@ export function AppShell({
   labels,
   brand,
   compactBrand,
-  navigation,
-  switcher,
   account,
   storageKey,
   children,
+  ...links
 }: AppShellProps) {
+  // Links appear as the account and its space load: never while one is being pressed.
+  const { navigation, switcher } = useSteadyWhilePressed(links);
   const root = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const navId = useId();

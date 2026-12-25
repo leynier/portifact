@@ -305,6 +305,21 @@ describe("review viewer", () => {
     expect(everything).not.toContain("Bea");
   });
 
+  it("keeps the comment tools still while a press is held as the page connects", async () => {
+    await open();
+    const tools = within(screen.getByRole("toolbar", { name: "Comment tools" }));
+    const general = tools.getByRole("button", { name: "Comment on page" });
+    fireEvent.pointerDown(general, { button: 0 });
+    await connect();
+    await waitFor(() => expect(screen.queryByText("Connecting to the page")).toBeNull());
+    // Anything new above or beside the button would move it from under the pointer.
+    expect(tools.queryByRole("button", { name: "Select element" })).toBeNull();
+    expect(tools.queryByRole("paragraph")).toBeNull();
+    fireEvent.pointerUp(general, { button: 0 });
+    expect(await tools.findByRole("button", { name: "Select element" })).toBeTruthy();
+    expect(tools.getByRole("paragraph")).toBeTruthy();
+  });
+
   it("ignores forged messages: other origins, other windows, other nonces and oversized ones", async () => {
     await open();
     const nonce = await connect();

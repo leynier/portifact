@@ -155,6 +155,7 @@ Use the files as they are: do not recolor, stretch, add effects or rebuild the l
 - No inline `style` props for visual styling. Dynamic geometry, such as annotation highlight positions, is the main exception and must use token values for everything except coordinates; the other is the owner's accent on `BrandMark`, set through the CSSOM after `brandPalette` validated it (see "The owner's accent").
 - No per-screen CSS files. If a component needs custom CSS, it lives in `packages/ui` next to the component.
 - Do not restyle a component from outside with overriding classes. Add or extend a variant in the design system.
+- Content that arrives by itself (a link once the account loads, a hint once the page connects) never moves a control while it is pressed: the release would land elsewhere and the browser drops the click. Pass the values that decide such layout through `useSteadyWhilePressed` (`packages/ui/src/hooks`), as `AppShell` does for its links and the viewer for its comment tools.
 - If something is missing, add the token, variant or component to `packages/ui` first, with its story and tests, then use it.
 - Light and dark themes are both driven by semantic tokens, so a component never branches on the theme. Images with a light and a dark version are the one exception: use `ThemedImage` (see "Theming").
 
