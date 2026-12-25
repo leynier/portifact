@@ -326,6 +326,8 @@ The viewer opens a same-origin WebSocket on the app host. Each connection requir
 
 Publication and review signals cause the viewer to reread the authorized APIs. The artifact frame has no socket access. A signal contains no comment, version or author data. The normal polling path continues when a signal is missed. Following versions is off by default and waits while a review draft, editor or historical version is open.
 
+Joining is limited before the artifact is read: 300 times in 10 minutes per signed-in account, and per address for everyone else, a cookie without a valid session included. A request with a session cookie first counts against a higher limit per address (3,000), before its session is read (`LIVE_JOIN_LIMITS`).
+
 ### Comment visibility
 
 Who sees which threads (plan section 8, decision of 2026-11-08 on comment visibility) is part of the access policy and is decided only by `commentScope` and `threadInScope` in `packages/domain/src/annotations.ts`, applied in `packages/services/src/annotations.ts`.
