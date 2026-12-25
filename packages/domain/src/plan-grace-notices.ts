@@ -121,8 +121,18 @@ export function planGraceNotices(
   const marks = live.flatMap((slot): GraceNoticeMark[] => {
     const dueNow = due.find((entry) => entry.slot === slot);
     if (dueNow) {
+      const { moment } = dueNow;
+      const original = markOf(slot)?.original;
       return [
-        { from: slot.from, until: slot.until, moment: dueNow.moment, ...(claim ? { claim } : {}) },
+        {
+          from: slot.from,
+          until: slot.until,
+          moment,
+          ...(claim ? { claim } : {}),
+          // Not given yet: only the job with this token gives it (`acceptedMarks`).
+          ...(claim && moment === "three_days" ? { pending: now } : {}),
+          ...(original === undefined ? {} : { original }),
+        },
       ];
     }
     if (covered.includes(slot)) {
@@ -147,8 +157,35 @@ export function graceNoticeDue(
   return plan.notice === null ? null : { ...plan.notice, marks: plan.marks };
 }
 
-/** A hold with this much left or less waits for its last warning while none can be scheduled. */
+/**
+ * The marks once the provider accepted the email of the job with this token, or null when none of
+ * them waits for it: its last warnings count as given, and the dates the holds had are forgotten.
+ */
+export function acceptedMarks(marks: GraceNoticeMark[], claim: string): GraceNoticeMark[] | null {
+  const waits = (mark: GraceNoticeMark) => mark.pending !== undefined && mark.claim === claim;
+  if (!marks.some(waits)) return null;
+  return marks.map((mark) => {
+    if (!waits(mark)) return mark;
+    const { pending: _pending, original: _original, ...given } = mark;
+    return given;
+  });
+}
+
+/** A hold with this much left or less waits for its last warning while it is not given. */
 export const GRACE_WAIT_LEFT_MS = 2 * 86_400_000;
+
+/** How long a scheduled warning has to be accepted by the provider before its hold waits. */
+export const GRACE_SEND_PATIENCE_MS = 6 * 60 * 60_000;
+
+/**
+ * Whether a hold's last warning was given, or is on its way with time to spare: scheduled less
+ * than `GRACE_SEND_PATIENCE_MS` ago, with more than that left before the end.
+ */
+function warned(mark: GraceNoticeMark | undefined, slot: GraceSlot, now: number): boolean {
+  if (mark?.moment !== "three_days" || mark.covered !== undefined) return false;
+  if (mark.pending === undefined) return true;
+  return now - mark.pending < GRACE_SEND_PATIENCE_MS && slot.until - now > GRACE_SEND_PATIENCE_MS;
+}
 
 /**
  * The most a hold waits over the date it had: data is not kept without end because an email
@@ -165,10 +202,10 @@ export interface GraceWait {
 }
 
 /**
- * Makes the holds about to end wait for their last warning while it cannot be scheduled: a
- * running hold with `GRACE_WAIT_LEFT_MS` or less left, whose end lets something go and whose
- * `three_days` email was never scheduled, ends three days from `now` instead, never later than
- * `GRACE_WAIT_MAX_MS` over the date it had, which its mark keeps. Its start moves by the same
+ * Makes the holds about to end wait for their last warning while it is not given, whether the scan
+ * cannot schedule it or the provider does not accept it (`warned`): a running hold with
+ * `GRACE_WAIT_LEFT_MS` or less left, whose end lets something go, ends three days from `now`
+ * instead, never later than `GRACE_WAIT_MAX_MS` over the date it had, which its mark keeps. Its start moves by the same
  * time, so it stays within the length a stored hold may have (a longer one would not read, in the
  * release before this one either). The next scan that works announces it with the date it really
  * ends. An unreadable grace needs nothing: it holds everything until the operator changes it.
@@ -182,8 +219,7 @@ export function graceWait(record: GraceNoticeRecord, now: number): GraceWait {
   const next = slots.map((slot) => {
     if (slot.until <= now || slot.until - now > GRACE_WAIT_LEFT_MS) return slot;
     const mark = marks.find((told) => sameHold(told, slot));
-    if (mark?.moment === "three_days" && mark.covered === undefined) return slot;
-    if (!graceHoldEndDrops(record, slot)) return slot;
+    if (warned(mark, slot, now) || !graceHoldEndDrops(record, slot)) return slot;
     const original = mark?.original ?? slot.until;
     const limit = original + GRACE_WAIT_MAX_MS;
     const until = Math.min(now + GRACE_NOTICE_LEAD_MS.three_days, limit);
@@ -191,7 +227,9 @@ export function graceWait(record: GraceNoticeRecord, now: number): GraceWait {
     if (until <= slot.until) return slot;
     moved = true;
     const waiting = { ...slot, from: slot.from + until - slot.until, until };
-    const told = mark && mark.covered === undefined ? mark.moment : "start";
+    // A warning not given is due again, with the new date.
+    const last = mark?.moment === "three_days" ? "two_weeks" : mark?.moment;
+    const told = mark?.covered === undefined ? (last ?? "start") : "start";
     marks = [
       ...marks.filter((other) => other !== mark),
       { from: waiting.from, until, moment: told, original },

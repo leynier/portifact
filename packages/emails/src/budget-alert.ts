@@ -22,7 +22,7 @@ const SCANS_HELP =
   "The other scans still ran and each of these is tried again every 15 minutes. One that is listed again tomorrow is still broken: look for maintenance_scan_failed in the logs of portifact-jobs.";
 
 const HOLDS_HELP =
-  "What these accounts and workspaces kept from an earlier plan is deleted on that date, although its last warning could not be sent. Repair the graceNotices scan before then and the warning still goes out, or grant them a plan with the operator tool to keep it (operator plan <id> shows the hold).";
+  "What these accounts and workspaces kept from an earlier plan is deleted on that date, although the last warning never reached them: the graceNotices scan could not schedule it, or the email provider did not accept it (a suppressed address counts). Repair that before then and the warning still goes out, or grant them a plan with the operator tool to keep it (operator plan <id> shows the hold).";
 
 /** One part of the email that is about the maintenance and not about spend. */
 interface Section {

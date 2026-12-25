@@ -90,7 +90,8 @@ const DEVELOP = {
   // batch.
   // One more for the prune of settled rights requests and own erasures (decision 0026): one batch.
   // One more for the admin panel's log prune (decision 0030): one bounded delete.
-  runMaintenance: 89,
+  // One more for the holds about to end without their last warning (decision 0022): one read.
+  runMaintenance: 90,
   // The grace email scan alone once nothing is due: one call.
   scheduleGraceNotices: 1,
   // Of those, the one-time re-dating pass (decision 0022, `redateDatedPlans`): its first run reads

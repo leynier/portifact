@@ -7,6 +7,8 @@ import {
 } from "@portifact/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  acceptedMarks,
+  GRACE_SEND_PATIENCE_MS,
   GRACE_WAIT_LEFT_MS,
   GRACE_WAIT_MAX_MS,
   graceNoticeCheck,
@@ -441,7 +443,13 @@ describe("holds that wait for their last warning", () => {
     // The next scan that works announces it, and the date it had is forgotten.
     const due = graceNoticeDue(stored, NOW + MINUTE);
     expect(due).toMatchObject({ moment: "three_days", slot: { until: NOW + 3 * DAY } });
-    expect(due?.marks).toEqual([mark(later, "three_days")]);
+    // The date it had goes only when the provider accepts the email.
+    const scheduled = planGraceNotices(stored, NOW + MINUTE, "c").marks;
+    expect(scheduled).toEqual([
+      { ...mark(later, "three_days"), claim: "c", pending: NOW + MINUTE, original: held.until },
+    ]);
+    expect(acceptedMarks(scheduled, "other")).toBeNull();
+    expect(acceptedMarks(scheduled, "c")).toEqual([{ ...mark(later, "three_days"), claim: "c" }]);
   });
 
   it("starts exactly at the time left and stops at the end", () => {
@@ -495,5 +503,42 @@ describe("holds that wait for their last warning", () => {
     const { move } = graceWait(record([team, pro], [mark(pro, "two_weeks")]), NOW);
     expect(move?.slots.map((held) => held.until)).toEqual([NOW + 3 * DAY, NOW + 10 * DAY]);
     expect(move?.marks).toContainEqual(mark(pro, "two_weeks"));
+  });
+
+  it("counts a scheduled warning as given only while it may still be accepted in time", () => {
+    const held = ending(DAY);
+    const asked = (pending: number) => [{ ...mark(held, "three_days"), claim: "c", pending }];
+    expect(moves(record([held], asked(NOW - GRACE_SEND_PATIENCE_MS + 1)), NOW)).toBe(false);
+    expect(graceWait(record([held], asked(NOW - GRACE_SEND_PATIENCE_MS)), NOW).move).toEqual({
+      slots: [slot(NOW + 3 * DAY - PLAN_GRACE_MS)],
+      marks: [
+        {
+          from: NOW + 3 * DAY - PLAN_GRACE_MS,
+          until: NOW + 3 * DAY,
+          moment: "two_weeks",
+          original: held.until,
+        },
+      ],
+    });
+    // One scheduled just now for a hold that ends sooner than it may take is no warning.
+    const near = ending(GRACE_SEND_PATIENCE_MS);
+    const late = { ...mark(near, "three_days"), claim: "c", pending: NOW };
+    expect(moves(record([near], [late]), NOW)).toBe(true);
+    const enough = ending(GRACE_SEND_PATIENCE_MS + 1);
+    expect(
+      moves(record([enough], [{ ...late, until: enough.until, from: enough.from }]), NOW),
+    ).toBe(false);
+  });
+
+  it("marks only a last warning as waiting to be accepted", () => {
+    for (const [left, moment] of [
+      [40 * DAY, "start"],
+      [10 * DAY, "two_weeks"],
+      [3 * DAY, "three_days"],
+    ] as const) {
+      const [told] = planGraceNotices(record([ending(left)]), NOW, "c").marks;
+      expect(told?.moment).toBe(moment);
+      expect(told?.pending).toBe(moment === "three_days" ? NOW : undefined);
+    }
   });
 });
