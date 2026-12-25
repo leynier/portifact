@@ -453,7 +453,7 @@ export function reviewFindingsSuite(make: MakeObject): void {
       const socket = value(await object.connect(base, null, "reader", NOW + 60_000, ctx));
       await object.message(socket, JSON.stringify({ subscribe: "nothing" }), NOW);
       expect((await object.view()).sockets.get(socket)?.attachment.reserved).toBe(
-        ARTIFACT_DATA.live.reserveChunk - 1,
+        ARTIFACT_DATA.live.reserveSteps[0] - 1,
       );
     });
 

@@ -32,6 +32,11 @@ export interface LiveAttachment {
   reserved: number;
   /** The UTC day they were reserved in: they expire when it ends. */
   reservedDay: number;
+  /**
+   * Reservations taken since the connection last started from none (`reserveSize`). Missing in
+   * the attachment of a connection opened before the steps existed: it keeps whole chunks.
+   */
+  reservations?: number;
   liveMessagesPerDay: number;
   /**
    * The collection modes the connection reaches: a page's (`PAGE_MODES`), or
@@ -92,6 +97,7 @@ export function newAttachment(input: {
     bytesOut: 0,
     reserved: 0,
     reservedDay: dayOf(input.now),
+    reservations: 0,
     liveMessagesPerDay: input.limits.liveMessagesPerDay,
     modes: input.modes ? [...input.modes] : null,
   };
@@ -148,7 +154,7 @@ export function renewDecision(
       ...attachment,
       deadline,
       liveMessagesPerDay: limits.liveMessagesPerDay,
-      reserved: lowered ? 0 : attachment.reserved,
+      ...(lowered ? { reserved: 0, reservations: 0 } : {}),
     },
   };
 }
@@ -168,6 +174,22 @@ export function inbound(
   return { attachment: next };
 }
 
+/** The reservations that chose the connection's next step: none on a new day. */
+function reservationsTaken(attachment: LiveAttachment, now: number): number {
+  if (attachment.reservedDay !== dayOf(now)) return 0;
+  return attachment.reservations ?? ARTIFACT_DATA.live.reserveSteps.length;
+}
+
+/**
+ * How many messages the connection's next reservation asks for: the steps in order, then whole
+ * chunks. It starts over whenever the credits it held expire with their day or are dropped at a
+ * renewal; carrying the step over would reserve more than whole chunks for the same messages.
+ */
+export function reserveSize(attachment: LiveAttachment, now: number): number {
+  const { reserveSteps, reserveChunk } = ARTIFACT_DATA.live;
+  return reserveSteps[reservationsTaken(attachment, now)] ?? reserveChunk;
+}
+
 /**
  * A message out, acknowledgements and errors included: past the minute's bytes closes
  * `slowDown`; with nothing reserved today the connection must reserve first (`liveReservation`)
@@ -185,10 +207,12 @@ export function outbound(
   }
   const today = dayOf(now);
   let reserved = attachment.reservedDay === today ? attachment.reserved : 0;
+  let reservations = reservationsTaken(attachment, now);
   if (reserved === 0) {
     if (granted === null) return { reserve: true };
     if (granted === 0) return { close: LIVE_CLOSE.daySpent };
     reserved = granted;
+    reservations += 1;
   }
   return {
     attachment: {
@@ -196,6 +220,7 @@ export function outbound(
       bytesOut: attachment.bytesOut + bytes,
       reserved: reserved - 1,
       reservedDay: today,
+      reservations,
     },
   };
 }

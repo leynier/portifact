@@ -101,7 +101,7 @@ describe("the live upgrade", () => {
       now,
     )) as { value: { connections: number; today: { live: number } } };
     expect(described.value.connections).toBe(1);
-    expect(described.value.today.live).toBe(ARTIFACT_DATA.live.reserveChunk);
+    expect(described.value.today.live).toBe(ARTIFACT_DATA.live.reserveSteps[0]);
     expect(await inside(id, (o) => o.clients.size)).toBe(0);
     socket.close(1000);
   });

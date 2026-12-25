@@ -245,12 +245,12 @@ export function pendingDeadline(pending: PendingReads): number | null {
 }
 
 /**
- * The live messages a connection may reserve now against the artifact's day: a chunk, or what is
- * left of the day's limit when less; zero refuses. The day's counter therefore never passes the
+ * The live messages a connection may reserve now against the artifact's day: `size` (the
+ * connection's next step, `reserveSize`), or what is left of the day's limit when less; zero refuses. The day's counter therefore never passes the
  * plan's limit at the time of the reservation.
  */
-export function liveReservation(used: number, limit: number): number {
-  return Math.max(0, Math.min(ARTIFACT_DATA.live.reserveChunk, limit - used));
+export function liveReservation(used: number, limit: number, size: number): number {
+  return Math.max(0, Math.min(size, limit - used));
 }
 
 /** The retained control classes one pruning pass walks, each at most `caps.pruneRows`. */

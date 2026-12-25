@@ -123,6 +123,7 @@ import {
   replaceClass,
   replayDecision,
   requestHash,
+  reserveSize,
   resolveQuarantine,
   retired,
   rollPending,
@@ -984,10 +985,11 @@ describe("charging", () => {
   });
 
   it("reserves live messages without passing the day's limit", () => {
-    expect(liveReservation(0, 1_000)).toBe(100);
-    expect(liveReservation(950, 1_000)).toBe(50);
-    expect(liveReservation(1_000, 1_000)).toBe(0);
-    expect(liveReservation(1_200, 1_000)).toBe(0);
+    expect(liveReservation(0, 1_000, 100)).toBe(100);
+    expect(liveReservation(0, 1_000, 5)).toBe(5);
+    expect(liveReservation(950, 1_000, 100)).toBe(50);
+    expect(liveReservation(1_000, 1_000, 5)).toBe(0);
+    expect(liveReservation(1_200, 1_000, 5)).toBe(0);
   });
 
   it("bounds operations by their caps", () => {
@@ -1493,6 +1495,7 @@ describe("live", () => {
       bytesOut: 0,
       reserved: 0,
       reservedDay: dayOf(NOW),
+      reservations: 0,
       liveMessagesPerDay: ROOMY.liveMessagesPerDay,
       modes: null,
     });
@@ -1598,7 +1601,7 @@ describe("live", () => {
     expect(outbound(attachment, 10, null, NOW)).toEqual({ reserve: true });
     expect(outbound(attachment, 10, 0, NOW)).toEqual({ close: 4029 });
     expect(outbound(attachment, 10, 5, NOW)).toEqual({
-      attachment: { ...attachment, bytesOut: 10, reserved: 4 },
+      attachment: { ...attachment, bytesOut: 10, reserved: 4, reservations: 1 },
     });
     expect(outbound({ ...attachment, reserved: 1 }, 10, null, NOW)).toEqual({
       attachment: { ...attachment, bytesOut: 10, reserved: 0 },
@@ -1619,6 +1622,89 @@ describe("live", () => {
         NOW,
       ),
     ).toEqual({ close: 4009 });
+  });
+
+  /** Sends one message as the objects do, against a day nothing else spends. */
+  const send = (from: LiveAttachment, now: number) => {
+    let decided = outbound(from, 0, null, now);
+    let reserved = 0;
+    if ("reserve" in decided) {
+      reserved = liveReservation(0, Number.MAX_SAFE_INTEGER, reserveSize(from, now));
+      decided = outbound(from, 0, reserved, now);
+    }
+    if (!("attachment" in decided)) throw new Error("not sent");
+    return { attachment: decided.attachment, reserved };
+  };
+
+  it("never reserves more than whole chunks would, for every count of messages from 0 to 500", () => {
+    let current = attachment;
+    let total = 0;
+    for (let sent = 0; sent <= 500; sent++) {
+      expect(total).toBeLessThanOrEqual(100 * Math.ceil(sent / 100));
+      expect(total - current.reserved).toBe(sent);
+      if (sent >= 36) expect(total).toBe(100 * Math.ceil(sent / 100));
+      const next = send(current, NOW);
+      current = next.attachment;
+      total += next.reserved;
+    }
+    expect(ARTIFACT_DATA.live.reserveSteps.reduce((sum, step) => sum + step, 0)).toBe(
+      ARTIFACT_DATA.live.reserveChunk,
+    );
+  });
+
+  it("starts the steps over when credits expire or are dropped, so no day reserves more than whole chunks", () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            messages: fc.integer({ min: 0, max: 250 }),
+            event: fc.constantFrom("midnight", "lowered", "renewed"),
+          }),
+          { maxLength: 6 },
+        ),
+        (runs) => {
+          let now = NOW;
+          let current = { ...attachment, liveMessagesPerDay: 1_000_000 };
+          // What whole chunks would hold and have reserved for the same messages, a day at a time.
+          let whole = { held: 0, total: 0 };
+          let total = 0;
+          for (const { messages, event } of runs) {
+            for (let index = 0; index < messages; index++) {
+              const next = send(current, now);
+              current = next.attachment;
+              total += next.reserved;
+              if (whole.held === 0) whole = { held: 100, total: whole.total + 100 };
+              whole.held -= 1;
+              expect(total).toBeLessThanOrEqual(whole.total);
+            }
+            if (event === "midnight") {
+              now += 86_400_000;
+              whole = { held: 0, total: 0 };
+              total = 0;
+              continue;
+            }
+            const liveMessagesPerDay = current.liveMessagesPerDay - (event === "lowered" ? 1 : 0);
+            const renewed = renewDecision(current, "p", now + 1, now, {
+              ...ROOMY,
+              liveMessagesPerDay,
+            });
+            if (!("attachment" in renewed)) throw new Error("not renewed");
+            current = renewed.attachment;
+            if (event === "lowered") whole.held = 0;
+          }
+        },
+      ),
+    );
+  });
+
+  it("keeps whole chunks for a connection opened before the steps, until its credits expire", () => {
+    const { reservations: _none, ...before } = attachment;
+    expect(reserveSize(before, NOW)).toBe(100);
+    const holding = { ...before, reserved: 40 };
+    const sent = send(holding, NOW);
+    expect(sent).toMatchObject({ reserved: 0, attachment: { reserved: 39 } });
+    expect(reserveSize(sent.attachment, NOW)).toBe(100);
+    expect(reserveSize(holding, NOW + 86_400_000)).toBe(5);
   });
 
   it("subscribes up to the cap and fans out by mode", () => {

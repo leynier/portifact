@@ -17,6 +17,7 @@ import {
   dayOf,
   emptyDay,
   encodeCursor,
+  type LiveAttachment,
   OPERATION_ROW_BOUNDS,
   type OperationKind,
 } from "@portifact/domain/artifact-data";
@@ -731,6 +732,26 @@ describe("the alarm scheduler", () => {
 });
 
 describe("hibernation", () => {
+  it("keeps a connection opened before the reservation steps working after the deploy that adds them", async () => {
+    const { object, base } = await withCollection();
+    const socket = value(await object.connect(base, visitorId("bob"), "g", NOW + 60_000, ctx));
+    await object.run((_store, _instance, state) => {
+      for (const ws of state.getWebSockets()) {
+        // The attachment as the version before wrote it: no `reservations`, a chunk's last credit.
+        const { reservations: _none, ...before } = ws.deserializeAttachment() as LiveAttachment;
+        ws.serializeAttachment({ ...before, subscriptions: ["items"], reserved: 1 });
+      }
+    });
+    await object.hibernate();
+    for (let n = 0; n < 2; n++) value(await object.create(op(base), OWNER, "items", { n }, ctx));
+    const view = await object.view();
+    expect(view.sockets.get(socket)?.received).toHaveLength(2);
+    // The credit it held went first, then a whole chunk, as that version reserved.
+    expect(view.sockets.get(socket)?.attachment.reserved).toBe(99);
+    expect(view.sockets.get(socket)?.closed).toBeNull();
+    expect(view.durable.days.get(dayOf(NOW))?.live).toBe(100);
+  });
+
   it("serializes every changed attachment within its size and rebuilds connections on a wake", async () => {
     const limits = { ...ROOMY, collections: 32 };
     const { object, base } = await withCollection({ limits });
