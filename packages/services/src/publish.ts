@@ -279,12 +279,7 @@ export async function preparePublish(
   const name = input.name.trim();
   if (name.length === 0 || name.length > 200)
     return fail("invalid_input", "Name must be 1 to 200 characters.");
-  if (await accountSuspension(db, input.userId)) {
-    return fail(
-      "forbidden",
-      "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
-    );
-  }
+  if (await accountSuspension(db, input.userId)) return suspendedAccount();
 
   let artifactId = input.artifactId;
   let versionNumber = 1;
@@ -636,6 +631,11 @@ export interface CommitInput {
 
 const missingUpload = () => fail<never>("not_found", "Upload not found.");
 const missingArtifact = () => fail<never>("not_found", "Artifact not found.");
+const suspendedAccount = () =>
+  fail<never>(
+    "forbidden",
+    "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
+  );
 
 /**
  * Whether the user may act on an upload of `ownerId`: an upload of an owner the user has no role
@@ -734,12 +734,15 @@ export async function commitPublish(
   /** Only for a server publish (`publishFromPlan`); a client commit never passes it. */
   server?: ServerCommit,
 ): Promise<Result<CommittedPublish>> {
-  const [session] = await db
-    .select()
+  const su = schema.suspensions;
+  const suspended = sql<number>`exists (select 1 from ${su} where ${su.kind} = 'account' and ${su.targetId} = ${input.userId} and ${su.liftedAt} is null)`;
+  const [loaded] = await db
+    .select({ session: schema.uploadSessions, suspended })
     .from(schema.uploadSessions)
     .where(eq(schema.uploadSessions.id, input.sessionId))
     .limit(1);
-  if (!session) return missingUpload();
+  if (!loaded) return missingUpload();
+  const session = loaded.session;
   const allowed = await authorizeUpload(db, input.userId, session);
   if (!allowed.ok) return allowed;
   const ownerId = session.ownerId;
@@ -769,6 +772,9 @@ export async function commitPublish(
   }
   if (input.now >= session.expiresAt)
     return fail("upload_incomplete", "This upload expired; start a new one.");
+  // The account may have been suspended since it prepared the upload, which stays open: a
+  // reinstated account can still finish it within its 24 hours.
+  if (Number(loaded.suspended) === 1) return suspendedAccount();
 
   const pending = await db
     .select({
@@ -938,6 +944,8 @@ export async function commitPublish(
           session.baseVersionId === null
             ? sql`${schema.artifacts.currentVersionId} is null`
             : eq(schema.artifacts.currentVersionId, session.baseVersionId),
+          // A suspension that lands after the check above: whichever batch is second sees the other.
+          sql`not ${suspended}`,
           server?.held ?? sql`1`,
         ),
       )
@@ -1115,6 +1123,7 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
+    if (await accountSuspension(db, input.userId)) return suspendedAccount();
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
     return fail(
       "version_conflict",
