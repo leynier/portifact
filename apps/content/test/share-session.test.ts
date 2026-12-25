@@ -256,6 +256,14 @@ describe("a share link's session", () => {
     expect(script.status).toBe(200);
   });
 
+  it("asks again for hashed files", async () => {
+    await sql("UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'");
+    const cookie = await enter((await link()).code);
+    const script = await send("/app-a1b2c3d4.js", { cookie, headers: SAME_ORIGIN });
+    expect(script.status).toBe(200);
+    expect(script.headers.get("cache-control")).toBe("private, no-cache");
+  });
+
   it("is not usable by a sibling's subresource requests, nor on another artifact", async () => {
     const { code } = await link();
     const cookie = await enter(code);
