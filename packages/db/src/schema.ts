@@ -790,6 +790,7 @@ export const OUTBOX_TOPICS = [
   "data_rights_request",
   "data_reset",
   "data_own_erasure",
+  "release_objects",
 ] as const;
 
 /**

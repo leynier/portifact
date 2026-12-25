@@ -36,7 +36,13 @@ import {
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { authUrls } from "../auth/config.ts";
-import { checkLimits, REVIEW_START_LIMIT, VIEWER_LOOKUP_LIMIT } from "../auth/limits.ts";
+import {
+  checkLimits,
+  LIVE_JOIN_LIMITS,
+  type Limit,
+  REVIEW_START_LIMIT,
+  VIEWER_LOOKUP_LIMIT,
+} from "../auth/limits.ts";
 import type { Env } from "../env.ts";
 import { roomFor } from "../live-review.ts";
 import { artifactDb, artifactRegion } from "../regions.ts";
@@ -113,12 +119,20 @@ export function reviewRoutes(deps: ReviewDeps) {
     )
       return error(c, "forbidden", "Live review requires the viewer.");
     const now = deps.now();
-    const key = `review-live:ip:${headers.get("cf-connecting-ip") ?? "unknown"}`;
-    const limit = await checkLimits(c.env.DB, [{ key, limit: VIEWER_LOOKUP_LIMIT }], now);
-    if (!limit.ok) return error(c, "rate_limited", "Too many live connections.");
-    const user = hasSessionCookie(headers.get("cookie"))
-      ? ((await deps.viewer(c.env)(c.req.raw)) ?? null)
-      : null;
+    const ip = headers.get("cf-connecting-ip") ?? "unknown";
+    const within = async (key: string, limit: Limit) =>
+      (await checkLimits(c.env.DB, [{ key: `review-live:${key}`, limit }], now)).ok;
+    const tooMany = () => error(c, "rate_limited", "Too many live connections.");
+    let user: string | null = null;
+    if (hasSessionCookie(headers.get("cookie"))) {
+      // Before the session is read: the cookie proves nothing yet.
+      if (!(await within(`session-ip:${ip}`, LIVE_JOIN_LIMITS.session))) return tooMany();
+      user = (await deps.viewer(c.env)(c.req.raw)) ?? null;
+    }
+    const counted = user
+      ? await within(`user:${user}`, LIVE_JOIN_LIMITS.user)
+      : await within(`ip:${ip}`, LIVE_JOIN_LIMITS.anonymous);
+    if (!counted) return tooMany();
     const { db, region } = await artifactRegion(c.env, id);
     const access = await getViewerArtifact(db, {
       artifactId: id,

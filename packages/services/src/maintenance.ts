@@ -2,7 +2,12 @@
 // run concurrently: state changes are conditional on the lifecycle generation, and storage is
 // released only by the statement that actually deletes the object rows.
 
-import { DEFAULT_REGION, LIMITS, type WorkspacePolicy } from "@portifact/contracts";
+import {
+  DEFAULT_REGION,
+  DELETE_OBJECTS_KEYS_MAX,
+  LIMITS,
+  type WorkspacePolicy,
+} from "@portifact/contracts";
 import {
   bothSides,
   type Db,
@@ -76,7 +81,7 @@ import { previousPrunableChoiceSql, previousPrunableSql } from "./retention.ts";
 import { pruneReviewSessions } from "./review-access.ts";
 import { runScans } from "./scan-runner.ts";
 import { pruneDirectoryUsers } from "./scim.ts";
-import { jsonValues, ownerOfRegion } from "./shapes.ts";
+import { chunked, jsonValues, ownerOfRegion } from "./shapes.ts";
 import { pruneShareLinks } from "./share-links.ts";
 import { syncSsoRequirementStates } from "./sso-required.ts";
 import {
@@ -93,7 +98,8 @@ import { enforceWorkspacePolicies, ownerEntitlementsAndPolicy } from "./workspac
 import { type DeletionRegions, processWorkspaceDeletions, singleRegion } from "./workspaces.ts";
 
 const DEFAULT_BATCH = 50;
-const RELEASE_CHUNK = 40;
+/** In the statement's text: D1 binds numbers as reals, and the division must be an integer's. */
+const KEYS_PER_JOB = sql.raw(String(DELETE_OBJECTS_KEYS_MAX));
 
 export interface JobResult {
   processed: number;
@@ -256,6 +262,29 @@ export const PRUNE_FREE_CAPS: ScanCaps = { pageSize: 200, maxPages: 1 };
 const ABANDONED_UPLOAD = sql`+${schema.versions.state} = 'uploading' and ${schema.versions.id} in (select ${schema.uploadSessions.versionId} from ${schema.uploadSessions} where ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
 
 /**
+ * True for a version its own artifact points at. Part of every delete of the prune, so the current
+ * version is never deleted, even if it changed after the choice.
+ */
+const CURRENT_IN_ITS_ARTIFACT = sql`exists (select 1 from "artifacts" as "own" where "own"."id" = "versions"."artifact_id" and "own"."current_version_id" = "versions"."id")`;
+
+/**
+ * The versions of `ids` that any artifact points at, its own or, by mistake, another one. No index
+ * finds an artifact by its current version, so the whole table is read once for the run instead of
+ * once per delete. Every write that switches an artifact's version takes one of its own
+ * (`commitPublish`, `rollbackArtifact`), so only a mistake from before the run needs this, and
+ * `CURRENT_IN_ITS_ARTIFACT` holds the rest at the delete itself.
+ */
+async function currentSomewhere(db: Db, ids: string[]): Promise<Set<string | null>> {
+  if (ids.length === 0) return new Set();
+  const a = schema.artifacts;
+  const rows = await db
+    .select({ id: a.currentVersionId })
+    .from(a)
+    .where(sql`${a.currentVersionId} in ${jsonValues(ids)}`);
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
  * Deletes versions nobody can reach any more: previous versions their owner's plan no longer
  * keeps (past its days, or older than its number of previous versions), read at `now`, and
  * versions whose upload was abandoned. Then releases the objects only they referenced. Owners
@@ -372,6 +401,10 @@ async function pruneOneDatabase(
   }
   if (cursor !== null) await resumeAt(w, name, started, ended ? null : resume, now);
 
+  const pointedAt = await currentSomewhere(
+    w,
+    victims.map((version) => version.id),
+  );
   let processed = 0;
   for (const version of victims) {
     const owners = await w
@@ -384,13 +417,8 @@ async function pruneOneDatabase(
         and(
           eq(v.id, version.id),
           version.guard,
-          // Never delete the version an artifact points at, even if it changed meanwhile.
-          notExists(
-            w
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
@@ -558,6 +586,7 @@ async function pruneSeparateRegion(
     await resumeAt(db, name, started, ended ? null : resume, now);
   }
 
+  const pointedAt = await currentSomewhere(db, [...victims.keys()]);
   let processed = 0;
   for (const version of victims.values()) {
     if (version.ownerId !== null) {
@@ -578,12 +607,8 @@ async function pruneSeparateRegion(
         and(
           eq(v.id, version.id),
           version.guard,
-          notExists(
-            db
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
@@ -748,18 +773,13 @@ export async function releaseOrphans(
   const vf = schema.versionFiles;
   for (const [ownerId, hashes] of byOwner) {
     const list = [...hashes];
-    // Each statement repeats the chunk at most twice and D1 binds at most 100 values.
-    for (let i = 0; i < list.length; i += RELEASE_CHUNK) {
-      const chunk = list.slice(i, i + RELEASE_CHUNK);
-      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in (${sql.join(
-        chunk.map((hash) => sql`${hash}`),
-        sql`, `,
-      )}) and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
-      const [job, , removed] = await db.batch([
+    for (const chunk of chunked(list)) {
+      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in ${jsonValues(chunk)} and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
+      const [jobs, , removed] = await db.batch([
         db
           .insert(schema.outbox)
           .select(
-            sql`select null, 'delete_objects', json_object('keys', json_group_array(${o.r2Key})), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from ${o} where ${orphan} having count(*) > 0`,
+            sql`select null, 'delete_objects', json_object('keys', json_group_array(r2_key)), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from (select ${o.r2Key} as r2_key, (row_number() over () - 1) / ${KEYS_PER_JOB} as part from ${o} where ${orphan}) group by part`,
           )
           .returning({ id: schema.outbox.id }),
         db
@@ -776,16 +796,18 @@ export async function releaseOrphans(
       // (transfer.ts): a key goes only once no row of any owner has it.
       const keys = removed.map((object) => object.r2Key);
       const kept = new Set(
-        (await db.select({ key: o.r2Key }).from(o).where(inArray(o.r2Key, keys))).map(
-          (row) => row.key,
-        ),
+        (
+          await db
+            .select({ key: o.r2Key })
+            .from(o)
+            .where(sql`${o.r2Key} in ${jsonValues(keys)}`)
+        ).map((row) => row.key),
       );
       const gone = keys.filter((key) => !kept.has(key));
       if (gone.length > 0) await bucket.delete(gone);
-      const jobId = job[0]?.id;
-      if (jobId !== undefined) {
-        await db.delete(schema.outbox).where(eq(schema.outbox.id, jobId));
-      }
+      // Every removed row had its key in one of these jobs, `DELETE_OBJECTS_KEYS_MAX` to a job.
+      const done = jobs.map((job) => job.id);
+      await db.delete(schema.outbox).where(inArray(schema.outbox.id, done));
     }
   }
 }
@@ -1193,7 +1215,7 @@ export async function runRegionalMaintenance(
     releasedHolds: () => releaseDueHolds(db, now),
     archived: async () => (await archiveExpired(db, now)).processed,
     expiryNotices: async () => (await scheduleExpiryNotices(db, now)).owners,
-    commentNotices: async () => (await scheduleCommentNotices(db, now)).recipients,
+    commentNotices: async () => (await scheduleCommentNotices(db, now, { region })).recipients,
     expiredUploads: async () => (await expireUploads(db, now)).processed,
     prunedVersions: async () =>
       (await pruneVersions(db, bucket, now, DEFAULT_BATCH, region)).processed,

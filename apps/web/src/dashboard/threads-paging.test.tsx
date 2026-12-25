@@ -188,6 +188,25 @@ async function connect() {
   return (body: Record<string, unknown>) => deliver({ nonce, ...body });
 }
 
+/** A status from the frame's page, which carries no nonce. */
+function report(status: string) {
+  const event = new MessageEvent("message", {
+    data: { channel: REVIEW_CHANNEL, v: REVIEW_PROTOCOL, type: "status", status },
+    origin: ORIGIN,
+  });
+  Object.defineProperty(event, "source", { value: frameWindow });
+  window.dispatchEvent(event);
+}
+
+/** Waits for the list's `count`th request in microtasks alone, which let nothing be drawn. */
+async function waitForRequests(count: number) {
+  for (let i = 0; i < 100; i++) {
+    if (cursors().length + waiting.length >= count) return;
+    await Promise.resolve();
+  }
+  throw new Error("the next page was not asked for");
+}
+
 function choose(label: string, option: string) {
   fireEvent.click(screen.getByRole("combobox", { name: label }));
   fireEvent.click(screen.getByRole("option", { name: option }));
@@ -415,11 +434,38 @@ describe("a walk that is interrupted", () => {
   it("goes on whatever the page in the frame says", async () => {
     seed(threads(60));
     await open(1);
-    const say = await connect();
-    for (let i = 0; i < 5; i++) say({ type: "status", status: "ended" });
+    await connect();
+    for (let i = 0; i < 5; i++) act(() => report("ended"));
+    expect(await screen.findByText("This review session ended")).toBeTruthy();
+    expect(waiting).toHaveLength(1);
     await finish();
     await shows(60);
     expect(cursors().filter((cursor) => cursor === "50")).toHaveLength(1);
+  });
+
+  it("asks for no page twice when the frame reports a status just as the first one lands", async () => {
+    seed(threads(60));
+    allowed = 1;
+    const view = renderDashboard(`/view/${ID}`, server);
+    // The page is in the query cache and the next one asked for, and the viewer has yet to draw it.
+    const landed = new Promise<number>((resolve) => {
+      const stop = view.queryClient.getQueryCache().subscribe(({ query }) => {
+        if (query.queryKey[0] !== "annotations" || !query.state.data) return;
+        stop();
+        void waitForRequests(2).then(() => {
+          resolve(cards().length);
+          report("unavailable");
+        });
+      });
+    });
+    expect(await landed).toBe(0);
+    await shows(50);
+    expect(await screen.findByText("Review tools are not available in this browser")).toBeTruthy();
+    // Held requests are not in `cursors` yet.
+    expect(waiting).toHaveLength(1);
+    await finish();
+    expect(names()).toEqual(ids(1, 60).map((id) => `Thread ${id.slice(1)}`));
+    expect(cursors()).toEqual([null, "50"]);
   });
 });
 

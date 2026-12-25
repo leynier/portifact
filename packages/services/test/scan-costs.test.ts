@@ -49,7 +49,9 @@ const DEVELOP = {
   alignPlanLimits: 5,
   unpinLapsedPlans: 3,
   // One more plan row here: the removal above keeps the grantee's row while its grace runs.
-  pruneVersions: 12,
+  // One more when a run has versions to delete: which of them any artifact points at, read once for
+  // the run instead of over every artifact in each delete.
+  pruneVersions: 13,
   scheduleExpiryNotices: 4,
   scheduleSearchIndexing: 3,
   dropLapsedSearchIndexes: 4,

@@ -1,7 +1,14 @@
 // Publishing use cases: prepare an upload (validate, deduplicate, admit and reserve) and commit
 // it (verify the uploaded bytes, then switch the current version atomically). Adapters (API,
 // MCP, CLI flows) call these; they never reimplement the rules.
-import { type AccessMode, type ArtifactType, LIMITS, PublishKey } from "@portifact/contracts";
+import {
+  type AccessMode,
+  type ArtifactType,
+  LIMITS,
+  PublishKey,
+  RELEASE_OBJECTS_DELAY_MS,
+  RELEASE_OBJECTS_MAX,
+} from "@portifact/contracts";
 import { bothSides, type Db, type RegionalDb, schema } from "@portifact/db";
 import {
   type Actor,
@@ -900,6 +907,8 @@ export async function commitPublish(
   );
   const problems = found.filter((problem) => problem !== null);
   if (problems.length > 0) {
+    const done = await alreadyCommitted(db, bucket, input);
+    if (done) return done;
     return fail("upload_incomplete", `Some files are missing or invalid: ${problems.join("; ")}.`);
   }
 
@@ -1204,6 +1213,8 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
+    const done = await alreadyCommitted(db, bucket, input);
+    if (done) return done;
     if (await accountSuspension(db, input.userId)) return suspendedAccount();
     const gone = (await unverifiedFiles(db, session)).filter((file) => file.r2Key === null);
     if (gone.length > 0) return reclaimFiles(db, session, gone, input.now);
@@ -1221,6 +1232,24 @@ export async function commitPublish(
     accessMode: switchResult[0]?.accessMode ?? "restricted",
     created: session.baseVersionId === null,
   });
+}
+
+/**
+ * What a commit that could not finish answers when another commit of the same upload did
+ * meanwhile (a client that sent it again after losing the connection): exactly what repeating it
+ * afterwards answers, authorized again. Null when the upload is not committed.
+ */
+async function alreadyCommitted(
+  db: RegionalDb,
+  bucket: R2Bucket,
+  input: CommitInput,
+): Promise<Result<CommittedPublish> | null> {
+  const [session] = await db
+    .select({ state: schema.uploadSessions.state })
+    .from(schema.uploadSessions)
+    .where(eq(schema.uploadSessions.id, input.sessionId))
+    .limit(1);
+  return session?.state === "committed" ? commitPublish(db, bucket, input) : null;
 }
 
 interface RenderVersionInput {
@@ -1360,7 +1389,8 @@ export async function uploadProgress(
     .innerJoin(
       schema.versionFiles,
       and(
-        eq(schema.versionFiles.ownerId, schema.objects.ownerId),
+        // `+` keeps SQLite on the version's files: by owner it would read every file they have.
+        sql`+${schema.versionFiles.ownerId} = ${schema.objects.ownerId}`,
         eq(schema.versionFiles.sha256, schema.objects.sha256),
       ),
     )
@@ -1432,6 +1462,14 @@ export async function closeUploadSession(
   const open = sql`${schema.uploadSessions.id} = ${session.id} and ${schema.uploadSessions.state} in ('uploading', 'ready')`;
   const slots = sql`coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`;
   const others = otherOpenUploads(session);
+  // A new artifact that never got a version disappears with its only upload.
+  const abandoned = and(
+    eq(schema.artifacts.id, session.artifactId),
+    eq(schema.artifacts.state, "draft"),
+    sql`${schema.artifacts.currentVersionId} is null`,
+    sql`not exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.artifactId} = ${session.artifactId} and ${schema.uploadSessions.state} in ('uploading', 'ready'))`,
+  );
+  const vf = schema.versionFiles;
   await db.batch([
     db
       .update(schema.accountUsage)
@@ -1456,17 +1494,14 @@ export async function closeUploadSession(
       input.now,
     ),
     db.update(schema.uploadSessions).set({ state: finalState }).where(open),
-    // A new artifact that never got a version disappears with its only upload.
+    // Its manifests go with it, so its files are named here for a job to release (`outbox.ts`).
+    // By version only: with the owner too, SQLite reads every file the owner has.
     db
-      .delete(schema.artifacts)
-      .where(
-        and(
-          eq(schema.artifacts.id, session.artifactId),
-          eq(schema.artifacts.state, "draft"),
-          sql`${schema.artifacts.currentVersionId} is null`,
-          sql`not exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.artifactId} = ${session.artifactId} and ${schema.uploadSessions.state} in ('uploading', 'ready'))`,
-        ),
+      .insert(schema.outbox)
+      .select(
+        sql`select null, 'release_objects', json_object('hashes', json_group_array(sha256)), ${input.now + RELEASE_OBJECTS_DELAY_MS}, null, 0, ${input.now}, ${session.ownerId}, null from (select distinct ${vf.sha256} as sha256 from ${vf} where ${vf.versionId} in (select ${schema.versions.id} from ${schema.versions} inner join ${schema.artifacts} on ${schema.artifacts.id} = ${schema.versions.artifactId} where ${abandoned}) limit ${RELEASE_OBJECTS_MAX}) having count(*) > 0`,
       ),
+    db.delete(schema.artifacts).where(abandoned),
   ]);
   return ok(true);
 }
