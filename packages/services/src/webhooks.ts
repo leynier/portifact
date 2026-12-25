@@ -1002,12 +1002,18 @@ export async function maintainWebhooks(
   limit = 500,
 ): Promise<WebhookMaintenance> {
   const cutoff = now - WEBHOOK_LIMITS.logDays * DAY_MS;
+  // Oldest first, through the index on `at`: by ID, a run with nothing due would read the whole log.
   const pruned = await db
     .delete(wd)
     .where(
       inArray(
         wd.id,
-        db.select({ id: wd.id }).from(wd).where(lt(wd.at, cutoff)).orderBy(wd.id).limit(limit),
+        db
+          .select({ id: wd.id })
+          .from(wd)
+          .where(lt(wd.at, cutoff))
+          .orderBy(wd.at, wd.id)
+          .limit(limit),
       ),
     )
     .returning({ id: wd.id });

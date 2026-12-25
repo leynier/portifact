@@ -1262,6 +1262,7 @@ export async function maintainAuditStreams(
   options: { arm: boolean } = { arm: true },
 ): Promise<AuditStreamMaintenance> {
   const cutoff = now - AUDIT_STREAM.logDays * DAY_MS;
+  // Oldest first, through the index on `at`: by ID, a run with nothing due would read the whole log.
   const prune = db
     .delete(sd)
     .where(
@@ -1271,7 +1272,7 @@ export async function maintainAuditStreams(
           .select({ id: sd.id })
           .from(sd)
           .where(lt(sd.at, cutoff))
-          .orderBy(sd.id)
+          .orderBy(sd.at, sd.id)
           .limit(AUDIT_STREAM.logPruneBatch),
       ),
     )
