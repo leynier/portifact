@@ -849,6 +849,15 @@ const ALIGN_PAGE = 100;
  */
 export const ALIGN_CAPS: ScanCaps = { pageSize: ALIGN_PAGE, maxPages: 3 };
 
+/**
+ * The owners with a limit column off its free value. The values are written into the statement,
+ * not bound, so they are the terms of the partial indexes `account_usage_off_free_idx` and
+ * `annotation_usage_off_free_idx`; when the free limits change, the indexes must change too.
+ */
+const OFF_FREE_OWNERS = sql.raw(
+  `select "owner_id" from "account_usage" where "active_limit" <> ${FREE_LIMIT_COLUMNS.activeLimit} or "bytes_limit" <> ${FREE_LIMIT_COLUMNS.bytesLimit} union select "owner_id" from "annotation_usage" where "messages_limit" <> ${FREE_LIMIT_COLUMNS.messagesLimit} or "bytes_limit" <> ${FREE_LIMIT_COLUMNS.annotationBytesLimit}`,
+);
+
 export interface AlignResult {
   /** Owners whose columns this run changed. */
   processed: number;
@@ -892,7 +901,7 @@ async function alignOneDatabase(
     db
       .select({ ownerId: sql<string>`"owner_id"` })
       .from(
-        sql`(select "owner_id" from (select "owner_id" from "owner_plans" where ${ownerOfRegion(sql`"owner_id"`, DEFAULT_REGION)} union select "owner_id" from "account_usage" where "active_limit" <> ${free.activeLimit} or "bytes_limit" <> ${free.bytesLimit} union select "owner_id" from "annotation_usage" where "messages_limit" <> ${free.messagesLimit} or "bytes_limit" <> ${free.annotationBytesLimit}) where "owner_id" > ${after} order by "owner_id" limit ${caps.pageSize})`,
+        sql`(select "owner_id" from (select "owner_id" from "owner_plans" where ${ownerOfRegion(sql`"owner_id"`, DEFAULT_REGION)} union ${OFF_FREE_OWNERS}) where "owner_id" > ${after} order by "owner_id" limit ${caps.pageSize})`,
       );
   let processed = 0;
   let cursor: string | null = null;
@@ -1019,7 +1028,7 @@ async function alignSeparateRegion(
     ).map((row) => row.ownerId);
     const offFree = (
       await db.all<{ owner_id: string }>(
-        sql`select "owner_id" from (select "owner_id" from "account_usage" where "active_limit" <> ${free.activeLimit} or "bytes_limit" <> ${free.bytesLimit} union select "owner_id" from "annotation_usage" where "messages_limit" <> ${free.messagesLimit} or "bytes_limit" <> ${free.annotationBytesLimit}) where "owner_id" > ${cursor} order by "owner_id" limit ${caps.pageSize}`,
+        sql`select "owner_id" from (${OFF_FREE_OWNERS}) where "owner_id" > ${cursor} order by "owner_id" limit ${caps.pageSize}`,
       )
     ).map((row) => row.owner_id);
     const owners = [...new Set([...planned, ...offFree])].sort().slice(0, caps.pageSize);
