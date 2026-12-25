@@ -247,6 +247,13 @@ export const PRUNE_PLAN_CAPS: ScanCaps = { pageSize: 50, maxPages: 1 };
 export const PRUNE_FREE_CAPS: ScanCaps = { pageSize: 200, maxPages: 1 };
 
 /**
+ * A version whose upload was closed without a commit. Read from the closed uploads, which their
+ * index by state finds and which go after 30 days (`pruneUploadHistory`), so an idle run never
+ * reads every version: `+state` keeps the planner from starting at `versions`.
+ */
+const ABANDONED_UPLOAD = sql`+${schema.versions.state} = 'uploading' and ${schema.versions.id} in (select ${schema.uploadSessions.versionId} from ${schema.uploadSessions} where ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
+
+/**
  * Deletes versions nobody can reach any more: previous versions their owner's plan no longer
  * keeps (past its days, or older than its number of previous versions), read at `now`, and
  * versions whose upload was abandoned. Then releases the objects only they referenced. Owners
@@ -292,13 +299,8 @@ async function pruneOneDatabase(
   const v = schema.versions;
   const a = schema.artifacts;
   const p = schema.ownerPlans;
-  const closedUpload = sql`exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.versionId} = ${v.id} and ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
   const victims: { id: string; guard: SQL }[] = (
-    await w
-      .select({ id: v.id })
-      .from(v)
-      .where(and(eq(v.state, "uploading"), closedUpload))
-      .limit(limit)
+    await w.select({ id: v.id }).from(v).where(ABANDONED_UPLOAD).limit(limit)
   ).map(({ id }) => ({ id, guard: sql`1` }));
 
   const free = versionRetention(entitlements(null, now).limits);
@@ -448,13 +450,8 @@ async function pruneSeparateRegion(
   const v = schema.versions;
   const a = schema.artifacts;
   const p = schema.ownerPlans;
-  const closedUpload = sql`exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.versionId} = ${v.id} and ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
   const victims = new Map<string, Victim>();
-  for (const { id } of await db
-    .select({ id: v.id })
-    .from(v)
-    .where(and(eq(v.state, "uploading"), closedUpload))
-    .limit(limit)) {
+  for (const { id } of await db.select({ id: v.id }).from(v).where(ABANDONED_UPLOAD).limit(limit)) {
     victims.set(id, { id, ownerId: null, retention: null, guard: sql`1` });
   }
 
