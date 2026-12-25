@@ -353,6 +353,75 @@ describe("a pass over several runs", () => {
   });
 });
 
+describe("a page or a cursor that is wrong", () => {
+  /** A handle whose sweep pages call every object an orphan, whatever references it. */
+  function lying() {
+    let pages = 0;
+    const binding = new Proxy(env.DB, {
+      get(target, property) {
+        if (property === "prepare") {
+          return (query: string) => {
+            const wrong = query.replace(
+              /^(select "owner_id", "sha256", )not exists \(.*?\) from/,
+              '$11 as "lie" from',
+            );
+            if (wrong !== query) pages += 1;
+            return target.prepare(wrong);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const db = regionsFromEnv({ ...env, DB: aliasBinding(binding, env.DB) }).get("default").db;
+    return { db, pages: () => pages };
+  }
+
+  async function mixed() {
+    for (let i = 1; i <= 7; i += 1) {
+      const state = i % 2 === 0 ? ("pending" as const) : ("verified" as const);
+      await addObject(main, { ownerId: "u_m", sha256: sha(i), state });
+      if (i !== 5) await reference(main, "u_m", sha(i));
+    }
+  }
+
+  it("releases only the real orphan when every object is called one", async () => {
+    await mixed();
+    const { db, pages } = lying();
+    const every = await orphanPage(db, sql`${""}`, null, 100);
+    expect(every.map((row) => row.orphan)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    // The page proposes all seven; `releaseOrphans` decides again and takes the fifth.
+    expect(await sweepOrphanObjects(db, env.ARTIFACTS, NOW)).toEqual({ processed: 7 });
+    expect(pages()).toBe(2);
+    const left = [1, 2, 3, 4, 6, 7].map(sha);
+    expect((await objects()).map((o) => o.sha256)).toEqual(left);
+    const after = await contents(main);
+    expect(after.keys).toEqual(left.map((hash) => `objects/u_m/${hash}`));
+    expect(after.usage).toEqual([{ owner_id: "u_m", stored_bytes: 30 }]);
+    // A second run has nothing to take, however wrong its page is.
+    await sweepOrphanObjects(db, env.ARTIFACTS, NOW);
+    expect(await contents(main)).toEqual(after);
+  });
+
+  it.each([
+    "x",
+    "~".repeat(300),
+    "\u0000",
+    `u_m${"z".repeat(64)}`,
+    "' or 1=1 --",
+    "\ud83d\ude00".repeat(40),
+  ])("deletes nothing in use from a corrupt cursor (%j)", async (odd) => {
+    await mixed();
+    await setCursor(odd);
+    const caps = { pageSize: 2, maxPages: 2 };
+    for (let run = 0; run < 6; run += 1) {
+      await sweepOrphanObjects(lying().db, env.ARTIFACTS, NOW, 50, caps);
+    }
+    expect((await objects()).map((o) => o.sha256)).toEqual([1, 2, 3, 4, 6, 7].map(sha));
+    expect((await env.ARTIFACTS.list()).objects).toHaveLength(6);
+  });
+});
+
 describe("against the whole-table sweep, on random histories", () => {
   const OWNERS = ["u_a", "u_b", "ws_c", "u_a1"];
   const CAPS = { pageSize: 4, maxPages: 3 };

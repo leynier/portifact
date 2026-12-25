@@ -5,7 +5,10 @@ import {
   type Bridge,
   type BridgeWindow,
   currentRoute,
+  findsBy,
   PLACE_ATTRIBUTES,
+  QUIET_DRAWS,
+  QUIET_WAIT_MS,
   RECT_THROTTLE_MS,
   REDRAW_SETTLE_MS,
   ROUTE_POLL_MS,
@@ -648,13 +651,13 @@ describe("highlights", () => {
   });
 
   /** Four threads (two by text, two by element) and how often the page is searched for them. */
-  async function countedSearches() {
+  async function countedSearches(others: string[] = ["p.y", 'p[data-testid="y"]', 'p[name="y"]']) {
     start('<main id="m"><p id="a" class="x">First text</p><p id="b">Second text</p></main>');
     fromViewer({ type: "init" });
-    const byId = (id: string, fingerprint: string): AnnotationTarget => ({
+    const byId = (id: string, fingerprint: string, more: string[] = []): AnnotationTarget => ({
       schema: 1,
       path: "index.html",
-      anchor: { kind: "element", selectors: [`#${id}`], tagName: "p", fingerprint },
+      anchor: { kind: "element", selectors: [`#${id}`, ...more], tagName: "p", fingerprint },
     });
     const resolve = vi.spyOn(AnchorDocument.prototype, "resolve");
     fromViewer({
@@ -664,7 +667,7 @@ describe("highlights", () => {
         { id: "t1", target: await textTarget("First text") },
         { id: "t2", target: await textTarget("Second") },
         { id: "e1", target: byId("a", "First text") },
-        { id: "e2", target: byId("b", "Second text") },
+        { id: "e2", target: byId("b", "Second text", others) },
       ],
     });
     expect(resolve).toHaveBeenCalledTimes(4);
@@ -784,6 +787,147 @@ describe("highlights", () => {
     expect(resolve).toHaveBeenCalledTimes(4);
     resolve.mockRestore();
     document.documentElement.removeAttribute("class");
+  });
+
+  it("keeps the places when an attribute no thread is found by changes", async () => {
+    const resolve = await countedSearches([]);
+    document.querySelector("#a")?.classList.add("y");
+    document.querySelector("#a")?.setAttribute("name", "y");
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    await settle(50);
+    expect(resolve).not.toHaveBeenCalled();
+    resolve.mockRestore();
+  });
+
+  it("knows every attribute a thread may be found by", () => {
+    const element = (selector: string): AnnotationTarget => ({
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: ["main > p", selector], tagName: "p", fingerprint: "" },
+    });
+    const by = (target: AnnotationTarget, name: string) => findsBy([{ id: "t", target }], name);
+    const plain = element("p:nth-of-type(2)");
+    for (const name of PLACE_ATTRIBUTES) {
+      const selector = { id: "p#y", class: "p.y" }[name] ?? `p[${name}="y"]`;
+      // What hides text matters to every thread; the rest only to a thread that names it.
+      const hides = !isSafeSelector(selector);
+      expect(by(plain, name), name).toBe(hides);
+      if (!hides) expect(by(element(selector), name), name).toBe(true);
+    }
+    const text = {
+      kind: "text" as const,
+      quote: { exact: "a", prefix: "", suffix: "" },
+      position: { start: 0, end: 1 },
+    };
+    const hinted: AnnotationTarget = {
+      schema: 1,
+      path: "index.html",
+      anchor: { ...text, domHint: "#a" },
+    };
+    expect([by(hinted, "id"), by(hinted, "class")]).toEqual([true, false]);
+    expect(by({ ...hinted, anchor: text }, "id")).toBe(false);
+    expect(by({ ...hinted, anchor: { kind: "document" } }, "id")).toBe(false);
+  });
+
+  /** A page with a ticker that never stops beside a panel, and how many draws there were. */
+  async function movingPage() {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"],
+    });
+    start('<i id="ticker"></i><section id="panel"><p id="a">First text</p></section>');
+    fromViewer({ type: "init" });
+    const highlights = [{ id: "t1", target: await textTarget("First text") }];
+    const layer = bridge?.overlay.firstElementChild as HTMLElement;
+    const clear = vi.spyOn(layer, "replaceChildren");
+    fromViewer({ type: "highlights", selected: [], highlights });
+    const move = (selector: string) => {
+      const { style } = document.querySelector(selector) as HTMLElement;
+      style.marginLeft = `${Number.parseInt(style.marginLeft || "0", 10) + 1}px`;
+    };
+    // A redraw reads every highlight whether or not it then has to draw it.
+    const rects = vi.spyOn(Range.prototype, "getClientRects");
+    /** Redraws caused by one change, by the next frame. */
+    const redrawsAfter = async (change: () => void) => {
+      rects.mockClear();
+      change();
+      await settle(20);
+      return Math.min(rects.mock.calls.length, 1);
+    };
+    return { move, redrawsAfter, rects, clear, highlights };
+  }
+
+  it("lets an element that keeps moving no highlight wait, and nothing else", async () => {
+    const { move, redrawsAfter, rects, clear, highlights } = await movingPage();
+    const ticker = document.querySelector("#ticker") as HTMLElement;
+    for (let i = 0; i < QUIET_DRAWS; i++) expect(await redrawsAfter(() => move("#ticker"))).toBe(1);
+    // Now known not to matter: many changes, one look at the end of the wait, and nothing drawn.
+    clear.mockClear();
+    for (let i = 0; i < 5; i++) expect(await redrawsAfter(() => move("#ticker"))).toBe(0);
+    await settle(QUIET_WAIT_MS);
+    expect(rects).toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    // Anything else is drawn on the next frame, while the ticker goes on.
+    const both = (other: () => void) => () => {
+      move("#ticker");
+      other();
+    };
+    const now: [string, () => void][] = [
+      ["another element", () => move("#panel")],
+      ["a hidden part", () => ticker.toggleAttribute("hidden")],
+      ["the end of a transition", () => document.dispatchEvent(new Event("transitionend"))],
+      ["a selection", () => fromViewer({ type: "highlights", selected: ["t1"], highlights })],
+    ];
+    for (const [name, other] of now) {
+      expect(await redrawsAfter(both(other)), name).toBe(1);
+      expect(await redrawsAfter(both(() => {})), `after ${name}`).toBe(0);
+    }
+  });
+
+  it("starts over with an element that rested, even while another keeps moving", async () => {
+    const { move, redrawsAfter } = await movingPage();
+    const both = () => {
+      move("#ticker");
+      move("#panel");
+    };
+    for (let i = 0; i < QUIET_DRAWS; i++) await redrawsAfter(both);
+    expect(await redrawsAfter(both)).toBe(0);
+    for (let i = 0; i < (QUIET_WAIT_MS * 3) / 20; i++) await redrawsAfter(() => move("#ticker"));
+    expect(await redrawsAfter(() => move("#ticker"))).toBe(0);
+    expect(await redrawsAfter(both)).toBe(1);
+  });
+
+  it("follows on every frame an element that starts to move a highlight", async () => {
+    const { move, redrawsAfter, rects } = await movingPage();
+    let y = 0;
+    rects.mockImplementation(() => [new DOMRect(0, y, 50, 20)] as unknown as DOMRectList);
+    for (let i = 0; i < QUIET_DRAWS + 2; i++) await redrawsAfter(() => move("#panel"));
+    y = 40;
+    move("#panel");
+    await settle(QUIET_WAIT_MS);
+    expect(highlightsOf()[0]?.style.top).toBe("40px");
+    for (let i = 0; i < QUIET_DRAWS * 2; i++) {
+      y += 1;
+      await redrawsAfter(() => move("#panel"));
+      expect(highlightsOf()[0]?.style.top).toBe(`${y}px`);
+    }
+  });
+
+  it("finds the threads once more on a page that never rests", async () => {
+    const { move, redrawsAfter } = await movingPage();
+    for (let i = 0; i < QUIET_DRAWS; i++) await redrawsAfter(() => move("#ticker"));
+    const resolve = vi.spyOn(AnchorDocument.prototype, "resolve");
+    for (let i = 0; i < (REDRAW_SETTLE_MS * 4) / 20; i++) await redrawsAfter(() => move("#ticker"));
+    expect(resolve).toHaveBeenCalledTimes(1);
+    resolve.mockRestore();
+  });
+
+  it("draws nothing once stopped, even with a change waiting", async () => {
+    const { move, redrawsAfter, rects } = await movingPage();
+    for (let i = 0; i < QUIET_DRAWS + 1; i++) await redrawsAfter(() => move("#ticker"));
+    expect(rects).not.toHaveBeenCalled();
+    bridge?.stop();
+    await settle(QUIET_WAIT_MS * 4);
+    expect(rects).not.toHaveBeenCalled();
   });
 
   it("highlights each thread from the viewer, without markers, and reports where each was found", async () => {

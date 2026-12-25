@@ -188,6 +188,8 @@ export function registerUploadTools(
           ...part,
           now: context.now(),
         });
+        // The upload closed: the commit answers, with its version when it is published already.
+        if (!reported.ok && reported.code === "upload_incomplete") break;
         if (!reported.ok) return failure(reported.code, reported.message);
       }
       const result = await commitPublish(handles.db, bucketOf(handles), {

@@ -62,7 +62,7 @@ import {
 import { Hono } from "hono";
 import type { FetchLike } from "../auth/deps.ts";
 import type { Env } from "../env.ts";
-import { headStart } from "../head-start.ts";
+import { headStart, startOf } from "../head-start.ts";
 import { artifactRegion } from "../regions.ts";
 import { humanCheck } from "../turnstile.ts";
 import { type ApiContext, error, failure, type Guarded, readJson } from "./http.ts";
@@ -506,7 +506,7 @@ async function startOnce(
   if (outcome.kind === "fresh" && status === 202) {
     const { attemptId } = AcceptanceStarted.parse(body);
     const artifactId = c.req.param("artifactId") as string;
-    headStart(c, handles, acceptanceJobOf(topic, artifactId, attemptId), input.now);
+    headStart(startOf(c), handles, acceptanceJobOf(topic, artifactId, attemptId), input.now);
   }
   return c.json(body as object, status as 202);
 }

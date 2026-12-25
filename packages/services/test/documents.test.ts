@@ -390,7 +390,7 @@ describe("security re-render", () => {
 
   it("leaves current renderings alone", async () => {
     await publish("markdown", "plan.md", MARKDOWN);
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 0 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 0 });
   });
 
   it.each([
@@ -401,14 +401,14 @@ describe("security re-render", () => {
     const result = await publish("markdown", "plan.md", MARKDOWN);
     const { oldSha, newSha } = await makeOutdated(result.versionId, recorded);
 
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 1 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 1 });
 
     expect((await version(result.versionId))?.rendererVersion).toBe(RENDERER_VERSION);
     expect((await file(result.versionId, "rendered"))?.sha256).toBe(newSha);
     expect(await text(newSha)).toContain("<strong>today</strong>");
     expect(await env.ARTIFACTS.head(`objects/${OWNER}/${oldSha}`)).toBeNull();
     expect((await usage())?.storedBytes).toBe(await objectSizes());
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 0 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 0 });
   });
 
   it("applies once when two runs race", async () => {
@@ -429,7 +429,7 @@ describe("security re-render", () => {
       .bind(LIMITS.accountBytes)
       .run();
 
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 1 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 1 });
     const page = await file(result.versionId, "rendered");
     expect(await text(page?.sha256 ?? "")).toContain("<strong>today</strong>");
     // The old page was freed after the new one was counted at the limit.
@@ -444,7 +444,7 @@ describe("security re-render", () => {
       .bind(raised, raised)
       .run();
 
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 1 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 1 });
     expect((await usage())?.storedBytes).toBe(raised - oldSize);
   });
 
@@ -470,7 +470,7 @@ describe("security re-render", () => {
       .set({ rendererVersion: "0" })
       .where(eq(schema.versions.id, site.versionId));
 
-    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toEqual({ processed: 1 });
+    expect(await rerenderDocuments(db(), env.ARTIFACTS, NOW)).toMatchObject({ processed: 1 });
     expect((await version(archived.versionId))?.rendererVersion).toBe(RENDERER_VERSION);
     expect((await version(deleted.versionId))?.rendererVersion).toBe("0");
     expect((await version(lost.versionId))?.rendererVersion).toBe("0");

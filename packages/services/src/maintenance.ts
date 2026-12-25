@@ -2,7 +2,12 @@
 // run concurrently: state changes are conditional on the lifecycle generation, and storage is
 // released only by the statement that actually deletes the object rows.
 
-import { DEFAULT_REGION, type WorkspacePolicy } from "@portifact/contracts";
+import {
+  DEFAULT_REGION,
+  DELETE_OBJECTS_KEYS_MAX,
+  LIMITS,
+  type WorkspacePolicy,
+} from "@portifact/contracts";
 import {
   bothSides,
   type Db,
@@ -14,7 +19,9 @@ import {
 import {
   type Entitlements,
   entitlements,
+  errorLabel,
   FREE_LIMIT_COLUMNS,
+  logEvent,
   maxLifeOf,
   purgeDate,
   type VersionRetention,
@@ -74,7 +81,7 @@ import { previousPrunableChoiceSql, previousPrunableSql } from "./retention.ts";
 import { pruneReviewSessions } from "./review-access.ts";
 import { runScans } from "./scan-runner.ts";
 import { pruneDirectoryUsers } from "./scim.ts";
-import { jsonValues, ownerOfRegion } from "./shapes.ts";
+import { chunked, jsonValues, ownerOfRegion } from "./shapes.ts";
 import { pruneShareLinks } from "./share-links.ts";
 import { syncSsoRequirementStates } from "./sso-required.ts";
 import {
@@ -91,7 +98,8 @@ import { enforceWorkspacePolicies, ownerEntitlementsAndPolicy } from "./workspac
 import { type DeletionRegions, processWorkspaceDeletions, singleRegion } from "./workspaces.ts";
 
 const DEFAULT_BATCH = 50;
-const RELEASE_CHUNK = 40;
+/** In the statement's text: D1 binds numbers as reals, and the division must be an integer's. */
+const KEYS_PER_JOB = sql.raw(String(DELETE_OBJECTS_KEYS_MAX));
 
 export interface JobResult {
   processed: number;
@@ -254,6 +262,29 @@ export const PRUNE_FREE_CAPS: ScanCaps = { pageSize: 200, maxPages: 1 };
 const ABANDONED_UPLOAD = sql`+${schema.versions.state} = 'uploading' and ${schema.versions.id} in (select ${schema.uploadSessions.versionId} from ${schema.uploadSessions} where ${schema.uploadSessions.state} in ('failed', 'aborted', 'expired'))`;
 
 /**
+ * True for a version its own artifact points at. Part of every delete of the prune, so the current
+ * version is never deleted, even if it changed after the choice.
+ */
+const CURRENT_IN_ITS_ARTIFACT = sql`exists (select 1 from "artifacts" as "own" where "own"."id" = "versions"."artifact_id" and "own"."current_version_id" = "versions"."id")`;
+
+/**
+ * The versions of `ids` that any artifact points at, its own or, by mistake, another one. No index
+ * finds an artifact by its current version, so the whole table is read once for the run instead of
+ * once per delete. Every write that switches an artifact's version takes one of its own
+ * (`commitPublish`, `rollbackArtifact`), so only a mistake from before the run needs this, and
+ * `CURRENT_IN_ITS_ARTIFACT` holds the rest at the delete itself.
+ */
+async function currentSomewhere(db: Db, ids: string[]): Promise<Set<string | null>> {
+  if (ids.length === 0) return new Set();
+  const a = schema.artifacts;
+  const rows = await db
+    .select({ id: a.currentVersionId })
+    .from(a)
+    .where(sql`${a.currentVersionId} in ${jsonValues(ids)}`);
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
  * Deletes versions nobody can reach any more: previous versions their owner's plan no longer
  * keeps (past its days, or older than its number of previous versions), read at `now`, and
  * versions whose upload was abandoned. Then releases the objects only they referenced. Owners
@@ -370,6 +401,10 @@ async function pruneOneDatabase(
   }
   if (cursor !== null) await resumeAt(w, name, started, ended ? null : resume, now);
 
+  const pointedAt = await currentSomewhere(
+    w,
+    victims.map((version) => version.id),
+  );
   let processed = 0;
   for (const version of victims) {
     const owners = await w
@@ -382,13 +417,8 @@ async function pruneOneDatabase(
         and(
           eq(v.id, version.id),
           version.guard,
-          // Never delete the version an artifact points at, even if it changed meanwhile.
-          notExists(
-            w
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
@@ -556,6 +586,7 @@ async function pruneSeparateRegion(
     await resumeAt(db, name, started, ended ? null : resume, now);
   }
 
+  const pointedAt = await currentSomewhere(db, [...victims.keys()]);
   let processed = 0;
   for (const version of victims.values()) {
     if (version.ownerId !== null) {
@@ -576,12 +607,8 @@ async function pruneSeparateRegion(
         and(
           eq(v.id, version.id),
           version.guard,
-          notExists(
-            db
-              .select({ one: sql`1` })
-              .from(schema.artifacts)
-              .where(eq(schema.artifacts.currentVersionId, version.id)),
-          ),
+          sql`not ${CURRENT_IN_ITS_ARTIFACT}`,
+          pointedAt.has(version.id) ? sql`0` : undefined,
         ),
       )
       .returning({ id: v.id });
@@ -746,18 +773,13 @@ export async function releaseOrphans(
   const vf = schema.versionFiles;
   for (const [ownerId, hashes] of byOwner) {
     const list = [...hashes];
-    // Each statement repeats the chunk at most twice and D1 binds at most 100 values.
-    for (let i = 0; i < list.length; i += RELEASE_CHUNK) {
-      const chunk = list.slice(i, i + RELEASE_CHUNK);
-      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in (${sql.join(
-        chunk.map((hash) => sql`${hash}`),
-        sql`, `,
-      )}) and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
-      const [job, , removed] = await db.batch([
+    for (const chunk of chunked(list)) {
+      const orphan = sql`${o.ownerId} = ${ownerId} and ${o.sha256} in ${jsonValues(chunk)} and not exists (select 1 from ${vf} where ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256})`;
+      const [jobs, , removed] = await db.batch([
         db
           .insert(schema.outbox)
           .select(
-            sql`select null, 'delete_objects', json_object('keys', json_group_array(${o.r2Key})), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from ${o} where ${orphan} having count(*) > 0`,
+            sql`select null, 'delete_objects', json_object('keys', json_group_array(r2_key)), ${now + OUTBOX_INLINE_GRACE_MS}, null, 0, ${now}, ${ownerId}, null from (select ${o.r2Key} as r2_key, (row_number() over () - 1) / ${KEYS_PER_JOB} as part from ${o} where ${orphan}) group by part`,
           )
           .returning({ id: schema.outbox.id }),
         db
@@ -774,16 +796,18 @@ export async function releaseOrphans(
       // (transfer.ts): a key goes only once no row of any owner has it.
       const keys = removed.map((object) => object.r2Key);
       const kept = new Set(
-        (await db.select({ key: o.r2Key }).from(o).where(inArray(o.r2Key, keys))).map(
-          (row) => row.key,
-        ),
+        (
+          await db
+            .select({ key: o.r2Key })
+            .from(o)
+            .where(sql`${o.r2Key} in ${jsonValues(keys)}`)
+        ).map((row) => row.key),
       );
       const gone = keys.filter((key) => !kept.has(key));
       if (gone.length > 0) await bucket.delete(gone);
-      const jobId = job[0]?.id;
-      if (jobId !== undefined) {
-        await db.delete(schema.outbox).where(eq(schema.outbox.id, jobId));
-      }
+      // Every removed row had its key in one of these jobs, `DELETE_OBJECTS_KEYS_MAX` to a job.
+      const done = jobs.map((job) => job.id);
+      await db.delete(schema.outbox).where(inArray(schema.outbox.id, done));
     }
   }
 }
@@ -883,18 +907,31 @@ export function orphanPage(db: Db, after: SQL, until: string | null, size: numbe
     .limit(size);
 }
 
-/** The re-render scan's caps, with the pages a run reads while it catches up. */
+/** The re-render scan's caps, and what a run may do instead while it catches up. */
 export interface RerenderCaps extends ScanCaps {
   catchUpPages: number;
+  /** Versions, bytes of their sources and time a catch-up run spends, whichever ends first. */
+  catchUp: { versions: number; bytes: number; ms: number };
+  /** Documents a run passes over because they threw, before it leaves the rest to the next. */
+  failures: number;
 }
 
 /**
  * How many artifacts the re-render scan reads per run, sites included: 10,000, so an idle pass
  * over a million takes about a day. After `SECURE_RENDERER_VERSION` changes, 200,000 until
  * `CATCH_UP_PASSES` whole passes have ended: a pass over a million takes 5 runs. A run stops
- * sooner only at its limit of due documents.
+ * sooner only at its limit of due documents: 10, or `catchUp`'s while it catches up. The bytes
+ * stand for the CPU time, which a Worker cannot read: together no more than the one largest
+ * document. The three leave most of the invocation to the other scans and regions
+ * (docs/operations.md has the arithmetic).
  */
-export const RERENDER_CAPS: RerenderCaps = { pageSize: 2_000, maxPages: 5, catchUpPages: 100 };
+export const RERENDER_CAPS: RerenderCaps = {
+  pageSize: 2_000,
+  maxPages: 5,
+  catchUpPages: 100,
+  catchUp: { versions: 200, bytes: LIMITS.documentBytes, ms: 120_000 },
+  failures: 10,
+};
 const RERENDER_CURSOR = "rerender_documents";
 /** `<secure version>:<whole passes ended since it was first seen>`. */
 const RERENDER_PASSES = "rerender_passes";
@@ -930,8 +967,8 @@ export function documentPage(db: Db, after: SQL, size: number) {
 }
 
 /**
- * The next document versions to re-render, at most `limit`, walking the artifacts from where the
- * last run stopped, and where the next run resumes (null once the pass reached the end). The walk
+ * The next document versions to re-render, at most `limit` (`caps.catchUp.versions` while
+ * catching up), walking the artifacts from where the last run stopped, and where the next run resumes (null once the pass reached the end). The walk
  * never stops, whatever the passes recorded: they only decide how many pages a run reads, so a
  * wrong record can make a document wait for the idle pass but never hide it.
  */
@@ -947,23 +984,32 @@ export async function outdatedDocuments(db: Db, limit: number, caps: RerenderCap
   const [version, ended] = progress.split(":");
   const known = version === SECURE_RENDERER_VERSION;
   const passes = known ? Number(ended) || 0 : 0;
-  const maxPages = passes < CATCH_UP_PASSES ? caps.catchUpPages : caps.maxPages;
+  const catchingUp = passes < CATCH_UP_PASSES;
+  const maxPages = catchingUp ? caps.catchUpPages : caps.maxPages;
+  const most = catchingUp ? caps.catchUp.versions : limit;
   // Another secure version than the one recorded: its first pass starts at the beginning.
   let position = known ? started : "";
   let page = position === started ? first : await documentPage(db, sql`${""}`, caps.pageSize);
+  const samePass = `${SECURE_RENDERER_VERSION}:${passes}`;
   const stop = (resume: string | null) => ({
     due,
     started,
     resume,
+    catchingUp,
     progress,
-    nextProgress: `${SECURE_RENDERER_VERSION}:${Math.min(passes + (resume === null ? 1 : 0), CATCH_UP_PASSES)}`,
+    /** What to record when the run ends inside the pass, and after all of `due`. */
+    samePass,
+    nextProgress:
+      resume === null
+        ? `${SECURE_RENDERER_VERSION}:${Math.min(passes + 1, CATCH_UP_PASSES)}`
+        : samePass,
   });
   for (let pages = 1; ; pages += 1) {
     const outdated = page.filter((row) => row.outdated === 1).map((row) => row.id);
     if (outdated.length > 0) {
-      due.push(...(await outdatedVersions(db, outdated, position, limit - due.length)));
+      due.push(...(await outdatedVersions(db, outdated, position, most - due.length)));
       const last = due.at(-1);
-      if (last && due.length >= limit) return stop(last.artifactId + last.versionId);
+      if (last && due.length >= most) return stop(last.artifactId + last.versionId);
     }
     const end = page[caps.pageSize - 1];
     if (!end) return stop(null);
@@ -986,6 +1032,7 @@ function outdatedVersions(db: Db, artifacts: string[], position: string, limit: 
       name: schema.artifacts.name,
       sourceSha256: schema.objects.sha256,
       sourceKey: schema.objects.r2Key,
+      sourceBytes: schema.objects.size,
     })
     .from(schema.versions)
     .innerJoin(schema.artifacts, eq(schema.artifacts.id, schema.versions.artifactId))
@@ -1018,13 +1065,22 @@ function outdatedVersions(db: Db, artifacts: string[], position: string, limit: 
     .limit(limit);
 }
 
+export interface RerenderResult extends JobResult {
+  /** Documents that threw: logged, passed over and tried again by a later pass. */
+  failed: number;
+  /** Documents whose source is gone or no longer reads as text: they keep their old rendering. */
+  unrenderable: number;
+}
+
 /**
  * Re-renders retained document versions whose rendering is older than the oldest secure
  * renderer, or missing. Documents are otherwise never re-rendered, so this does nothing until a
  * security fix raises `SECURE_RENDERER_VERSION`. The fix applies even to an account at its
  * storage limit: the new bytes are counted up to the limit, never refused. Each run walks the
- * artifacts from where the last one stopped (`RERENDER_CAPS`). The cursor is saved after the work
- * and the passes after the cursor, so a run that dies is repeated and never counted as a pass.
+ * artifacts from where the last one stopped (`RERENDER_CAPS`), one version after another. One
+ * that throws keeps its old renderer version, so it stays due, and never holds back the ones
+ * after it. The cursor is saved after the work and the passes after the cursor, so a run that
+ * dies is repeated and never counted as a pass.
  */
 export async function rerenderDocuments(
   db: Db,
@@ -1032,72 +1088,104 @@ export async function rerenderDocuments(
   now: number,
   limit = 10,
   caps: RerenderCaps = RERENDER_CAPS,
-): Promise<JobResult> {
-  const { due, started, resume, progress, nextProgress } = await outdatedDocuments(db, limit, caps);
+  options: { region?: Region; clock?: () => number } = {},
+): Promise<RerenderResult> {
+  const { region = DEFAULT_REGION, clock = Date.now } = options;
+  const start = clock();
+  const next = await outdatedDocuments(db, limit, caps);
+  const result = { processed: 0, failed: 0, unrenderable: 0 };
+  let { resume, nextProgress } = next;
+  let last: (typeof next.due)[number] | undefined;
+  let bytes = 0;
+  for (const version of next.due) {
+    bytes += version.sourceBytes;
+    const spent =
+      next.catchingUp && (bytes > caps.catchUp.bytes || clock() - start >= caps.catchUp.ms);
+    if (last && (spent || result.failed >= caps.failures)) {
+      // The rest waits for the next run, right after the last one tried; the pass has not ended.
+      resume = last.artifactId + last.versionId;
+      nextProgress = next.samePass;
+      break;
+    }
+    last = version;
+    try {
+      if (await rerenderVersion(db, bucket, version, now)) result.processed += 1;
+      else result.unrenderable += 1;
+    } catch (error) {
+      result.failed += 1;
+      const { versionId } = version;
+      logEvent("error", "rerender_failed", { versionId, region, error: errorLabel(error) });
+    }
+  }
+  await resumeAt(db, RERENDER_CURSOR, next.started, resume, now);
+  await resumeAt(db, RERENDER_PASSES, next.progress, nextProgress, now);
+  return result;
+}
 
-  let processed = 0;
-  for (const version of due) {
-    if (version.type === "site") continue;
-    const rendered = await renderDocument(bucket, {
-      type: version.type,
-      name: version.name,
-      sourceKey: version.sourceKey,
-      sourceSha256: version.sourceSha256,
-    });
-    // A committed source rendered once, so this only fails if its bytes are gone; skip it.
-    if (!rendered.ok) continue;
-    const previous = await db
-      .select({ ownerId: schema.versionFiles.ownerId, sha256: schema.versionFiles.sha256 })
-      .from(schema.versionFiles)
+/** Renders one version again and moves it to the new renderer; false when its source is gone. */
+async function rerenderVersion(
+  db: Db,
+  bucket: R2Bucket,
+  version: Awaited<ReturnType<typeof outdatedVersions>>[number],
+  now: number,
+): Promise<boolean> {
+  if (version.type === "site") return false;
+  const rendered = await renderDocument(bucket, {
+    type: version.type,
+    name: version.name,
+    sourceKey: version.sourceKey,
+    sourceSha256: version.sourceSha256,
+  });
+  // A committed source rendered once, so this only fails if its bytes are gone; skip it.
+  if (!rendered.ok) return false;
+  const previous = await db
+    .select({ ownerId: schema.versionFiles.ownerId, sha256: schema.versionFiles.sha256 })
+    .from(schema.versionFiles)
+    .where(
+      and(
+        eq(schema.versionFiles.versionId, version.versionId),
+        inArray(schema.versionFiles.kind, ["rendered", "block_map"]),
+      ),
+    );
+  await storeRenderings(db, bucket, version.ownerId, rendered.value.files);
+  // Only the run that still sees the old renderer version applies its rendering.
+  const unchanged = sql`exists (select 1 from ${schema.versions} where ${schema.versions.id} = ${version.versionId} and ${schema.versions.rendererVersion} is ${version.rendererVersion})`;
+  const accountUpdates = rendered.value.files.map((file) =>
+    db
+      .update(schema.accountUsage)
+      .set({
+        storedBytes: sql`min(${schema.accountUsage.storedBytes} + ${file.bytes.byteLength}, ${schema.accountUsage.bytesLimit} - ${schema.accountUsage.reservedBytes})`,
+        updatedAt: now,
+      })
       .where(
         and(
-          eq(schema.versionFiles.versionId, version.versionId),
-          inArray(schema.versionFiles.kind, ["rendered", "block_map"]),
+          eq(schema.accountUsage.ownerId, version.ownerId),
+          unchanged,
+          sql`not exists (select 1 from ${schema.objects} where ${schema.objects.ownerId} = ${version.ownerId} and ${schema.objects.sha256} = ${file.sha256} and ${schema.objects.state} = 'verified')`,
         ),
-      );
-    await storeRenderings(db, bucket, version.ownerId, rendered.value.files);
-    // Only the run that still sees the old renderer version applies its rendering.
-    const unchanged = sql`exists (select 1 from ${schema.versions} where ${schema.versions.id} = ${version.versionId} and ${schema.versions.rendererVersion} is ${version.rendererVersion})`;
-    const accountUpdates = rendered.value.files.map((file) =>
-      db
-        .update(schema.accountUsage)
-        .set({
-          storedBytes: sql`min(${schema.accountUsage.storedBytes} + ${file.bytes.byteLength}, ${schema.accountUsage.bytesLimit} - ${schema.accountUsage.reservedBytes})`,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(schema.accountUsage.ownerId, version.ownerId),
-            unchanged,
-            sql`not exists (select 1 from ${schema.objects} where ${schema.objects.ownerId} = ${version.ownerId} and ${schema.objects.sha256} = ${file.sha256} and ${schema.objects.state} = 'verified')`,
-          ),
-        ),
-    );
-    // Bytes are counted before the objects become verified, so each new object counts once,
-    // and the version moves to the new renderer last.
-    const statements: BatchItem<"sqlite">[] = [
-      ...accountUpdates,
-      ...renderingStatements(db, {
-        ownerId: version.ownerId,
-        versionId: version.versionId,
-        entrypoint: version.entrypoint,
-        files: rendered.value.files,
-        state: "verified",
-        guard: unchanged,
-        now,
-      }),
-      db
-        .update(schema.versions)
-        .set({ rendererVersion: rendered.value.rendererVersion })
-        .where(and(eq(schema.versions.id, version.versionId), unchanged)),
-    ];
-    await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
-    await releaseOrphans(db, bucket, previous, now);
-    processed += 1;
-  }
-  await resumeAt(db, RERENDER_CURSOR, started, resume, now);
-  await resumeAt(db, RERENDER_PASSES, progress, nextProgress, now);
-  return { processed };
+      ),
+  );
+  // Bytes are counted before the objects become verified, so each new object counts once,
+  // and the version moves to the new renderer last.
+  const statements: BatchItem<"sqlite">[] = [
+    ...accountUpdates,
+    ...renderingStatements(db, {
+      ownerId: version.ownerId,
+      versionId: version.versionId,
+      entrypoint: version.entrypoint,
+      files: rendered.value.files,
+      state: "verified",
+      guard: unchanged,
+      now,
+    }),
+    db
+      .update(schema.versions)
+      .set({ rendererVersion: rendered.value.rendererVersion })
+      .where(and(eq(schema.versions.id, version.versionId), unchanged)),
+  ];
+  await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  await releaseOrphans(db, bucket, previous, now);
+  return true;
 }
 
 /** Runs every job once. Called from the scheduled handler. */
@@ -1127,13 +1215,13 @@ export async function runRegionalMaintenance(
     releasedHolds: () => releaseDueHolds(db, now),
     archived: async () => (await archiveExpired(db, now)).processed,
     expiryNotices: async () => (await scheduleExpiryNotices(db, now)).owners,
-    commentNotices: async () => (await scheduleCommentNotices(db, now)).recipients,
+    commentNotices: async () => (await scheduleCommentNotices(db, now, { region })).recipients,
     expiredUploads: async () => (await expireUploads(db, now)).processed,
     prunedVersions: async () =>
       (await pruneVersions(db, bucket, now, DEFAULT_BATCH, region)).processed,
     purged: async () => (await purgeArchived(db, bucket, now)).processed,
     orphanObjects: async () => (await sweepOrphanObjects(db, bucket, now)).processed,
-    rerendered: async () => (await rerenderDocuments(db, bucket, now)).processed,
+    rerendered: () => rerenderDocuments(db, bucket, now, undefined, undefined, { region }),
     prunedOperations: () => pruneOperations(db, now),
     // History retention: lifecycle and moderation records of what is gone, upload and usage
     // history, stale storage findings (docs/operations.md, "History retention").
@@ -1202,7 +1290,7 @@ export async function runMaintenance(
     prunedVersions: async () => (await pruneVersions(db, bucket, now)).processed,
     purged: async () => (await purgeArchived(db, bucket, now)).processed,
     orphanObjects: async () => (await sweepOrphanObjects(db, bucket, now)).processed,
-    rerendered: async () => (await rerenderDocuments(db, bucket, now)).processed,
+    rerendered: () => rerenderDocuments(db, bucket, now),
     prunedOperations: () => pruneOperations(db, now),
     // History retention: lifecycle and moderation records of what is gone, upload and usage
     // history, stale storage findings (docs/operations.md, "History retention").

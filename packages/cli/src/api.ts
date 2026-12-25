@@ -16,6 +16,11 @@ export interface ApiRequest<T> {
   headers?: Record<string, string>;
   /** Validates the answer; omitted when the answer has no body. */
   schema?: z.ZodType<T>;
+  /**
+   * Whether it may be sent again while the first still runs, because it got no answer for long
+   * (`WhenUnanswered`). A GET may, unless it says otherwise.
+   */
+  repeat?: boolean;
   /** Reads the answer as text instead of JSON, for downloads such as a Markdown export. */
   text?: boolean;
 }
@@ -33,7 +38,14 @@ export function callApi<T>(session: Session, request: ApiRequest<T>): Promise<T>
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(request.body);
     }
-    const response = await send(runtime, server, `${server.apiResource}${request.path}`, init);
+    const rule = (request.repeat ?? request.method === "GET") ? "repeat" : "wait";
+    const response = await send(
+      runtime,
+      server,
+      `${server.apiResource}${request.path}`,
+      init,
+      rule,
+    );
     if (response.status === 401) {
       // A refused service token says why (expired, revoked); a login is refreshed instead, and a
       // GitHub run's credential is exchanged again (decision 0024).
@@ -60,13 +72,21 @@ export function callApi<T>(session: Session, request: ApiRequest<T>): Promise<T>
 export function downloadApi(
   session: Session,
   path: string,
+  /** As `ApiRequest.repeat`. */
+  repeat: boolean,
 ): Promise<{ text: string; headers: Headers }> {
   const { runtime, server } = session;
   return withAccessToken(session, async (token) => {
-    const response = await send(runtime, server, `${server.apiResource}${path}`, {
-      method: "GET",
-      headers: { authorization: `Bearer ${token}`, accept: "*/*" },
-    });
+    const response = await send(
+      runtime,
+      server,
+      `${server.apiResource}${path}`,
+      {
+        method: "GET",
+        headers: { authorization: `Bearer ${token}`, accept: "*/*" },
+      },
+      repeat ? "repeat" : "wait",
+    );
     if (response.status === 401) {
       if (serviceTokenOf(runtime)) throw await apiError(session, response);
       await response.body?.cancel();

@@ -1,7 +1,7 @@
 import { isServiceTokenSecret } from "@portifact/contracts";
 import { SERVICE_TOKEN_ENV } from "./child-env.ts";
 import type { CredentialStore, Credentials } from "./credentials.ts";
-import { CliError } from "./errors.ts";
+import { CliError, Unanswered } from "./errors.ts";
 import { githubCredential, githubOidcWorkspace } from "./github-oidc.ts";
 import { messages } from "./messages.ts";
 import { refreshTokens, type TokenSet } from "./oauth.ts";
@@ -117,12 +117,17 @@ export async function withAccessToken<T>(
 /** The refresh under way for each store. */
 const refreshing = new WeakMap<CredentialStore, Promise<Credentials>>();
 
-/** Calls that need a refresh at the same time share one: a refresh token works only once. */
+/**
+ * Calls that need a refresh at the same time share one: a refresh token works only once. One that
+ * got no answer is never tried again, because the server may have used the token.
+ */
 function refresh(session: Session, credentials: Credentials): Promise<Credentials> {
   const running = refreshing.get(session.store);
   if (running) return running;
-  const started = refreshOnce(session, credentials).finally(() => refreshing.delete(session.store));
+  const started = refreshOnce(session, credentials);
   refreshing.set(session.store, started);
+  const done = () => refreshing.delete(session.store);
+  started.then(done, (error) => error instanceof Unanswered || done());
   return started;
 }
 

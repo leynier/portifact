@@ -242,11 +242,12 @@ export async function inviteMember(
         },
       })
       .returning({ id: inv.id }),
-    // Inviting someone again lifts an earlier removal for single sign-on (decision 0016).
+    // Inviting someone again lifts an earlier removal for single sign-on (decision 0016). From the
+    // workspace's removals to their accounts: by address first, it would read every account.
     global
       .delete(schema.workspaceRemovals)
       .where(
-        sql`${schema.workspaceRemovals.workspaceId} = ${workspace.id} and ${schema.workspaceRemovals.userId} in (select ${schema.users.id} from ${schema.users} where lower(${schema.users.email}) = ${email}) and exists (select 1 from ${inv} where ${inv.id} = ${id})`,
+        sql`${schema.workspaceRemovals.workspaceId} = ${workspace.id} and exists (select 1 from ${schema.users} where ${schema.users.id} = ${schema.workspaceRemovals.userId} and lower(${schema.users.email}) = ${email}) and exists (select 1 from ${inv} where ${inv.id} = ${id})`,
       ),
     // After the upsert, on the invitation it wrote (its ID is new to this request): the role and
     // the address's domain, never the address.

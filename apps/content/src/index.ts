@@ -76,6 +76,7 @@ import {
 } from "./inject.ts";
 import { injectedCookieCleanup } from "./injected.ts";
 import { handlePreview, isPreviewHost } from "./preview.ts";
+import { requestedRange } from "./ranges.ts";
 import {
   authorizeRead,
   CALLBACK_PATH,
@@ -934,12 +935,16 @@ async function serveFile(
     return sent(new Response(null, { status: 200, headers }));
   }
 
-  const object = await env.ARTIFACTS.get(file.r2Key, { range: request.headers });
+  const range = requestedRange(request.headers, etag, file.size);
+  if (range === "unsatisfiable") {
+    headers.set("Content-Range", `bytes */${file.size}`);
+    return sent(new Response(null, { status: 416, headers }));
+  }
+  const object = await env.ARTIFACTS.get(file.r2Key, range === "whole" ? {} : { range });
   if (!object) return sent(withCookies(message(503, PAGES.fileUnavailable), setCookies));
-  // R2 reports a range even for whole-object reads; only answer 206 when the client asked for one.
-  if (request.headers.has("Range") && object.range) {
-    const { start, length } = byteSpan(object.range, file.size);
-    headers.set("Content-Range", `bytes ${start}-${start + length - 1}/${file.size}`);
+  if (range !== "whole") {
+    const { offset, length } = range;
+    headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
     headers.set("Content-Length", String(length));
     return sent(new Response(object.body, { status: 206, headers }), length);
   }
@@ -1085,15 +1090,6 @@ function isServable(artifact: DeliveryArtifact, now: number): artifact is Servab
     new Date(now),
   );
   return state === "active";
-}
-
-/** Resolves an R2 range (offset/length or suffix) to the served byte span of a file. */
-export function byteSpan(range: R2Range, size: number): { start: number; length: number } {
-  // The runtime fills unused R2Range fields with undefined, so read them as optional values.
-  const r = range as { offset?: number; length?: number; suffix?: number };
-  if (r.suffix !== undefined) return { start: size - r.suffix, length: r.suffix };
-  const start = r.offset ?? 0;
-  return { start, length: r.length ?? size - start };
 }
 
 function hasExtension(path: string): boolean {

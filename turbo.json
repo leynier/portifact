@@ -38,7 +38,8 @@
         "$TURBO_ROOT$/e2e/src/state.ts",
         "$TURBO_ROOT$/spikes/artifact-data-grant/playwright.config.ts",
         "$TURBO_ROOT$/docs/github-actions.md",
-        "$TURBO_ROOT$/packages/cli/package.json"
+        "$TURBO_ROOT$/packages/*/package.json",
+        "$TURBO_ROOT$/packages/{contracts,domain}/src/**"
       ],
       "outputs": ["coverage/**"]
     },
