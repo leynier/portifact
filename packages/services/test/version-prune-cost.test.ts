@@ -87,16 +87,21 @@ interface History {
   replacedAt: number;
 }
 
-/** Runs the scan over `histories` alone, one owner each, in one database or with its own region. */
-async function pruneCost(shape: "one" | "separate", histories: History[]) {
-  const regional = shape === "one" ? env.DB : env.DB_EU;
+/** Empties what the scan reads, in both databases. */
+async function clear() {
   for (const d1 of [env.DB, env.DB_EU]) {
     await d1.batch(
-      ["versions", "artifacts", "owner_plans", "maintenance_cursors"].map((table) =>
+      ["legal_holds", "versions", "artifacts", "owner_plans", "maintenance_cursors"].map((table) =>
         d1.prepare(`delete from ${table}`),
       ),
     );
   }
+}
+
+/** Runs the scan over `histories` alone, one owner each, in one database or with its own region. */
+async function pruneCost(shape: "one" | "separate", histories: History[]) {
+  const regional = shape === "one" ? env.DB : env.DB_EU;
+  await clear();
   for (const [o, history] of histories.entries()) {
     const ownerId = `u_${o}_${crypto.randomUUID()}`;
     if (history.plan) {
@@ -323,4 +328,116 @@ describe("the versions the scan chooses", () => {
     // Most retentions prune some versions and keep others.
     expect(some).toBeGreaterThan(20);
   });
+
+  it("are the condition's on every history of five versions", async () => {
+    // Each of five numbers is missing, uploading, current, replaced exactly at the cutoff or
+    // replaced right after it: every way a version can count, not count or be past its days.
+    const cutoff = NOW - 7 * DAY;
+    const kinds = [
+      null,
+      { state: "uploading" },
+      { superseded_at: null },
+      { superseded_at: cutoff },
+      { superseded_at: cutoff + 1 },
+    ];
+    const ownerId = `u_${crypto.randomUUID()}`;
+    const artifacts = Array.from({ length: kinds.length ** 5 }, (_, i) =>
+      artifactRow(artifactId(2_000_000 + i), ownerId),
+    );
+    const history = artifacts.flatMap(({ id }, i) =>
+      [1, 2, 3, 4, 5].flatMap((number) => {
+        const kind = kinds[Math.floor(i / kinds.length ** (number - 1)) % kinds.length];
+        return kind ? [versionRow(id, number, kind)] : [];
+      }),
+    );
+    await insertRows(env.DB, "artifacts", artifacts);
+    await insertRows(env.DB, "versions", history);
+    const pruned: number[] = [];
+    // From no previous version kept to more than any history has.
+    for (const previousVersions of [0, 1, 2, 3, 4, 5, 6]) {
+      const retention = { previousVersions, days: 7 };
+      const condition = previousPrunableSql(retention, NOW);
+      const [row] = await db().all<{ versions: number; pruned: number; different: number }>(
+        sql`select count(*) as "versions", sum(${condition}) as "pruned", sum((${previousPrunableChoiceSql(retention, NOW)}) is not (${condition})) as "different" from "versions" where "versions"."artifact_id" in (select "id" from "artifacts" where "owner_id" = ${ownerId})`,
+      );
+      expect(row, `${previousVersions}`).toMatchObject({ versions: 12_500, different: 0 });
+      pruned.push(row?.pruned ?? 0);
+    }
+    // Keeping one more prunes fewer, down to the versions past their days.
+    expect(pruned).toEqual([...pruned].sort((a, b) => b - a));
+    expect(new Set(pruned).size).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe("the versions left by whole scans", () => {
+  it.each(["one", "separate"] as const)(
+    "are exactly the ones each owner's plan keeps, %s database",
+    async (shape) => {
+      await clear();
+      const regional = shape === "one" ? env.DB : env.DB_EU;
+      const rand = random(shape === "one" ? 11 : 12);
+      const history: ReturnType<typeof versionRow>[] = [];
+      const kept: string[] = [];
+      for (let o = 0; o < 14; o += 1) {
+        const ownerId = `u_${String(o).padStart(2, "0")}`;
+        // A third without a plan row; the rest free, paid, expired past the grace, or overridden.
+        const record =
+          o % 3 === 0
+            ? null
+            : {
+                plan: pick(rand, ["free", "pro", "team"] as const),
+                seats: 1,
+                validUntil: pick(rand, [null, NOW - 90 * DAY]),
+                overrides: pick(rand, [
+                  null,
+                  { limits: { retainedPreviousVersions: Math.floor(rand() * 6) } },
+                  { limits: { previousVersionRetentionDays: 1 + Math.floor(rand() * 9) } },
+                ]),
+              };
+        if (record) {
+          await db()
+            .global.insert(schema.ownerPlans)
+            .values({ ownerId, ...record, grantedBy: "test", updatedAt: NOW });
+        }
+        const retention = versionRetention(entitlements(record, NOW).limits);
+        const artifacts = Array.from({ length: 3 }, (_, i) =>
+          artifactRow(artifactId(3_000_000 + o * 10 + i), ownerId),
+        );
+        for (const { id } of artifacts) {
+          const length = 1 + Math.floor(rand() * 9);
+          for (let number = 1; number <= length; number += 1) {
+            const at = number < length ? NOW - (length - number) * DAY * 1.5 : null;
+            const row = versionRow(id, number, { superseded_at: at });
+            history.push(row);
+            const newer = length - 1 - number;
+            if (
+              at === null ||
+              previousVersionRetained({ supersededAt: at, newer }, retention, NOW)
+            ) {
+              kept.push(row.id);
+            }
+          }
+        }
+        await insertRows(regional, "artifacts", artifacts);
+      }
+      await insertRows(regional, "versions", history);
+      expect(kept.length).toBeGreaterThan(40);
+      expect(history.length - kept.length).toBeGreaterThan(40);
+
+      const database = regionalDb(regional, globalDb(env.DB));
+      const left = async () =>
+        (
+          await regional.prepare("select id from versions order by id").all<{ id: string }>()
+        ).results.map((row) => row.id);
+      // Small limits and caps, so the scan stops and resumes from its cursors many times.
+      const caps = { plans: { pageSize: 2, maxPages: 2 }, free: { pageSize: 10, maxPages: 2 } };
+      for (let run = 0; run < 80 && (await left()).length > kept.length; run += 1) {
+        await pruneVersions(database, env.ARTIFACTS, NOW, 7, "default", caps);
+      }
+      for (let run = 0; run < 5; run += 1) {
+        await pruneVersions(database, env.ARTIFACTS, NOW, 7, "default", caps);
+      }
+      expect(await left()).toEqual(kept.sort());
+    },
+  );
 });
