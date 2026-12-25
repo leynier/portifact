@@ -71,6 +71,7 @@ let errors: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
   await db().delete(schema.platformBudget);
   await db().delete(schema.budgetAlerts);
+  await db().global.delete(schema.ownerPlans);
   await db().delete(schema.emailCounters);
   for (const region of regionsFromEnv(env).all()) await region.db.delete(schema.objects);
   logs = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -139,7 +140,20 @@ describe("budget run", () => {
     const { sent, notifier } = recordingNotifier();
     const failed = Array.from({ length: 150 }, (_, i) => ({ region: "eu", scan: `scan${i}` }));
     await recordScanAlerts(db().global, failed, MID);
-    await recordHoldAlerts(db().global, [{ ownerId: "ws_1", until: MID + 3 * 86_400_000 }], MID);
+    // Only an owner that still has its plan row is named.
+    await db().global.insert(schema.ownerPlans).values({
+      ownerId: "ws_1",
+      plan: "free",
+      seats: 1,
+      grantedBy: "test",
+      updatedAt: MID,
+    });
+    const until = MID + 3 * 86_400_000;
+    const holds = [
+      { ownerId: "ws_1", until },
+      { ownerId: "ws_gone", until },
+    ];
+    await recordHoldAlerts(db().global, holds, MID);
     const deps = { analytics: null, notifier };
     expect(await runBudget(regionsFromEnv(env), MID, deps)).toMatchObject({ notified: 151 });
     expect(await runBudget(regionsFromEnv(env), MID + 900_000, deps)).toMatchObject({
