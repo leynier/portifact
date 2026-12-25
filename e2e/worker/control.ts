@@ -157,6 +157,15 @@ interface ThreadInput {
   agoMs?: number;
 }
 
+interface ThreadsInput {
+  userId: string;
+  artifactId: string;
+  versionId: string;
+  path: string;
+  /** In change order, which is the order pages list them in; numbers follow `agoMs`. */
+  threads: { body: string; agoMs: number; state?: "open" | "resolved" }[];
+}
+
 interface ReviewCodeInput {
   userId: string;
   sessionId: string;
@@ -428,6 +437,53 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
       },
     );
     return Response.json(result, { status: result.ok ? 200 : 400 });
+  }
+
+  // Many threads at once, written as `createAnnotationThread` leaves them: one at a time they meet
+  // the author's minute limit. The usage triggers count them like any other.
+  if (path === "/threads") {
+    const { threads, ...i } = input as ThreadsInput;
+    const target = JSON.stringify({ schema: 1, path: i.path, anchor: { kind: "document" } });
+    const rows = threads.map((thread) => ({
+      id: `th_${crypto.randomUUID()}`,
+      body: thread.body,
+      state: thread.state ?? "open",
+      at: now - thread.agoMs,
+    }));
+    const json = JSON.stringify(rows);
+    const each = "json_each(?1) as r, artifacts a where a.id = ?2 order by r.key";
+    // In parentheses: `||` binds as tightly as `->>`.
+    const field = (name: string) => `(r.value ->> '${name}')`;
+    const raw = regionBindings(env).db;
+    await raw.batch([
+      raw
+        .prepare(
+          `insert into annotation_events (artifact_id, thread_id, message_id, actor_id, write_id, kind, at)
+           select a.id, ${field("id")}, 'm' || ${field("id")}, ?3, ${field("id")}, 'thread_created', ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId),
+      raw
+        .prepare(
+          `insert into annotation_threads (id, artifact_id, version_id, owner_id, author_id, target,
+             target_bytes, path, state, resolved_at, resolved_by, message_count,
+             change_seq, created_at, updated_at)
+           select ${field("id")}, a.id, ?4, a.owner_id, ?3, ?5, length(?5), ?6, ${field("state")},
+             iif(${field("state")} = 'resolved', ${field("at")}, null),
+             iif(${field("state")} = 'resolved', ?3, null), 1,
+             (select e.id from annotation_events e where e.write_id = ${field("id")}),
+             ${field("at")}, ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId, i.versionId, target, i.path),
+      raw
+        .prepare(
+          `insert into annotation_messages (id, thread_id, artifact_id, owner_id, author_id, body,
+             body_bytes, created_at)
+           select 'm' || ${field("id")}, ${field("id")}, a.id, a.owner_id, ?3, ${field("body")},
+             length(cast(${field("body")} as blob)), ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId),
+    ]);
+    return Response.json(rows.map((row) => row.id));
   }
 
   // An edit suggestion and the owner's stored plan for it (decision 0027), as the suggestion

@@ -1540,6 +1540,7 @@ export const ja = {
     "{numbers, select, none {複数のスレッドを選択しました。} other {スレッド{numbers}を選択しました。}}",
   "review.group.heading":
     "{count, plural, one {クリックしたテキストのスレッド#件} other {クリックしたテキストのスレッド#件}}",
+  "review.group.headingPartial": "クリックしたテキストのスレッド",
   "review.group.clear": "すべてのスレッドを表示",
   "review.thread.confirmDelete.title":
     "{number, select, none {このスレッドを削除しますか？} other {スレッド{number}を削除しますか？}}",
