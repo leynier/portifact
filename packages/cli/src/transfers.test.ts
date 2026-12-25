@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
 import { createHarness, type Harness } from "./testing/harness.ts";
-import { type Pause, runTransfers, TRANSFER_LIMITS } from "./transfers.ts";
+import { type Pause, runTransfers, TRANSFER_LIMITS, TransferBudget } from "./transfers.ts";
 
 const { anySize, small, smallBytes } = TRANSFER_LIMITS;
 
@@ -9,7 +9,7 @@ const { anySize, small, smallBytes } = TRANSFER_LIMITS;
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Runs `sizes` as transfers the test ends by hand, in the order they started. */
-function manual(sizes: number[]) {
+function manual(sizes: number[], budget?: TransferBudget) {
   const started: number[] = [];
   const open = new Map<number, { end: () => void; fail: (error: Error) => void; pause: Pause }>();
   const done = runTransfers(
@@ -20,6 +20,7 @@ function manual(sizes: number[]) {
         started.push(index);
         open.set(index, { end: resolve, fail: reject, pause });
       }).finally(() => open.delete(index)),
+    budget,
   );
   const bytes = () => [...open.keys()].reduce((sum, index) => sum + (sizes[index] as number), 0);
   const get = (index: number) => {
@@ -130,6 +131,30 @@ describe("runTransfers", () => {
     }
     await run.done;
     expect(run.started).toHaveLength(40);
+  });
+
+  it("holds the limits over every run that shares a budget", async () => {
+    const budget = new TransferBudget();
+    const runs = [1, 2, 3].map(() => manual(Array(20).fill(1_000), budget));
+    const inFlight = () => runs.reduce((sum, run) => sum + run.open.size, 0);
+    await settle();
+    expect(inFlight()).toBe(small);
+    void runs[0]?.get(0).pause(new Promise(() => {}));
+    // One refusal narrows all of them: nothing starts until fewer than four are in flight.
+    for (const run of runs) for (const t of [...run.open.values()].slice(1)) t.end();
+    await settle();
+    expect(inFlight()).toBeLessThanOrEqual(anySize);
+  });
+
+  it("starts no more in any run once the budget is stopped", async () => {
+    const budget = new TransferBudget();
+    const runs = [1, 2].map(() => manual(Array(20).fill(1_000), budget));
+    await settle();
+    budget.stop();
+    const outcomes = Promise.allSettled(runs.map((run) => run.done));
+    for (const run of runs) for (const transfer of [...run.open.values()]) transfer.end();
+    expect((await outcomes).map((o) => o.status)).toEqual(["rejected", "rejected"]);
+    expect(runs.reduce((sum, run) => sum + run.started.length, 0)).toBe(small);
   });
 
   it("does nothing without items", async () => {

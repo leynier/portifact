@@ -1,5 +1,7 @@
-// How many files `publish` and `pull` move at once. A small file is mostly a round trip, so many
+// How many files `publish`, `pull` and `export` move at once. A small file is mostly a round trip, so many
 // go together; a large one is mostly bandwidth and memory, so those keep a few at a time.
+
+import { Gate } from "./gate.ts";
 
 export const TRANSFER_LIMITS = {
   /** Transfers of any size in flight at once. */
@@ -21,9 +23,65 @@ export const TRANSFER_LIMITS = {
 export type Pause = (wait: Promise<void>) => Promise<void>;
 
 /**
+ * The limits above for every `runTransfers` that shares one: `export` moves the files of several
+ * versions side by side.
+ */
+export class TransferBudget {
+  #narrowed = false;
+  /** Transfers using the network: the running ones that are not paused. */
+  #sending = 0;
+  readonly #retries: (() => void)[] = [];
+  readonly #gate: Gate = new Gate((bytes) => {
+    const { count, weight } = this.#gate;
+    const { anySize, small, smallBytes } = TRANSFER_LIMITS;
+    return count < anySize || (!this.#narrowed && count < small && weight + bytes <= smallBytes);
+  });
+
+  /** Waits for a place (`Gate.enter`); `start` and `end` go around the transfer. */
+  enter(bytes: number): Promise<void> | undefined {
+    return this.#gate.enter(bytes);
+  }
+
+  start(): void {
+    this.#sending += 1;
+  }
+
+  end(bytes: number): void {
+    this.#rest();
+    this.#gate.leave(bytes);
+  }
+
+  /** Gives back a place no transfer used. */
+  leave(bytes: number): void {
+    this.#gate.leave(bytes);
+  }
+
+  readonly pause: Pause = async (wait) => {
+    this.#narrowed = true;
+    this.#rest();
+    await wait;
+    if (this.#sending < TRANSFER_LIMITS.anySize) this.#sending += 1;
+    else await new Promise<void>((resolve) => this.#retries.push(resolve));
+    this.#gate.check();
+  };
+
+  /** Starts no more transfers, retries included; the ones in flight go on. */
+  stop(): void {
+    this.#gate.stop();
+  }
+
+  #rest(): void {
+    const retry = this.#sending <= TRANSFER_LIMITS.anySize ? this.#retries.shift() : undefined;
+    // The retry takes the place that was left, so the count stays.
+    if (retry) retry();
+    else this.#sending -= 1;
+  }
+}
+
+/**
  * Runs `transfer` for every item, started in order. What is in flight is always at most `anySize`
- * transfers, or at most `small` that hold `smallBytes` together. The first failure stops new
- * transfers; the ones in flight finish before it is thrown.
+ * transfers, or at most `small` that hold `smallBytes` together, counting every run that shares
+ * `budget`. The first failure stops new transfers; the ones in flight finish before it is thrown.
  *
  * A transfer that has to retry waits through `pause`. From then on the run keeps to `anySize`,
  * retries included: the storage or a proxy that refused may only take that many connections.
@@ -32,51 +90,31 @@ export async function runTransfers<T>(
   items: readonly T[],
   bytesOf: (item: T) => number,
   transfer: (item: T, pause: Pause) => Promise<void>,
+  budget = new TransferBudget(),
 ): Promise<void> {
-  const { anySize, small, smallBytes } = TRANSFER_LIMITS;
   const running = new Set<Promise<void>>();
-  let bytes = 0;
-  let narrowed = false;
   let failure: { error: unknown } | undefined;
-
-  // Transfers using the network: the running ones that are not paused.
-  let sending = 0;
-  const retries: (() => void)[] = [];
-  const leave = () => {
-    const retry = sending <= anySize ? retries.shift() : undefined;
-    // The retry takes the place that was left, so the count stays.
-    if (retry) retry();
-    else sending -= 1;
-  };
-  const pause: Pause = async (wait) => {
-    narrowed = true;
-    leave();
-    await wait;
-    if (sending < anySize) sending += 1;
-    else await new Promise<void>((resolve) => retries.push(resolve));
-  };
-
-  let next = 0;
-  while (!failure && next < items.length) {
-    const item = items[next] as T;
+  for (const item of items) {
     const size = bytesOf(item);
-    const fits =
-      running.size < anySize || (!narrowed && running.size < small && bytes + size <= smallBytes);
-    if (!fits) {
-      await Promise.race(running);
-      continue;
+    try {
+      const place = budget.enter(size);
+      if (place) await place;
+    } catch (error) {
+      failure ??= { error };
+      break;
     }
-    next += 1;
-    bytes += size;
-    sending += 1;
-    const run: Promise<void> = transfer(item, pause)
+    if (failure) {
+      budget.leave(size);
+      break;
+    }
+    budget.start();
+    const run: Promise<void> = transfer(item, budget.pause)
       .catch((error: unknown) => {
         failure ??= { error };
       })
       .finally(() => {
-        bytes -= size;
-        leave();
         running.delete(run);
+        budget.end(size);
       });
     running.add(run);
   }

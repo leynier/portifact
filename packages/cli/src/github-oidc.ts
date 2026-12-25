@@ -25,6 +25,9 @@ const RENEW_MARGIN_MS = 60_000;
 /** Credentials of this process, by origin and workspace. Memory only. */
 const credentials = new Map<string, { token: string; expiresAt: number }>();
 
+/** The exchange under way for each of them: calls side by side share it. */
+const exchanging = new Map<string, Promise<string>>();
+
 /** Forgets the process's credentials; tests use it between cases. */
 export function forgetGitHubCredentials(): void {
   credentials.clear();
@@ -53,6 +56,19 @@ export async function githubCredential(
   const key = `${server.origin} ${workspace}`;
   const held = credentials.get(key);
   if (!fresh && held && held.expiresAt - runtime.now() > RENEW_MARGIN_MS) return held.token;
+  const running = exchanging.get(key);
+  if (running) return running;
+  const started = exchange(runtime, server, workspace, key).finally(() => exchanging.delete(key));
+  exchanging.set(key, started);
+  return started;
+}
+
+async function exchange(
+  runtime: Runtime,
+  server: Server,
+  workspace: string,
+  key: string,
+): Promise<string> {
   const idToken = await requestIdToken(runtime, githubAudience(server.origin, workspace));
   let response: Response;
   try {
