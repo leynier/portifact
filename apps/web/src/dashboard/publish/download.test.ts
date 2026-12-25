@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import type { VersionDownload } from "@portifact/contracts";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DownloadFailure, downloadVersion, safeFileName, zipFiles } from "./download.ts";
+import {
+  DownloadFailure,
+  downloadVersion,
+  LINK_USE_MS,
+  safeFileName,
+  zipFiles,
+} from "./download.ts";
 import { saveFile } from "./save.ts";
 import { xhrTransport } from "./transport.ts";
 import type { StorageTransport } from "./upload.ts";
@@ -102,6 +108,89 @@ describe("downloadVersion", () => {
       name: "x",
     }).catch((e: unknown) => e);
     expect(offline).toEqual(new DownloadFailure("network", "offline"));
+  });
+
+  it("reads many small files together and keeps their order and bytes", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`f${i}.txt`, `file ${i} `.repeat(1 + (i % 7))]),
+    );
+    const storage = storageOf(files);
+    let live = 0;
+    let peak = 0;
+    let round = 0;
+    let arrived: (() => void)[] = [];
+    const progress: number[] = [];
+    const saved = await downloadVersion({
+      api: { versionDownload: async () => plan(files) },
+      transport: {
+        ...storage,
+        async get(url) {
+          live += 1;
+          peak = Math.max(peak, live);
+          // Everything asked for together is answered together, the last one first.
+          await new Promise<void>((resolve) => {
+            arrived.push(resolve);
+            if (arrived.length === 1) {
+              setTimeout(() => {
+                round += 1;
+                const answers = arrived.reverse();
+                arrived = [];
+                for (const answer of answers) answer();
+              }, 5);
+            }
+          });
+          live -= 1;
+          return storage.get(url);
+        },
+      },
+      artifactId: "abcdefghij",
+      versionId: "v3",
+      kind: "published",
+      name: "x",
+      onProgress: (done) => progress.push(done),
+    });
+    expect(peak).toBe(16);
+    expect(round).toBeLessThan(20);
+    expect(progress).toEqual(Array.from({ length: 101 }, (_, i) => i));
+    const unzipped = unzipSync(new Uint8Array(await saved.blob.arrayBuffer()));
+    expect(Object.keys(unzipped)).toEqual(Object.keys(files));
+    for (const [path, text] of Object.entries(files)) {
+      expect(new TextDecoder().decode(unzipped[path])).toBe(text);
+    }
+  });
+
+  it("replaces its links before they expire, all with one request", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`f${i}.txt`, `${i}`.padEnd(100_000, "x")]),
+    );
+    const linkLife = 5 * 60_000;
+    let clock = 0;
+    const versionDownload = vi.fn(async () => {
+      const issued = plan(files);
+      for (const file of issued.files) file.url += `?until=${clock + linkLife}`;
+      return issued;
+    });
+    const storage = storageOf(files);
+    const saved = await downloadVersion({
+      api: { versionDownload },
+      transport: {
+        ...storage,
+        async get(url) {
+          if (clock >= Number(new URL(url).searchParams.get("until"))) throw new Error("403");
+          clock += 10_000;
+          return storage.get(url);
+        },
+      },
+      artifactId: "abcdefghij",
+      versionId: "v3",
+      kind: "published",
+      name: "x",
+      now: () => clock,
+    });
+    expect(Object.keys(unzipSync(new Uint8Array(await saved.blob.arrayBuffer())))).toHaveLength(60);
+    // Ten minutes of files: the first links and two more sets, never one request per file.
+    expect(clock).toBe(600_000);
+    expect(versionDownload).toHaveBeenCalledTimes(1 + Math.floor((clock - 1) / LINK_USE_MS));
   });
 
   it("makes safe file names", () => {
@@ -237,6 +326,14 @@ describe("xhrTransport", () => {
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
+    const moved = vi.fn();
+    fetch.mockResolvedValueOnce(
+      new Response("followed", { headers: { "content-type": "text/plain" } }),
+    );
+    const followed = await xhrTransport.get("https://storage.test/a", undefined, moved);
+    expect(await followed.text()).toBe("followed");
+    expect(followed.type).toBe("text/plain");
+    expect(moved.mock.calls.length).toBeGreaterThanOrEqual(2);
     fetch.mockResolvedValueOnce(new Response("no", { status: 403 }));
     const signal = new AbortController().signal;
     await expect(xhrTransport.get("https://storage.test/b", signal)).rejects.toThrow("403");

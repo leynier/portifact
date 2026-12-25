@@ -181,6 +181,63 @@ describe("uploadObjects", () => {
     expect(calls).toContain(bad.url);
   });
 
+  it("sends many small files together and large ones three at a time", async () => {
+    const peakOf = async (sizes: number[]) => {
+      const targets = sizes.map((size, i) => target(i.toString(16).padStart(4, "0"), size));
+      let live = 0;
+      let peak = 0;
+      const { transport } = scriptedStorage();
+      const put = transport.put;
+      transport.put = async (...args) => {
+        live += 1;
+        peak = Math.max(peak, live);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        live -= 1;
+        return put(...args);
+      };
+      const run = job(targets, transport, { now: Date.now });
+      for (const t of targets) t.expiresAt = new Date(Date.now() + 600_000).toISOString();
+      await uploadObjects(run);
+      expect(run.onProgress).toHaveBeenLastCalledWith({
+        sentBytes: sizes.reduce((sum, size) => sum + size, 0),
+        totalBytes: sizes.reduce((sum, size) => sum + size, 0),
+        doneObjects: sizes.length,
+        totalObjects: sizes.length,
+      });
+      return peak;
+    };
+    expect(await peakOf(Array(100).fill(300))).toBe(16);
+    expect(await peakOf(Array(12).fill(1_100_000))).toBe(3);
+  });
+
+  it("sends again, with all its attempts, what a crowded storage refused", async () => {
+    const targets = Array.from({ length: 60 }, (_, i) =>
+      target(i.toString(16).padStart(4, "0"), 300),
+    );
+    let live = 0;
+    let refused = 0;
+    const stored = new Set<string>();
+    const transport: StorageTransport = {
+      async put(t) {
+        live += 1;
+        const crowded = live > 4;
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        live -= 1;
+        if (crowded) refused += 1;
+        else stored.add(t.url);
+        return { status: crowded ? 429 : 200 };
+      },
+      get: () => Promise.reject(new Error("unused")),
+    };
+    const run = job(targets, transport, { now: Date.now });
+    for (const t of targets) t.expiresAt = new Date(Date.now() + 600_000).toISOString();
+    await uploadObjects(run);
+    expect(stored.size).toBe(60);
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThanOrEqual(12);
+    expect(run.onProgress.mock.lastCall?.[0]).toMatchObject({ sentBytes: 18_000, doneObjects: 60 });
+  });
+
   it("stops with a cancellation when its signal aborts", async () => {
     const controller = new AbortController();
     const t = target("a", 3);
