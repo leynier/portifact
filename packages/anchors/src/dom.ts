@@ -148,8 +148,10 @@ export class RawText {
     this.expanded.add(root);
     const stack: Array<{ node: AnchorNode; exit: boolean }> = [];
     const pushChildren = (node: AnchorNode) => {
-      for (let i = node.childNodes.length - 1; i >= 0; i--) {
-        stack.push({ node: node.childNodes[i] as AnchorNode, exit: false });
+      // Read once: an adapter may build the whole list on every read.
+      const children = node.childNodes;
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push({ node: children[i] as AnchorNode, exit: false });
       }
     };
     pushChildren(root);
