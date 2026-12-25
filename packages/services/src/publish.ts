@@ -732,10 +732,7 @@ const VERIFY_AT_ONCE = 6;
  * ones. R2 stores the SHA-256 it verified at upload, so the metadata is enough; only an object
  * without one is read, and hashed as a stream.
  */
-async function objectProblem(
-  bucket: R2Bucket,
-  expected: { sha256: string; size: number; r2Key: string },
-): Promise<string | null> {
+async function objectProblem(bucket: R2Bucket, expected: PendingFile): Promise<string | null> {
   const { sha256, size, r2Key } = expected;
   const wrongSize = (actual: number) => `${sha256} has ${actual} bytes, expected ${size}`;
   const head = await bucket.head(r2Key);
@@ -755,6 +752,62 @@ async function objectProblem(
     actual = await digest.digest;
   }
   return hex(actual) === sha256 ? null : `${sha256} does not match its hash`;
+}
+
+/**
+ * Files a page of a listing must settle to be worth asking for. R2 prices a listing like a write,
+ * 12.5 heads, so at twice that it is cheaper with the heads that run beside it.
+ */
+const LISTING_PAYS = 25;
+
+type PendingFile = { sha256: string; size: number; r2Key: string };
+
+/** Whether a listed object is the declared file: its size and the SHA-256 R2 verified, both there. */
+function isDeclared(object: R2Object | undefined, { sha256, size }: PendingFile): boolean {
+  const actual = object?.checksums.sha256;
+  return actual !== undefined && object?.size === size && hex(actual) === sha256;
+}
+
+/**
+ * Fills `found` with the problem of every file that has none yet. Many files are also looked up
+ * in a listing of the owner's objects, up to 1,000 a call, which only ever settles a file that is
+ * right: any other file, and every refusal, is left to `objectProblem`. Nobody knows how many
+ * other objects the owner has, so the listing takes one of the six calls, from the first key,
+ * while heads go on from the last: one that is slow, fails, carries no checksums or finds few of
+ * the files is given up after a page and holds nothing back.
+ */
+async function checkStored(
+  bucket: R2Bucket,
+  ownerId: string,
+  /** In the order of their hashes, as `unverifiedFiles` groups them. */
+  files: PendingFile[],
+  found: (string | null)[],
+): Promise<void> {
+  let waiting = [...files.entries()].filter(([index]) => found[index] === null);
+  const heads = async () => {
+    for (let next = waiting.pop(); next; next = waiting.pop()) {
+      const [index, file] = next;
+      found[index] = await objectProblem(bucket, file);
+    }
+  };
+  const listing = async () => {
+    let cursor: string | undefined;
+    while (waiting.length >= LISTING_PAYS) {
+      const page = await bucket.list({
+        prefix: objectKey(ownerId, ""),
+        ...(cursor ? { cursor } : {}),
+      });
+      const listed = new Map(page.objects.map((object) => [object.key, object]));
+      const before = waiting.length;
+      waiting = waiting.filter(([, file]) => !isDeclared(listed.get(file.r2Key), file));
+      if (!page.truncated || before - waiting.length < LISTING_PAYS) return;
+      cursor = page.cursor;
+    }
+  };
+  const others = Promise.all(Array.from({ length: VERIFY_AT_ONCE - 1 }, heads));
+  // The listing's call becomes one more for heads once it ends, or once they need no help.
+  const last = Promise.race([listing().catch(() => {}), others]).then(heads);
+  await Promise.all([others, last]);
 }
 
 /**
@@ -905,7 +958,7 @@ export async function commitPublish(
   // reinstated account can still finish it within its 24 hours.
   if (Number(loaded.suspended) === 1) return suspendedAccount();
 
-  const pending: { sha256: string; size: number; r2Key: string }[] = [];
+  const pending: PendingFile[] = [];
   const lost: UploadedFile[] = [];
   let leaving = false;
   for (const file of await unverifiedFiles(db, session, input.now)) {
@@ -933,15 +986,7 @@ export async function commitPublish(
       });
     }
   }
-  const queue = pending.entries();
-  await Promise.all(
-    Array.from({ length: VERIFY_AT_ONCE }, async () => {
-      // One shared iterator: each worker takes the next object when it is free.
-      for (const [index, object] of queue) {
-        found[index] ??= await objectProblem(bucket, object);
-      }
-    }),
-  );
+  await checkStored(bucket, ownerId, pending, found);
   const problems = found.filter((problem) => problem !== null);
   if (problems.length > 0) {
     const done = await alreadyCommitted(db, bucket, input);
