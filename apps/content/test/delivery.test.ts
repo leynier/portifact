@@ -1,7 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import worker, { artifactIdFromHost, byteSpan, handle, requestedPath } from "../src/index.ts";
+import worker, { artifactIdFromHost, handle, requestedPath } from "../src/index.ts";
 
 const ID = "k7d2qm4xab";
 const ORIGIN = `https://${ID}.portifact.dev`;
@@ -253,6 +253,92 @@ describe("artifact delivery", () => {
     expect(await response.text()).toBe("789");
   });
 
+  it("resumes a download only while the file is the one the client holds", async () => {
+    const resume = (tag: string) =>
+      get("/data.txt", { headers: { Range: "bytes=4-", "If-Range": tag } });
+    const same = await resume(`"${sha("d")}"`);
+    expect(same.status).toBe(206);
+    expect(same.headers.get("content-range")).toBe("bytes 4-9/10");
+    expect(await same.text()).toBe("456789");
+    for (const tag of [
+      `"${sha("a")}"`,
+      // The edge weakens the tag of what it compresses; a weak tag proves no bytes.
+      `W/"${sha("d")}"`,
+      `"${sha("a")}", "${sha("d")}"`,
+      sha("d"),
+      "*",
+      "Sun, 08 Nov 2026 12:00:00 GMT",
+    ]) {
+      const whole = await resume(tag);
+      expect(whole.status, tag).toBe(200);
+      expect(whole.headers.get("content-range")).toBeNull();
+      expect(whole.headers.get("content-length")).toBe("10");
+      expect(await whole.text()).toBe("0123456789");
+    }
+  });
+
+  it("answers a range outside the file with 416 and its size, without reading storage", async () => {
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      for (const range of [
+        "bytes=10-",
+        "bytes=10-20",
+        "bytes=999999999999999999999-",
+        "bytes=-0",
+      ]) {
+        const response = await get("/data.txt", { headers: { Range: range } });
+        expect(response.status, range).toBe(416);
+        expect(response.headers.get("content-range")).toBe("bytes */10");
+        expect(response.headers.get("cache-control")).toBe("no-cache");
+        expect(await response.text()).toBe("");
+      }
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+    // A client that holds another file is sent this one, wherever its range starts.
+    const changed = await get("/data.txt", {
+      headers: { Range: "bytes=10-", "If-Range": `"${sha("a")}"` },
+    });
+    expect(changed.status).toBe(200);
+    expect(await changed.text()).toBe("0123456789");
+  });
+
+  it("sends the whole file for ranges it does not serve", async () => {
+    for (const range of [
+      "bytes=0-1,4-5",
+      "bytes=0-1,90-",
+      "bytes=5-2",
+      "bytes=-",
+      "bytes=a-b",
+      "lines=0-1",
+      "2-5",
+    ]) {
+      const response = await get("/data.txt", { headers: { Range: range } });
+      expect(response.status, range).toBe(200);
+      expect(response.headers.get("content-range")).toBeNull();
+      expect(response.headers.get("content-length")).toBe("10");
+      expect(await response.text()).toBe("0123456789");
+    }
+  });
+
+  it("asks R2 for exact bytes, never for what the client's headers say", async () => {
+    // R2 throws for an unsatisfiable range header, which the local simulator does not do.
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      await (await get("/data.txt", { headers: { Range: "bytes=0-" } })).text();
+      await (await get("/data.txt", { headers: { Range: "bytes=8-50" } })).text();
+      await (await get("/data.txt", { headers: { Range: "bytes=50-", "If-Range": "*" } })).text();
+      expect(read.mock.calls.map(([, options]) => options)).toEqual([
+        { range: { offset: 0, length: 10 } },
+        { range: { offset: 8, length: 2 } },
+        {},
+      ]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("keeps two artifacts' files apart when they share a path", async () => {
     const otherId = "p3n5wq7yzc";
     const otherPage = "<h1>Other</h1>";
@@ -393,13 +479,6 @@ describe("artifact delivery", () => {
 });
 
 describe("routing helpers", () => {
-  it("resolves every R2 range shape to a byte span", () => {
-    expect(byteSpan({ offset: 2, length: 4 }, 10)).toEqual({ start: 2, length: 4 });
-    expect(byteSpan({ offset: 7 }, 10)).toEqual({ start: 7, length: 3 });
-    expect(byteSpan({ length: 4 }, 10)).toEqual({ start: 0, length: 4 });
-    expect(byteSpan({ suffix: 3 }, 10)).toEqual({ start: 7, length: 3 });
-  });
-
   it("extracts artifact ids from hostnames", () => {
     expect(artifactIdFromHost(`${ID}.portifact.dev`, "portifact.dev")).toBe(ID);
     expect(artifactIdFromHost("UPPERCASE1.portifact.dev", "portifact.dev")).toBeNull();
