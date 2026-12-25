@@ -72,6 +72,7 @@ import { closeUploadSession } from "./publish.ts";
 import { pruneReadSessions } from "./read-access.ts";
 import { previousPrunableChoiceSql, previousPrunableSql } from "./retention.ts";
 import { pruneReviewSessions } from "./review-access.ts";
+import { runScans } from "./scan-runner.ts";
 import { pruneDirectoryUsers } from "./scim.ts";
 import { jsonValues, ownerOfRegion } from "./shapes.ts";
 import { pruneShareLinks } from "./share-links.ts";
@@ -1019,65 +1020,67 @@ export async function runRegionalMaintenance(
   // acts on an owner's data, each limited to the owners of `region` and bounded per run. The
   // global scans (deletions, invitations, directory users, email counters and suppressions, group
   // tombstones and the global audit events) run once, with the default region.
-  return {
+  return runScans(region, {
     // Holds whose release date came (docs/operations.md, "Legal holds"): first, so deletions
     // that waited for them go on in this run.
-    releasedHolds: await releaseDueHolds(db, now),
-    archived: (await archiveExpired(db, now)).processed,
-    expiryNotices: (await scheduleExpiryNotices(db, now)).owners,
-    commentNotices: (await scheduleCommentNotices(db, now)).recipients,
-    expiredUploads: (await expireUploads(db, now)).processed,
-    prunedVersions: (await pruneVersions(db, bucket, now, DEFAULT_BATCH, region)).processed,
-    purged: (await purgeArchived(db, bucket, now)).processed,
-    orphanObjects: (await sweepOrphanObjects(db, bucket, now)).processed,
-    rerendered: (await rerenderDocuments(db, bucket, now)).processed,
-    prunedOperations: await pruneOperations(db, now),
+    releasedHolds: () => releaseDueHolds(db, now),
+    archived: async () => (await archiveExpired(db, now)).processed,
+    expiryNotices: async () => (await scheduleExpiryNotices(db, now)).owners,
+    commentNotices: async () => (await scheduleCommentNotices(db, now)).recipients,
+    expiredUploads: async () => (await expireUploads(db, now)).processed,
+    prunedVersions: async () =>
+      (await pruneVersions(db, bucket, now, DEFAULT_BATCH, region)).processed,
+    purged: async () => (await purgeArchived(db, bucket, now)).processed,
+    orphanObjects: async () => (await sweepOrphanObjects(db, bucket, now)).processed,
+    rerendered: async () => (await rerenderDocuments(db, bucket, now)).processed,
+    prunedOperations: () => pruneOperations(db, now),
     // History retention: lifecycle and moderation records of what is gone, upload and usage
     // history, stale storage findings (docs/operations.md, "History retention").
-    goneHistory: await pruneGoneHistory(db, now),
-    uploadHistory: await pruneUploadHistory(db, now),
-    staleFindings: await pruneStaleFindings(db, now),
+    goneHistory: () => pruneGoneHistory(db, now),
+    uploadHistory: () => pruneUploadHistory(db, now),
+    staleFindings: () => pruneStaleFindings(db, now),
     // Account journal scan positions left after their deletion ended (decision 0026).
-    journalCursors: await pruneJournalCursors(db, now),
+    journalCursors: () => pruneJournalCursors(db, now),
     // Author journal entries 31 days after retirement, a page per run (decision 0026).
-    journalEntries: await pruneJournalEntries(db, bucket, now, region),
-    readSessions: (await pruneReadSessions(db, now)).processed,
+    journalEntries: () => pruneJournalEntries(db, bucket, now, region),
+    readSessions: async () => (await pruneReadSessions(db, now)).processed,
     // Grant codes past their minute and grants of artifact data 30 days after they ended.
     // Grants whose app session ended (sign-out) start their 30 days from that end.
-    signedOutGrants: (await endSignedOutDataGrants(db, now)).ended,
-    dataGrants: (await pruneDataGrants(db, now)).processed,
+    signedOutGrants: async () => (await endSignedOutDataGrants(db, now)).ended,
+    dataGrants: async () => (await pruneDataGrants(db, now)).processed,
     // Rights requests 30 days after they were delivered or resolved (decision 0026).
-    dataRightsRequests: (await pruneDataRightsRequests(db, now)).processed,
-    artifactGroups: (await pruneArtifactGroups(db, now)).removed,
-    shareLinks: (await pruneShareLinks(db, now)).processed,
-    reviewSessions: (await pruneReviewSessions(db, now)).processed,
-    prunedTrafficCounters: await pruneTrafficCounters(db, now),
-    redatedPlans: (await redateDatedPlans(db, now, region)).scheduled,
-    graceNotices: (await scheduleGraceNotices(db, now, region)).scheduled,
-    alignedPlanLimits: (await alignPlanLimits(db, now, 50, region)).processed,
-    unpinned: (await unpinLapsedPlans(db, now, 50, region)).processed,
-    droppedSearchIndexes: (await dropLapsedSearchIndexes(db, now)).dropped,
-    scheduledSearchIndexing: (await scheduleSearchIndexing(db, now, undefined, region)).scheduled,
-    webhooks: await maintainWebhooks(db, now),
-    threadIssues: await requeueThreadIssues(db, now),
+    dataRightsRequests: async () => (await pruneDataRightsRequests(db, now)).processed,
+    artifactGroups: async () => (await pruneArtifactGroups(db, now)).removed,
+    shareLinks: async () => (await pruneShareLinks(db, now)).processed,
+    reviewSessions: async () => (await pruneReviewSessions(db, now)).processed,
+    prunedTrafficCounters: () => pruneTrafficCounters(db, now),
+    redatedPlans: async () => (await redateDatedPlans(db, now, region)).scheduled,
+    graceNotices: async () => (await scheduleGraceNotices(db, now, region)).scheduled,
+    alignedPlanLimits: async () => (await alignPlanLimits(db, now, 50, region)).processed,
+    unpinned: async () => (await unpinLapsedPlans(db, now, 50, region)).processed,
+    droppedSearchIndexes: async () => (await dropLapsedSearchIndexes(db, now)).dropped,
+    scheduledSearchIndexing: async () =>
+      (await scheduleSearchIndexing(db, now, undefined, region)).scheduled,
+    webhooks: () => maintainWebhooks(db, now),
+    threadIssues: () => requeueThreadIssues(db, now),
     // Slack connections started and never completed (decision 0025): one delete.
-    pendingConnections: await prunePendingConnections(db, now),
+    pendingConnections: () => prunePendingConnections(db, now),
     // Comment attachment uploads nobody attached within their hour (decision 0029): one delete.
-    attachmentUploads: await pruneAttachmentUploads(db, now),
+    attachmentUploads: () => pruneAttachmentUploads(db, now),
     // Edit suggestions (decision 0027): overdue acceptances end, records past their time go, and
     // drafts of people who no longer act for the owner are deleted.
-    acceptAttempts: (await expireAcceptAttempts(db, now)).ended,
-    suggestionRecords: await pruneSuggestionRecords(db, now),
-    draftsWithoutRole: (await pruneDraftsWithoutRole(db, now)).deleted,
+    acceptAttempts: async () => (await expireAcceptAttempts(db, now)).ended,
+    suggestionRecords: () => pruneSuggestionRecords(db, now),
+    draftsWithoutRole: async () => (await pruneDraftsWithoutRole(db, now)).deleted,
     // Preview codes of edit suggestions and their cached documents (decision 0027).
-    previewCodes: await prunePreviewCodes(db, bucket, now, PREVIEW_PRUNE, region),
-    workspacePolicies: await enforceWorkspacePolicies(db, now),
+    previewCodes: () => prunePreviewCodes(db, bucket, now, PREVIEW_PRUNE, region),
+    workspacePolicies: () => enforceWorkspacePolicies(db, now),
     // Comment retention (decision 0023): deletes for good, bounded, held to the rule in force.
-    commentRetention: await enforceCommentRetention(db, bucket, now, region),
-    prunedAuditEvents: await pruneAuditEvents(db, db.global, now),
+    commentRetention: () => enforceCommentRetention(db, bucket, now, region),
+    prunedAuditEvents: () => pruneAuditEvents(db, db.global, now),
     // Last, with its own call and time budget, as in the default region.
-    approvalReviewers: (await recheckApprovalReviewers(db, now)).checked,
-  };
+    approvalReviewers: async () => (await recheckApprovalReviewers(db, now)).checked,
+  });
 }
 
 export async function runMaintenance(
@@ -1087,106 +1090,106 @@ export async function runMaintenance(
   /** Every region, for the deletions that reach all of them; only `db`'s without it. */
   regions: DeletionRegions = singleRegion(db, bucket),
 ) {
-  return {
+  return runScans(DEFAULT_REGION, {
     // Holds whose release date came (docs/operations.md, "Legal holds"): first, so deletions
     // that waited for them go on in this run.
-    releasedHolds: await releaseDueHolds(db, now),
-    archived: (await archiveExpired(db, now)).processed,
-    expiryNotices: (await scheduleExpiryNotices(db, now)).owners,
-    commentNotices: (await scheduleCommentNotices(db, now)).recipients,
-    expiredUploads: (await expireUploads(db, now)).processed,
-    prunedVersions: (await pruneVersions(db, bucket, now)).processed,
-    purged: (await purgeArchived(db, bucket, now)).processed,
-    orphanObjects: (await sweepOrphanObjects(db, bucket, now)).processed,
-    rerendered: (await rerenderDocuments(db, bucket, now)).processed,
-    prunedOperations: await pruneOperations(db, now),
+    releasedHolds: () => releaseDueHolds(db, now),
+    archived: async () => (await archiveExpired(db, now)).processed,
+    expiryNotices: async () => (await scheduleExpiryNotices(db, now)).owners,
+    commentNotices: async () => (await scheduleCommentNotices(db, now)).recipients,
+    expiredUploads: async () => (await expireUploads(db, now)).processed,
+    prunedVersions: async () => (await pruneVersions(db, bucket, now)).processed,
+    purged: async () => (await purgeArchived(db, bucket, now)).processed,
+    orphanObjects: async () => (await sweepOrphanObjects(db, bucket, now)).processed,
+    rerendered: async () => (await rerenderDocuments(db, bucket, now)).processed,
+    prunedOperations: () => pruneOperations(db, now),
     // History retention: lifecycle and moderation records of what is gone, upload and usage
     // history, stale storage findings (docs/operations.md, "History retention").
-    goneHistory: await pruneGoneHistory(db, now),
-    uploadHistory: await pruneUploadHistory(db, now),
-    staleFindings: await pruneStaleFindings(db, now),
+    goneHistory: () => pruneGoneHistory(db, now),
+    uploadHistory: () => pruneUploadHistory(db, now),
+    staleFindings: () => pruneStaleFindings(db, now),
     // Account journal scan positions left after their deletion ended (decision 0026).
-    journalCursors: await pruneJournalCursors(db, now),
+    journalCursors: () => pruneJournalCursors(db, now),
     // Author journal entries 31 days after retirement, a page per run (decision 0026).
-    journalEntries: await pruneJournalEntries(db, bucket, now),
+    journalEntries: () => pruneJournalEntries(db, bucket, now),
     // Expired sign-in records and unused app registrations (global; docs/operations.md).
-    authRecords: await pruneAuthRecords(db.global, now),
-    readSessions: (await pruneReadSessions(db, now)).processed,
+    authRecords: () => pruneAuthRecords(db.global, now),
+    readSessions: async () => (await pruneReadSessions(db, now)).processed,
     // Grant codes past their minute and grants of artifact data 30 days after they ended.
     // Grants whose app session ended (sign-out) start their 30 days from that end.
-    signedOutGrants: (await endSignedOutDataGrants(db, now)).ended,
-    dataGrants: (await pruneDataGrants(db, now)).processed,
+    signedOutGrants: async () => (await endSignedOutDataGrants(db, now)).ended,
+    dataGrants: async () => (await pruneDataGrants(db, now)).processed,
     // Rights requests 30 days after they were delivered or resolved (decision 0026).
-    dataRightsRequests: (await pruneDataRightsRequests(db, now)).processed,
+    dataRightsRequests: async () => (await pruneDataRightsRequests(db, now)).processed,
     // Artifact group rows whose group is gone grant nothing; the scan removes them (decision 0014):
     // one read of at most 500 rows, at most 6 global reads of 90 group IDs and at most 14 writes
     // of 40 rows.
-    artifactGroups: (await pruneArtifactGroups(db, now)).removed,
+    artifactGroups: async () => (await pruneArtifactGroups(db, now)).removed,
     // At most four statements of 500 rows (decision 0014, "Restores").
-    groupTombstones: (await pruneGroupTombstones(db.global, now)).deleted,
-    shareLinks: (await pruneShareLinks(db, now)).processed,
-    accountDeletions: (await processAccountDeletions(regions, now)).finished,
-    workspaceDeletions: (await processWorkspaceDeletions(regions, now)).finished,
-    expiredInvitations: await pruneExpiredInvitations(db.global, now),
+    groupTombstones: async () => (await pruneGroupTombstones(db.global, now)).deleted,
+    shareLinks: async () => (await pruneShareLinks(db, now)).processed,
+    accountDeletions: async () => (await processAccountDeletions(regions, now)).finished,
+    workspaceDeletions: async () => (await processWorkspaceDeletions(regions, now)).finished,
+    expiredInvitations: () => pruneExpiredInvitations(db.global, now),
     // Credentials GitHub runs were issued (decision 0024), an hour after they expire: one
     // statement of at most 500 rows.
-    federatedCredentials: await pruneFederatedCredentials(db.global, now),
+    federatedCredentials: () => pruneFederatedCredentials(db.global, now),
     // GitHub ID tokens already exchanged, once they could no longer pass the time checks
     // (decision 0024): one statement of at most 500 rows.
-    usedGitHubTokens: await pruneUsedGitHubTokens(db.global, now),
+    usedGitHubTokens: () => pruneUsedGitHubTokens(db.global, now),
     // What a directory said about people who never got an account, once its pending row lapsed
     // (decision 0017): one delete over the users with no account link.
-    directoryUsers: await pruneDirectoryUsers(db.global, now),
-    reviewSessions: (await pruneReviewSessions(db, now)).processed,
-    prunedTrafficCounters: await pruneTrafficCounters(db, now),
-    prunedEmailCounters: await pruneEmailCounters(db.global, now),
-    prunedEmailSuppressions: await pruneEmailSuppressions(db.global, now),
+    directoryUsers: () => pruneDirectoryUsers(db.global, now),
+    reviewSessions: async () => (await pruneReviewSessions(db, now)).processed,
+    prunedTrafficCounters: () => pruneTrafficCounters(db, now),
+    prunedEmailCounters: () => pruneEmailCounters(db.global, now),
+    prunedEmailSuppressions: () => pruneEmailSuppressions(db.global, now),
     // The admin panel's log (decision 0030): events older than two years, a batch per run.
-    prunedAdminEvents: await pruneAdminEvents(db.global, now),
+    prunedAdminEvents: () => pruneAdminEvents(db.global, now),
     // Plan graces (decision 0022) are global rows: stored and ended once, here, before the scans
     // that read them.
-    planGraces: (await maintainPlanGraces(db.global, now)).processed,
+    planGraces: async () => (await maintainPlanGraces(db.global, now)).processed,
     // After the grace scan, so a natural expiry's hold it stored is announced in the same run.
-    graceNotices: (await scheduleGraceNotices(db, now)).scheduled,
+    graceNotices: async () => (await scheduleGraceNotices(db, now)).scheduled,
     // Once after deploy (decision 0022): access log rows dated by the previous release's rule.
-    redatedPlans: (await redateDatedPlans(db, now)).scheduled,
-    alignedPlanLimits: (await alignPlanLimits(db, now)).processed,
-    unpinned: (await unpinLapsedPlans(db, now)).processed,
+    redatedPlans: async () => (await redateDatedPlans(db, now)).scheduled,
+    alignedPlanLimits: async () => (await alignPlanLimits(db, now)).processed,
+    unpinned: async () => (await unpinLapsedPlans(db, now)).processed,
     // "SSO required" entering or leaving suspension when a plan expires (decision 0021): one
     // global read per run, a batch only for a workspace whose state changed.
-    ssoRequirements: (await syncSsoRequirementStates(db.global, now)).changed,
+    ssoRequirements: async () => (await syncSsoRequirementStates(db.global, now)).changed,
     // Content search (decision 0012): drop what a plan no longer covers, then index what is missing.
-    droppedSearchIndexes: (await dropLapsedSearchIndexes(db, now)).dropped,
-    scheduledSearchIndexing: (await scheduleSearchIndexing(db, now)).scheduled,
-    webhooks: await maintainWebhooks(db, now),
+    droppedSearchIndexes: async () => (await dropLapsedSearchIndexes(db, now)).dropped,
+    scheduledSearchIndexing: async () => (await scheduleSearchIndexing(db, now)).scheduled,
+    webhooks: () => maintainWebhooks(db, now),
     // Issues requested from threads whose job went missing get one again (decision 0018).
-    threadIssues: await requeueThreadIssues(db, now),
+    threadIssues: () => requeueThreadIssues(db, now),
     // Slack connections started and never completed, after 24 hours (decision 0025): one delete
     // of at most a few rows per owner, with no tombstone (they hold no credential).
-    pendingConnections: await prunePendingConnections(db, now),
+    pendingConnections: () => prunePendingConnections(db, now),
     // Comment attachment uploads nobody attached within their hour (decision 0029): one delete.
-    attachmentUploads: await pruneAttachmentUploads(db, now),
+    attachmentUploads: () => pruneAttachmentUploads(db, now),
     // Preview codes of edit suggestions and their cached documents (decision 0027).
-    previewCodes: await prunePreviewCodes(db, bucket, now),
+    previewCodes: () => prunePreviewCodes(db, bucket, now),
     // Workspace policies (decision 0015): brings back in line what a request that read a policy
     // before it tightened let through after the policy's job ran.
     // Edit suggestions (decision 0027): overdue acceptances end, records past their time go, and
     // drafts of people who no longer act for the owner are deleted.
-    acceptAttempts: (await expireAcceptAttempts(db, now)).ended,
-    suggestionRecords: await pruneSuggestionRecords(db, now),
-    draftsWithoutRole: (await pruneDraftsWithoutRole(db, now)).deleted,
-    workspacePolicies: await enforceWorkspacePolicies(db, now),
+    acceptAttempts: async () => (await expireAcceptAttempts(db, now)).ended,
+    suggestionRecords: () => pruneSuggestionRecords(db, now),
+    draftsWithoutRole: async () => (await pruneDraftsWithoutRole(db, now)).deleted,
+    workspacePolicies: () => enforceWorkspacePolicies(db, now),
     // Comment retention (decision 0023): deletes for good, bounded, held to the rule in force and
     // paused after a restore of the global database until the policies are applied again. One
     // global call while no workspace of the region sets it.
-    commentRetention: await enforceCommentRetention(db, bucket, now, DEFAULT_REGION),
+    commentRetention: () => enforceCommentRetention(db, bucket, now, DEFAULT_REGION),
     // The region's events, then the global ones (members, plans, domains); with one region both
     // passes read one database, and the second finds nothing left.
-    prunedAuditEvents:
+    prunedAuditEvents: async () =>
       (await pruneAuditEvents(db, db.global, now)) +
       (await pruneAuditEvents(db.global, db.global, now)),
     // Last, with its own call and time budget, so a backlog of review requests never keeps the
     // deletions and prunes above from running.
-    approvalReviewers: (await recheckApprovalReviewers(db, now)).checked,
-  };
+    approvalReviewers: async () => (await recheckApprovalReviewers(db, now)).checked,
+  });
 }

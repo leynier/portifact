@@ -43,6 +43,63 @@ describe("scheduled maintenance", () => {
   });
 });
 
+describe("a scan that fails", () => {
+  it("is reported, and the scans after it, the other regions and the storage check still run", async () => {
+    const errors: string[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
+    const { db } = regionsFromEnv(env).get("default");
+    // An owner whose count of active artifacts is already 0: archiving one of theirs, the second
+    // scan of the run, breaks the CHECK of their usage.
+    await db.insert(schema.accountUsage).values({
+      ownerId: "u_miscounted",
+      activeArtifacts: 0,
+      monthStartedAt: NOW,
+      updatedAt: NOW,
+    });
+    await db.insert(schema.artifacts).values([
+      {
+        id: "brokenaaaa",
+        ownerId: "u_miscounted",
+        type: "site",
+        name: "Plan",
+        state: "active",
+        expiresAt: NOW - DAY,
+      },
+      { id: "purgeaaaaa", ownerId: "u_other", type: "site", name: "Plan", state: "purging" },
+    ]);
+    const { db: eu } = regionsFromEnv(env).get("eu");
+    await eu.insert(schema.artifacts).values({
+      id: "purgeeuaaa",
+      ownerId: "u_other",
+      type: "site",
+      name: "Plan",
+      state: "purging",
+    });
+
+    const result = await runScheduled(env, NOW);
+    expect(result).toMatchObject({
+      archived: "failed",
+      purged: 1,
+      accountDeletions: 0,
+      regions: { eu: { archived: 0, purged: 1 } },
+      storage: expect.anything(),
+      prunedAccessEvents: expect.any(Number),
+    });
+    expect(errors).toEqual([
+      JSON.stringify({
+        event: "maintenance_scan_failed",
+        scan: "archived",
+        region: "default",
+        error: "Error",
+      }),
+    ]);
+    error.mockRestore();
+    await env.DB.exec("DELETE FROM artifacts WHERE id = 'brokenaaaa'");
+  });
+});
+
 describe("access log retention", () => {
   const DAY_MS = 86_400_000;
 

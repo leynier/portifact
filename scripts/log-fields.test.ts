@@ -63,6 +63,10 @@ export const ALLOWED_FIELDS: Record<string, { holds: string; value: RegExp }> = 
     value: re(`errorLabel\\(${IDENT}\\)`),
   },
   region: { holds: "a region name", value: re(`region|${PATH}\\.region`) },
+  scan: {
+    holds: "a maintenance scan's name, a key of the code (scan-runner.ts)",
+    value: re("scan"),
+  },
   messageId: { holds: "a queue message's ID", value: re(`${PATH}\\.id`) },
   eventId: { holds: "Email Service's event ID", value: re(`${PATH}\\.eventId \\?\\? null`) },
   id: { holds: "an outbox row's ID", value: re(`${PATH}\\.id`) },
