@@ -126,6 +126,13 @@ jobs:
             sleep 15
           done
           exit 1
+      # The stack's migrated databases (e2e/src/state.ts). The suite looks its entry up by its own
+      # hash of the migrations, so an older restored folder can only miss, never serve a stale one.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/portifact-e2e
+          key: e2e-state-${{ hashFiles('packages/db/migrations/*.sql', 'packages/db/access-migrations/*.sql', 'e2e/wrangler.jsonc', 'e2e/src/state.ts', 'bun.lock') }}
+          restore-keys: e2e-state-
       # Chromium's network logs (e2e/src/fixtures.ts) land next to the traces, kept only on failure.
       - run: bun run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
         env:
