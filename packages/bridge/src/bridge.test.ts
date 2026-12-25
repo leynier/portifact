@@ -1,5 +1,5 @@
 import { AnchorDocument, type AnchorElement } from "@portifact/anchors";
-import type { AnnotationTarget } from "@portifact/contracts";
+import { type AnnotationTarget, isSafeSelector } from "@portifact/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Bridge,
@@ -137,6 +137,7 @@ afterEach(() => {
   bridge = undefined;
   window.getSelection()?.removeAllRanges();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   digestSpy.mockRestore();
 });
 
@@ -678,7 +679,67 @@ describe("highlights", () => {
       await settle(50);
     }
     expect(resolve).not.toHaveBeenCalled();
+    // Then once more when the layout rests, and never again on its own.
+    await settle(REDRAW_SETTLE_MS * 3);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    expect(sentOf("resolved")).toHaveLength(1);
     resolve.mockRestore();
+  });
+
+  /** A page whose changes are never reported, as if the bridge had missed them. */
+  function missEveryChange() {
+    class Silent {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("MutationObserver", Silent);
+  }
+
+  it.each<[string, () => void]>([
+    ["other text", () => ((textOf("#a") as Text).data = "Wrong text here")],
+    ["shorter text", () => ((textOf("#a") as Text).data = "F")],
+    ["a removed element", () => document.querySelector("#a")?.remove()],
+  ])(
+    "never draws a kept place that now holds %s, even if the change was missed",
+    async (_, change) => {
+      missEveryChange();
+      const resolve = await countedSearches();
+      expect(new Set(bridge?.overlay.querySelectorAll(".highlight, .element")).size).toBe(4);
+      change();
+      document.dispatchEvent(new Event("transitionend"));
+      await settle(50);
+      expect(resolve).toHaveBeenCalledTimes(4);
+      // The text is gone; "#a" still finds the element while it is there.
+      const left = document.querySelector("#a") ? 3 : 2;
+      expect(bridge?.overlay.querySelectorAll(".highlight, .element")).toHaveLength(left);
+      resolve.mockRestore();
+    },
+  );
+
+  it("finds a thread whose text appeared unnoticed once the layout rests", async () => {
+    missEveryChange();
+    start('<p id="a">Early</p><p id="b"></p>');
+    fromViewer({ type: "init" });
+    const late: AnnotationTarget = {
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: ["#c"], tagName: "p", fingerprint: "Late" },
+    };
+    fromViewer({ type: "highlights", selected: [], highlights: [{ id: "t1", target: late }] });
+    document.body.insertAdjacentHTML("beforeend", '<p id="c">Late</p>');
+    document.dispatchEvent(new Event("transitionend"));
+    await settle(50);
+    expect(bridge?.overlay.querySelector(".element")).toBeNull();
+    await settle(REDRAW_SETTLE_MS);
+    expect(bridge?.overlay.querySelector(".element")).not.toBeNull();
+  });
+
+  it("may ignore style changes because no selector can name a style", () => {
+    expect(isSafeSelector('p[name="a"]')).toBe(true);
+    expect(isSafeSelector('p[style="a"]')).toBe(false);
   });
 
   it.each<[string, () => void]>([
@@ -696,6 +757,10 @@ describe("highlights", () => {
     [
       "an ignored part",
       () => document.querySelector("#a")?.setAttribute("data-portifact-ignore", ""),
+    ],
+    [
+      "an attribute nothing reads yet",
+      () => document.querySelector("#a")?.setAttribute("data-future", ""),
     ],
     ["a class outside the body", () => document.documentElement.classList.toggle("theme")],
     ["the route", () => window.history.pushState(null, "", "/next")],

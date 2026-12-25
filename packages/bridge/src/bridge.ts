@@ -11,16 +11,18 @@ import {
   type AnchorNode,
   contentHash,
   type DomRange,
+  elementText,
   IGNORE_ATTRIBUTE,
   imagePath,
   regionBox,
+  SKIP_ATTRIBUTES,
   type TargetResolution,
 } from "@portifact/anchors";
 import {
+  ANCHOR_LIMITS,
   ANCHOR_SCHEMA_VERSION,
   type Anchor,
   AnnotationTarget,
-  STABLE_SELECTOR_ATTRIBUTES,
 } from "@portifact/contracts";
 import { bridgeEnvelope, readViewerMessage } from "./channel.ts";
 import { frameRect } from "./geometry.ts";
@@ -120,8 +122,9 @@ export function startBridge(
   let areas: HitArea[] = [];
   let picking: { hint: string } | null = null;
   let snapshot: AnchorDocument | null = null;
-  /** Where each highlight was found, until anything that can change the answer does. */
-  const found = new Map<Highlight, TargetResolution>();
+  /** Where each highlight was found and what it read there, until the page's content changes. */
+  const found = new Map<Highlight, { resolution: TargetResolution; read: string | null }>();
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
   let route = currentRoute(window.location);
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let redrawTimer: ReturnType<typeof setTimeout> | undefined;
@@ -376,15 +379,25 @@ export function startBridge(
     overlay.clearHighlights();
     drawn.clear();
     areas = [];
+    // A kept place that no longer reads the same is never drawn, whatever changed it.
+    for (const [{ target }, { resolution, read }] of found)
+      if (readAt(window, target.anchor, resolution) !== read) {
+        snapshot = null;
+        break;
+      }
     const doc = anchors();
+    const kept = found.size > 0;
     const results: HighlightResolution[] = [];
     const clips = new Set<Element>();
     const visible = visibleBoxes(window, clips);
     for (const highlight of highlights) {
       if (highlight.target.path !== config.path) continue;
-      const resolution =
-        found.get(highlight) ?? doc.resolve(highlight.target, route === undefined ? {} : { route });
-      found.set(highlight, resolution);
+      let resolution = found.get(highlight)?.resolution;
+      if (!resolution) {
+        resolution = doc.resolve(highlight.target, route === undefined ? {} : { route });
+        const read = readAt(window, highlight.target.anchor, resolution);
+        found.set(highlight, { resolution, read });
+      }
       if (resolution.confidence === "orphaned") {
         results.push({ id: highlight.id, confidence: "orphaned", reason: resolution.reason });
         continue;
@@ -418,6 +431,13 @@ export function startBridge(
     for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
     for (const el of clips) if (!watched.has(el)) resize.observe(el);
     watched = clips;
+    // Once the layout rests, the kept places are found again, so none outlives a missed change.
+    clearTimeout(recheckTimer);
+    if (kept)
+      recheckTimer = setTimeout(() => {
+        found.clear();
+        draw(true);
+      }, REDRAW_SETTLE_MS);
     if (!layoutOnly) send({ type: "resolved", results });
   };
 
@@ -522,7 +542,11 @@ export function startBridge(
     if (event.target instanceof window.Element && watched.has(event.target)) layout();
   };
   const observer = new window.MutationObserver((records) => {
-    if (records.some((r) => r.type !== "attributes" || r.attributeName === "hidden"))
+    if (
+      records.some(
+        (r) => r.type !== "attributes" || SKIP_ATTRIBUTES.includes(r.attributeName ?? ""),
+      )
+    )
       scheduleRedraw();
     if (records.some((r) => r.type === "attributes")) layout();
   });
@@ -532,7 +556,7 @@ export function startBridge(
     characterData: true,
     attributeFilter: [
       "open",
-      "hidden",
+      ...SKIP_ATTRIBUTES,
       "class",
       "style",
       "aria-expanded",
@@ -540,15 +564,16 @@ export function startBridge(
       "data-state",
     ],
   });
-  // All a resolution reads: the page's nodes and text, the attributes that leave an element out of
-  // the text, and those `isSafeSelector` lets a selector name. Records arrive before the next
-  // frame's draw, so no draw uses a place found before a change.
-  const contentObserver = new window.MutationObserver(() => found.clear());
+  // Anything but a style may change where a target is found: no selector can name `style`, and
+  // the text index does not read it. Records arrive before the next frame's draw.
+  const contentObserver = new window.MutationObserver((records) => {
+    if (records.some((r) => r.attributeName !== "style")) found.clear();
+  });
   contentObserver.observe(document, {
+    attributes: true,
     childList: true,
     subtree: true,
     characterData: true,
-    attributeFilter: ["id", "class", "hidden", IGNORE_ATTRIBUTE, ...STABLE_SELECTOR_ATTRIBUTES],
   });
   document.addEventListener("transitionend", layout, true);
   document.addEventListener("animationend", layout, true);
@@ -591,6 +616,7 @@ export function startBridge(
       generation += 1;
       clearTimeout(selectionTimer);
       clearTimeout(redrawTimer);
+      clearTimeout(recheckTimer);
       clearTimeout(rectTimer);
       clearInterval(routeTimer);
       observer.disconnect();
@@ -620,6 +646,27 @@ function domRange(range: Range): DomRange {
     start: { node: range.startContainer as unknown as AnchorNode, offset: range.startOffset },
     end: { node: range.endContainer as unknown as AnchorNode, offset: range.endOffset },
   };
+}
+
+/** What the page reads now where a target was found; null when the place is gone. */
+function readAt(window: Window, anchor: Anchor, found: TargetResolution): string | null {
+  if (found.confidence === "orphaned" || found.kind === "document") return "";
+  const { body } = window.document;
+  try {
+    if (found.kind === "element") {
+      const element = found.element as unknown as Element;
+      const matched = anchor.kind === "element" && anchor.selectors.map((s) => element.matches(s));
+      const text = elementText(found.element, ANCHOR_LIMITS.fingerprintMaxCodePoints);
+      return body.contains(element) ? `${matched} ${text}` : null;
+    }
+    const range = window.document.createRange();
+    range.setStart(found.range.start.node as unknown as Node, found.range.start.offset);
+    range.setEnd(found.range.end.node as unknown as Node, found.range.end.offset);
+    return body.contains(range.commonAncestorContainer) ? range.toString() : null;
+  } catch {
+    // The text got shorter than the offset.
+    return null;
+  }
 }
 
 /** A viewport rectangle in page coordinates, rounded to whole pixels. */
