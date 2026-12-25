@@ -20,7 +20,7 @@ type Topic = JobMessage["topic"];
 const o = schema.outbox;
 
 const CLASSIFIED: Record<Topic, "sent on" | string> = {
-  review_notice: "sent on", // one request row becomes one row per person, which writes no more
+  review_notice: "sent on", // one event becomes one row per person, which writes no more
   search_index: "sent on", // each continuation names a later file
   suggestion_carry: "sent on", // each run settles at least one group of suggestions
   change_list_check: "sent on", // each continuation starts after a later item

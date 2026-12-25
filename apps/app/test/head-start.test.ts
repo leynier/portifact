@@ -1,5 +1,5 @@
-// The head start of a job someone waits for (src/head-start.ts): accepting a suggestion and
-// publishing a draft send their own outbox row to the jobs queue after the answer, and nothing
+// The head start of a job someone waits for (src/head-start.ts): accepting a suggestion, publishing
+// a draft and asking for a review (the API and MCP) send their own outbox row to the jobs queue after the answer, and nothing
 // about the queue changes the answer.
 import { env } from "cloudflare:workers";
 import { type EditOperation, type JobMessage, Plan } from "@portifact/contracts";
@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publishSite, type TokenClient, tokenClient } from "./api-client.ts";
 import { createHarness, type Harness, ORIGIN } from "./harness.ts";
+import { callTool, connect, mcpToken } from "./mcp-helpers.ts";
 
 const db = () => regionsFromEnv(env).get("default").db;
 const OPERATION: EditOperation = {
@@ -145,5 +146,82 @@ describe("the head start of a job someone waits for", () => {
     expect(await jobs()).toContainEqual(
       expect.objectContaining({ topic: "suggestion_accept", dispatchedAt: null }),
     );
+  });
+});
+
+describe("the head start of a review request's emails", () => {
+  const reviewers = ["head-start-ana@example.test"];
+  const ask = (key?: string, body: object = { reviewers }) =>
+    call("/review/request", "POST", body, key);
+
+  /** The reviewer may read, and the owner's plan has reviews and their emails. */
+  async function reviewable(jobsQueue: Queue<JobMessage> | undefined) {
+    await setUp(jobsQueue);
+    await regionsFromEnv(env)
+      .global.insert(schema.ownerPlans)
+      .values({ ownerId: owner.userId, plan: "team", grantedBy: "test", updatedAt: Date.now() });
+    expect((await call("/access", "PATCH", { addReaders: reviewers })).status).toBe(200);
+  }
+  const notices = () =>
+    db().select().from(schema.outbox).where(eq(schema.outbox.topic, "review_notice"));
+
+  beforeEach(async () => {
+    await db().delete(schema.outbox).where(eq(schema.outbox.topic, "review_notice"));
+  });
+
+  it("sends the request's own job once from the API, not on a replay or a change", async () => {
+    await reviewable(queue);
+    const key = crypto.randomUUID();
+    expect((await ask(key)).status).toBe(201);
+    const [job] = await notices();
+    expect(sent).toEqual([{ id: job?.id, topic: "review_notice" }]);
+    expect(job).toMatchObject({ attempts: 1, dispatchedAt: expect.any(Number) });
+    expect((await ask(key)).status).toBe(201);
+    expect((await call("/review/request", "PATCH", { showStatus: true })).status).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends it from MCP too", async () => {
+    const email = `head-start-mcp-${crypto.randomUUID()}@example.test`;
+    await reviewable(queue);
+    const client = await connect(h, await mcpToken(h, email));
+    const [account] = await regionsFromEnv(env)
+      .global.select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, email));
+    await db()
+      .update(schema.artifacts)
+      .set({ ownerId: account?.id as string })
+      .where(eq(schema.artifacts.id, artifactId));
+    await regionsFromEnv(env)
+      .global.insert(schema.ownerPlans)
+      .values({
+        ownerId: account?.id as string,
+        plan: "team",
+        grantedBy: "test",
+        updatedAt: Date.now(),
+      });
+    const asked = await callTool(client, "request_review", { artifactId, reviewers });
+    expect(asked.isError, JSON.stringify(asked.content)).toBeFalsy();
+    const [job] = await notices();
+    expect(sent).toEqual([{ id: job?.id, topic: "review_notice" }]);
+  });
+
+  it("sends nothing for a refused request", async () => {
+    await reviewable(queue);
+    expect((await ask(undefined, { reviewers: ["stranger@example.test"] })).ok).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["the queue refuses it", queue],
+    ["the binding is missing", undefined],
+  ])("answers the same and leaves the job to the relay when %s", async (_, jobsQueue) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    accept = () => Promise.reject(new Error("queue unavailable"));
+    await reviewable(jobsQueue);
+    expect((await ask()).status).toBe(201);
+    expect(await notices()).toMatchObject([{ dispatchedAt: null, attempts: 0 }]);
+    log.mockRestore();
   });
 });

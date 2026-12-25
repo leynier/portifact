@@ -264,6 +264,12 @@ export function acceptanceJobOf(
   return sql`${o.topic} = ${topic} and ${o.subject} = ${artifactId} and json_extract(${o.payload}, '$.attemptId') = ${attemptId}`;
 }
 
+/** The job that emails the reviewers a new review request named, for `relayNow`. */
+export function reviewRequestJobOf(requestId: string): SQL {
+  const o = schema.outbox;
+  return sql`${o.topic} = 'review_notice' and ${o.subject} = ${requestId}`;
+}
+
 /** A row's message, which names its region unless it is the default one. */
 const messageOf = (row: Pick<JobMessage, "id" | "topic">, region: Region): JobMessage =>
   region === "default" ? { id: row.id, topic: row.topic } : { ...row, region };
