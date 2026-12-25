@@ -99,7 +99,7 @@ import { type DeletionRegions, processWorkspaceDeletions, singleRegion } from ".
 
 const DEFAULT_BATCH = 50;
 /** In the statement's text: D1 binds numbers as reals, and the division must be an integer's. */
-const KEYS_PER_JOB = sql.raw(String(DELETE_OBJECTS_KEYS_MAX));
+export const KEYS_PER_JOB = sql.raw(String(DELETE_OBJECTS_KEYS_MAX));
 
 export interface JobResult {
   processed: number;

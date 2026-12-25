@@ -642,6 +642,22 @@ Each region's bucket is reconciled against that region's database, with its find
 
 A finding disappears once a later pass sees the key fine again or no longer sees it at all, and any finding no pass has seen for 90 days (`STALE_FINDING_DAYS`) is deleted by `pruneStaleFindings` (a pass that still sees the problem records it again). A full pass takes `rows / 50` and `objects / 100` runs of 15 minutes.
 
+### Pages that lost a file in a move
+
+From v0.25.0 until the release with this section, moving an artifact into a space where an upload had announced one of its files, and had not sent it, kept the announced row and deleted the stored copy. The page then answers an error for that file. The reconciliation does not show it, because it checks only `verified` rows and these are still `pending`. This read-only query does, in each region's database (`portifact-control`, `portifact-control-eu`):
+
+```sql
+select a.id as artifact, a.owner_id as owner, v.number as version, v.id = a.current_version_id as current, vf.path, o.r2_key, o.size
+from objects o
+join version_files vf on vf.owner_id = o.owner_id and vf.sha256 = o.sha256
+join versions v on v.id = vf.version_id and v.state = 'committed'
+join artifacts a on a.id = v.artifact_id
+where o.state = 'pending'
+order by a.id, v.number;
+```
+
+A committed version never names a `pending` file otherwise, so every row is a page to look at. Then ask storage for its `r2_key`, for example `npx wrangler r2 object get portifact-artifacts/<r2_key> --remote --file /tmp/found` (`portifact-artifacts-eu` with `--jurisdiction eu` for the EU region). If it is there, the upload did send the file: the page works, and only the owner's counted storage is short by it. If it is not, no copy is left in Portifact, and the owner has to publish the file again. Publishing the same file to any artifact of that space repairs every version there that names it.
+
 ## History retention
 
 Records that outlive what they describe are pruned by every region's maintenance run (`packages/services/src/history-retention.ts`, rules in `packages/domain/src/history.ts`), each statement bounded per run:
