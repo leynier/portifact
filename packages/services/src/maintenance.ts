@@ -70,7 +70,7 @@ import {
 } from "./plans.ts";
 import { closeUploadSession } from "./publish.ts";
 import { pruneReadSessions } from "./read-access.ts";
-import { previousPrunableSql } from "./retention.ts";
+import { previousPrunableChoiceSql, previousPrunableSql } from "./retention.ts";
 import { pruneReviewSessions } from "./review-access.ts";
 import { pruneDirectoryUsers } from "./scim.ts";
 import { jsonValues, ownerOfRegion } from "./shapes.ts";
@@ -308,7 +308,7 @@ async function pruneOneDatabase(
       .select({ id: v.id, ownerId: a.ownerId })
       .from(v)
       .innerJoin(a, eq(a.id, v.artifactId))
-      .where(and(previousPrunableSql(free, now), noPlan(sql`${a.ownerId}`)))
+      .where(and(previousPrunableChoiceSql(free, now), noPlan(sql`${a.ownerId}`)))
       .limit(limit - victims.length);
     for (const row of rows) {
       victims.push({
@@ -357,7 +357,7 @@ async function pruneOneDatabase(
         .select({ id: v.id })
         .from(v)
         .innerJoin(a, eq(a.id, v.artifactId))
-        .where(and(eq(a.ownerId, plan.ownerId), prunable))
+        .where(and(eq(a.ownerId, plan.ownerId), previousPrunableChoiceSql(retention, now)))
         .limit(wanted);
       const samePlan = sql`exists (select 1 from ${p} where ${p.ownerId} = ${plan.ownerId} and ${p.updatedAt} = ${plan.updatedAt})`;
       for (const row of rows) victims.push({ id: row.id, guard: sql`${prunable} and ${samePlan}` });
@@ -470,7 +470,7 @@ async function pruneSeparateRegion(
         .select({ id: v.id, ownerId: a.ownerId })
         .from(v)
         .innerJoin(a, eq(a.id, v.artifactId))
-        .where(and(free, gt(v.id, cursor)))
+        .where(and(previousPrunableChoiceSql(freeRetention, now), gt(v.id, cursor)))
         .orderBy(asc(v.id))
         .limit(freeCaps.pageSize);
       const plans = await plansOf(db.global, [...new Set(rows.map((row) => row.ownerId))]);
@@ -527,7 +527,12 @@ async function pruneSeparateRegion(
           .select({ id: v.id, ownerId: a.ownerId })
           .from(v)
           .innerJoin(a, eq(a.id, v.artifactId))
-          .where(and(prunable, sql`${a.ownerId} in ${jsonValues(group.owners)}`))
+          .where(
+            and(
+              previousPrunableChoiceSql(group.retention, now),
+              sql`${a.ownerId} in ${jsonValues(group.owners)}`,
+            ),
+          )
           .orderBy(asc(v.id))
           .limit(wanted);
         for (const row of rows) {
