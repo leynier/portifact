@@ -311,6 +311,16 @@ describe("publishing through the API", () => {
     expect((await c.call(`/api/v1/artifacts/${prepared.artifactId}`)).status).toBe(404);
   });
 
+  it("publishes a site with more files than D1 binds parameters", async () => {
+    const h = createHarness();
+    const c = await client(h, "many-files@example.test");
+    const files = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [i ? `p/${i}.html` : "index.html", `<p>${i}</p>`]),
+    );
+    const { prepared } = await publish(c, files);
+    expect(prepared.uploads).toHaveLength(120);
+  });
+
   it("publishes a new version on the current base and refuses a stale base", async () => {
     const h = createHarness();
     const c = await client(h, "versions@example.test");

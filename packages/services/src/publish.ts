@@ -53,6 +53,7 @@ import {
 } from "./multipart.ts";
 import { hex, objectKey } from "./objects.ts";
 import { ownerEntitlements, ownerPlanRecord } from "./plans.ts";
+import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 import { suggestionVersionJobs } from "./suggestion-versions.ts";
 import { markWebhookEvent } from "./webhook-activity.ts";
 
@@ -485,16 +486,22 @@ export async function preparePublish(
           .reduce((sum, file) => sum + file.size, 0),
         createdAt: input.now,
       }),
-      db.insert(schema.versionFiles).values(
-        manifest.value.map((file) => ({
-          versionId,
-          kind: file.kind,
-          path: file.path,
-          ownerId,
-          sha256: file.sha256,
-          size: file.size,
-          contentType: file.contentType,
-        })),
+      // Files, objects and multipart uploads go as JSON: a version may hold far more of them than
+      // D1 binds parameters. Every select lists the table's columns in schema order.
+      ...jsonRows(
+        manifest.value.map((file) => [
+          file.kind,
+          file.path,
+          file.sha256,
+          file.size,
+          file.contentType,
+        ]),
+      ).map((rows) =>
+        db
+          .insert(schema.versionFiles)
+          .select(
+            sql`select ${versionId}, ${jsonColumn(0)}, ${jsonColumn(1)}, ${ownerId}, ${jsonColumn(2)}, ${jsonColumn(3)}, ${jsonColumn(4)} from ${rows}`,
+          ),
       ),
       ...(input.sourceOrigin
         ? [
@@ -507,22 +514,15 @@ export async function preparePublish(
             }),
           ]
         : []),
-      ...(uploads.length > 0
-        ? [
-            db
-              .insert(schema.objects)
-              .values(
-                uploads.map((upload) => ({
-                  ownerId,
-                  sha256: upload.sha256,
-                  size: upload.size,
-                  r2Key: upload.r2Key,
-                  createdAt: input.now,
-                })),
-              )
-              .onConflictDoNothing(),
-          ]
-        : []),
+      ...jsonRows(uploads.map((upload) => [upload.sha256, upload.size, upload.r2Key])).map((rows) =>
+        db
+          .insert(schema.objects)
+          // `where true` keeps SQLite from reading the conflict clause as a join.
+          .select(
+            sql`select ${ownerId}, ${jsonColumn(0)}, ${jsonColumn(1)}, ${jsonColumn(2)}, 'pending', ${input.now} from ${rows} where true`,
+          )
+          .onConflictDoNothing(),
+      ),
       db.insert(schema.uploadSessions).values({
         id: sessionId,
         ownerId,
@@ -535,9 +535,21 @@ export async function preparePublish(
         expiresAt,
         createdAt: input.now,
       }),
-      ...(multipartRows.length > 0
-        ? [db.insert(schema.multipartUploads).values(multipartRows)]
-        : []),
+      ...jsonRows(
+        multipartRows.map((row) => [
+          row.sha256,
+          row.r2Key,
+          row.uploadId,
+          row.partSize,
+          row.partCount,
+        ]),
+      ).map((rows) =>
+        db
+          .insert(schema.multipartUploads)
+          .select(
+            sql`select ${sessionId}, ${jsonColumn(0)}, ${ownerId}, ${jsonColumn(1)}, ${jsonColumn(2)}, ${jsonColumn(3)}, ${jsonColumn(4)}, ${input.now} from ${rows}`,
+          ),
+      ),
     ]);
   } catch (error) {
     if (multipart) await abortOpened(multipart.bucket, multipartRows);
@@ -935,7 +947,7 @@ export async function commitPublish(
             .where(
               and(
                 eq(schema.objects.ownerId, ownerId),
-                inArray(schema.objects.sha256, verified),
+                sql`${schema.objects.sha256} in ${jsonValues(verified)}`,
                 switched,
               ),
             ),
