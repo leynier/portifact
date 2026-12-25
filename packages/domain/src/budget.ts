@@ -319,6 +319,30 @@ export function admissionReached(metrics: PlatformMetrics): AdmissionMetric[] {
 export type BudgetAlertKind =
   "spend_25" | "spend_50" | "spend_75" | "spend_100" | `admission_${AdmissionMetric}`;
 
+/** A maintenance scan that failed, as an alert's kind names it: its region, name and UTC day. */
+export interface FailedScan {
+  region: string;
+  scan: string;
+}
+
+const SCAN_FAILED = "scan_failed";
+
+/**
+ * The alert of a failed maintenance scan. It is kept beside the budget's, whose run emails the
+ * operator, and its kind holds the day: a scan that stays broken says so once a day instead of
+ * once a cycle, and one passing failure never uses up the month's only alert.
+ */
+export function scanAlertKind(failed: FailedScan, now: number): string {
+  const day = new Date(now).toISOString().slice(0, 10);
+  return [SCAN_FAILED, failed.region, failed.scan, day].join(":");
+}
+
+/** The scan an alert is about, or null for the budget's own alerts. */
+export function scanOfAlert(kind: string): FailedScan | null {
+  const [prefix, region, scan] = kind.split(":");
+  return prefix === SCAN_FAILED && region && scan ? { region, scan } : null;
+}
+
 export interface BudgetAssessment {
   cycleStart: number;
   projectedUsd: number;

@@ -564,6 +564,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   // Grace emails (decision 0022, third delivery): the hold's start and end are already events, and
   // scheduling or sending an email changes nothing an owner has.
   "scheduleGraceNotices",
+  // While the emails cannot be scheduled it only puts off what the system would let go.
+  "scheduleGraceNoticesOrHold",
   "sendGraceNotice",
   // The regional half of a plan change (decision 0005): the change's `plan.granted` or
   // `plan.removed` was recorded with its global half.
@@ -589,6 +591,7 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "releaseOwnerDomains",
   "reconcileStorage",
   "recordBudgetMeasurement",
+  "recordScanAlerts",
   "markBudgetAlertsNotified",
   "measurePlatformUsage",
   "recordEmailEvent",

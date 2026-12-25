@@ -7,6 +7,8 @@ import {
 } from "@portifact/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  GRACE_WAIT_LEFT_MS,
+  graceHoldsAwaitingNotice,
   graceNoticeCheck,
   graceNoticeDue,
   graceNoticeMoment,
@@ -15,7 +17,7 @@ import {
   planGraceNotices,
   readGraceNotices,
 } from "./plan-grace-notices.ts";
-import { graceForecastSteps, graceHoldEndDrops } from "./plans.ts";
+import { graceForecastSteps, graceHoldEndDrops, readGrace } from "./plans.ts";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 11, 12);
@@ -415,5 +417,56 @@ describe("holds another hold covers past their end", () => {
     const a = teamHold(NOW - 10 * DAY);
     const b = slot(NOW);
     expect(graceNoticeDue(record([a, b]), NOW + MINUTE)?.slot).toEqual(a);
+  });
+});
+
+describe("holds that wait for their last warning", () => {
+  /** A hold with `left` until its end at NOW. */
+  const ending = (left: number) => slot(NOW + left - PLAN_GRACE_MS);
+
+  it("ends three days from now instead, with the same length, so it still reads", () => {
+    const held = ending(DAY);
+    const moved = graceHoldsAwaitingNotice(record([held]), NOW);
+    expect(moved).toEqual([slot(NOW + 3 * DAY - PLAN_GRACE_MS)]);
+    expect(readGrace(record(moved)).unreadable).toBe(false);
+    // The next scan that works announces it: the earlier emails named another date.
+    const told = record(moved, [mark(held, "two_weeks")]);
+    expect(graceNoticeDue(told, NOW + MINUTE)).toMatchObject({
+      moment: "three_days",
+      slot: { until: NOW + 3 * DAY },
+    });
+  });
+
+  it("starts exactly at the time left and stops at the end", () => {
+    expect(graceHoldsAwaitingNotice(record([ending(GRACE_WAIT_LEFT_MS)]), NOW)).not.toBeNull();
+    expect(graceHoldsAwaitingNotice(record([ending(GRACE_WAIT_LEFT_MS + 1)]), NOW)).toBeNull();
+    expect(graceHoldsAwaitingNotice(record([ending(1)]), NOW)).not.toBeNull();
+    expect(graceHoldsAwaitingNotice(record([ending(0)]), NOW)).toBeNull();
+  });
+
+  it("is not for a hold already warned about, only for its own dates", () => {
+    const held = ending(DAY);
+    const last = mark(held, "three_days");
+    expect(graceHoldsAwaitingNotice(record([held], [last]), NOW)).toBeNull();
+    const other = { ...last, until: last.until - 1 };
+    expect(graceHoldsAwaitingNotice(record([held], [other]), NOW)).not.toBeNull();
+    expect(graceHoldsAwaitingNotice(record([held], [mark(held, "start")]), NOW)).not.toBeNull();
+  });
+
+  it("is not for a hold whose end lets nothing go, nor for a grace that cannot be read", () => {
+    const covered = [ending(DAY), teamHold(NOW)];
+    expect(graceHoldsAwaitingNotice(record(covered), NOW)).toBeNull();
+    expect(graceHoldsAwaitingNotice(record("not json"), NOW)).toBeNull();
+    expect(graceHoldsAwaitingNotice(record(null), NOW)).toBeNull();
+  });
+
+  it("moves only the hold that waits", () => {
+    const later = teamHold(NOW - 50 * DAY);
+    const pro = { ...ending(DAY), limits: { ...ending(DAY).limits, archiveMonths: 24 } };
+    const team = { ...teamHold(NOW + DAY - PLAN_GRACE_MS) };
+    const moved = graceHoldsAwaitingNotice(record([team, slot(NOW - 50 * DAY)]), NOW);
+    expect(moved?.map((held) => held.until)).toEqual([NOW + 3 * DAY, NOW + 10 * DAY]);
+    // Here the longer hold keeps at least as much, so nothing goes at the first one's end.
+    expect(graceHoldsAwaitingNotice(record([pro, later]), NOW)).toBeNull();
   });
 });

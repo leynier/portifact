@@ -104,6 +104,15 @@ The maintainer's decision: the owner's people are told by email at three moments
 - **Audit.** Sending is not an audit event: the hold's start and end already are, and an email changes nothing an owner has. `scheduleGraceNotices` and `sendGraceNotice` are `NOT_RECORDED` in `audit-coverage.test.ts` with that reason.
 - **Costs.** No request path reads or writes more. The scan is one call per region and run when nothing is due (the cursor and the first page in one batch), plus one batch per owner it schedules (two writes with a separate regional database, and a third to withdraw a losing job); pinned in `scan-costs.test.ts`.
 
+### Addendum of 2026-12-25: no deletion without its last warning
+
+Since a failed scan no longer stops the maintenance run (`runScans`), the scan of the grace emails could stay broken while the prunes after it went on: a hold ended on its date and what it kept was deleted with nobody warned. Before, the failure stopped the later scans, but not `pruneVersions`, which runs earlier.
+
+- **The hold waits.** Every deletion after a plan reads its date from the hold, so the wait is a new date there and not a check in each prune. When `scheduleGraceNotices` throws, `scheduleGraceNoticesOrHold` moves each hold of the region with two days or less left (`GRACE_WAIT_LEFT_MS`), whose end lets something go (`graceHoldEndDrops`) and whose `three_days` email was never scheduled, to end three days from now (`graceHoldsAwaitingNotice`), then lets the failure be the scan's. While the scan is broken that is one write a day per such owner. Access log rows carry their own date, so an `owner_retention` job goes with the move: in one batch with one database; with a separate regional one the job first, available two minutes later, since it computes from the plan as it is then.
+- **`from` moves too.** A stored hold may last at most `PLAN_GRACE_MS`, and one that is longer does not read, in the previous release either. Both dates move by the same time, so no schema changes and a rollback reads it. Its marks name the old dates, so the next scan that works sends the `three_days` email with the date the data really goes.
+- **It does not depend on the failed query.** It selects by the hold's end alone, and an owner whose hold cannot be moved is logged and skipped.
+- **Not covered.** A Worker that does not run at all moves nothing and deletes nothing, and the first run after more than two days of silence can end a hold that came due meanwhile. A natural expiry is announced only once `maintainPlanGraces` stored it; that scan broken for the whole 60 days would end it unannounced. Both show as alerts or missing runs long before. The move is not an audit event: `plan.grace_ended` names the final date.
+
 ## Alternatives rejected
 
 - **Columns for the previous plan, seats and overrides.** One previous plan cannot keep two drops with their own ends, and a lowering during a grace would have to either extend the first hold or cut it. A list of holds keeps each exact.

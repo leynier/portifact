@@ -8,6 +8,7 @@ import {
   logEvent,
   logSummary,
   type PlatformMetrics,
+  scanOfAlert,
 } from "@portifact/domain";
 import { budgetAlertEmail } from "@portifact/emails";
 import {
@@ -65,12 +66,26 @@ export interface BudgetRunResult {
   notified: number;
 }
 
-/** The alert email (packages/emails): what was crossed, what protection applies and how to look closer. */
+/**
+ * The alert email (packages/emails): what was crossed, what protection applies, which maintenance
+ * scans failed and how to look closer.
+ */
 export function alertEmail(
   alerts: BudgetAlert[],
   result: { projectedUsd: number; level: string; actions: string[] },
 ): BudgetEmail {
-  return budgetAlertEmail({ alerts, ...result });
+  const failedScans = alerts.flatMap((alert) => {
+    const failed = scanOfAlert(alert.kind);
+    return failed ? [{ ...failed, at: alert.createdAt }] : [];
+  });
+  const crossed = alerts.filter((alert) => scanOfAlert(alert.kind) === null);
+  return budgetAlertEmail({
+    alerts: crossed,
+    projectedUsd: result.projectedUsd,
+    level: result.level,
+    actions: result.actions,
+    failedScans,
+  });
 }
 
 /** One budget run. Analytics failures fall back to D1 and carried-forward counters. */

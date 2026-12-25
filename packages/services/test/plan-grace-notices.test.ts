@@ -21,9 +21,14 @@ import {
   regionsFromEnv,
   schema,
 } from "@portifact/db";
-import { graceNoticeDue, NOTICE_EMAILS_PER_CYCLE } from "@portifact/domain";
+import {
+  graceNoticeDue,
+  NOTICE_EMAILS_PER_CYCLE,
+  type OwnerPlanRecord,
+  readGrace,
+} from "@portifact/domain";
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestAccountDeletion } from "../src/account-data.ts";
 import {
   emailsSentInCycle,
@@ -32,7 +37,7 @@ import {
   recordEmailsSent,
   suppressEmail,
 } from "../src/email.ts";
-import { runMaintenance, runRegionalMaintenance } from "../src/maintenance.ts";
+import { pruneVersions, runMaintenance, runRegionalMaintenance } from "../src/maintenance.ts";
 import { runJob } from "../src/outbox.ts";
 import {
   GRACE_NOTICE_CAPACITY_RETRY_MS,
@@ -41,10 +46,17 @@ import {
   GRACE_NOTICE_OWNERS_PER_RUN,
   type GraceNotifier,
   scheduleGraceNotices,
+  scheduleGraceNoticesOrHold,
 } from "../src/plan-grace-notices.ts";
-import { applyOwnerPlans, exportOwnerPlans, removeOwnerPlan, setOwnerPlan } from "../src/plans.ts";
+import {
+  applyOwnerPlans,
+  exportOwnerPlans,
+  maintainPlanGraces,
+  removeOwnerPlan,
+  setOwnerPlan,
+} from "../src/plans.ts";
 import { createWorkspace } from "../src/workspaces.ts";
-import { DAY, db, MINUTE, NOW, racing, session, user, value } from "./fixtures.ts";
+import { DAY, db, MINUTE, NOW, publishSite, racing, session, user, value } from "./fixtures.ts";
 import { raceGlobalBeforeFirstWrite } from "./race.ts";
 
 const regions = () => regionsFromEnv(env);
@@ -752,36 +764,37 @@ describe("sendGraceNotice", () => {
   });
 });
 
-describe("an EU workspace's grace emails (separate regional database)", () => {
-  async function euWorkspace() {
-    const admin = await user("Admin");
-    const created = value(
-      await createWorkspace(regions().global, {
-        slug: `eu-${crypto.randomUUID().slice(0, 8)}`,
-        name: "EU team",
-        adminUserId: admin.id,
-        now: NOW,
-        region: "eu",
-      }),
-    );
-    value(
-      await setOwnerPlan(eu().db, {
-        ownerId: created.id,
-        plan: "team",
-        seats: 2,
-        validUntil: null,
-        overrides: null,
-        grantedBy: "operator",
-        note: null,
-        now: NOW - DAY,
-      }),
-    );
-    value(await removeOwnerPlan(eu().db, { ownerId: created.id, now: NOW }));
-    return { admin, ws: created };
-  }
+/** An EU workspace that lost its Team plan at NOW, with its admin. */
+async function euWorkspaceOf() {
+  const admin = await user("Admin");
+  const created = value(
+    await createWorkspace(regions().global, {
+      slug: `eu-${crypto.randomUUID().slice(0, 8)}`,
+      name: "EU team",
+      adminUserId: admin.id,
+      now: NOW,
+      region: "eu",
+    }),
+  );
+  value(
+    await setOwnerPlan(eu().db, {
+      ownerId: created.id,
+      plan: "team",
+      seats: 2,
+      validUntil: null,
+      overrides: null,
+      grantedBy: "operator",
+      note: null,
+      now: NOW - DAY,
+    }),
+  );
+  value(await removeOwnerPlan(eu().db, { ownerId: created.id, now: NOW }));
+  return { admin, ws: created };
+}
 
+describe("an EU workspace's grace emails (separate regional database)", () => {
   it("is scheduled by the EU region's maintenance only, in the EU outbox, and sent from it", async () => {
-    const { admin, ws } = await euWorkspace();
+    const { admin, ws } = await euWorkspaceOf();
     expect(await scheduleGraceNotices(db(), NOW + MINUTE)).toEqual({ scheduled: 0 });
     const summary = await runRegionalMaintenance(eu().db, env.ARTIFACTS_EU, NOW + MINUTE, "eu");
     expect(summary.graceNotices).toBe(1);
@@ -803,7 +816,7 @@ describe("an EU workspace's grace emails (separate regional database)", () => {
   });
 
   it("writes one job when two scans run at once: the mark first, the job only after it", async () => {
-    const { ws } = await euWorkspace();
+    const { ws } = await euWorkspaceOf();
     let inner: { scheduled: number } | null = null;
     const raced = regionalDb(
       env.DB_EU,
@@ -1230,5 +1243,167 @@ describe("the second review's cases", () => {
     value(await removeOwnerPlan(db(), { ownerId: owner.id, now: NOW }));
     // Only the Team hold: the Pro one ended when Team was granted (decision 0022).
     expect(JSON.parse((await planRow(owner.id))?.grace ?? "[]")).toHaveLength(1);
+  });
+});
+
+describe("a hold whose last warning cannot be scheduled", () => {
+  /** The default region with every attempt to schedule a grace email failing. */
+  const broken = () =>
+    regionsFromEnv({
+      ...env,
+      DB: failing(env.DB, /'plan_grace_notice'/, Number.POSITIVE_INFINITY),
+    }).get("default").db;
+  const holdOf = async (ownerId: string) => {
+    const row = await planRow(ownerId);
+    return (JSON.parse(row?.grace ?? "[]") as GraceSlot[])[0];
+  };
+  const retentionJobs = (ownerId: string, database = db()) =>
+    database
+      .select()
+      .from(schema.outbox)
+      .where(and(eq(schema.outbox.topic, "owner_retention"), eq(schema.outbox.subject, ownerId)));
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps what it holds until the warning went out, and lets it go three days later", async () => {
+    quiet();
+    const owner = await removedPro();
+    const first = await publishSite(owner.id, { "index.html": "one" }, NOW);
+    await publishSite(owner.id, { "index.html": "two" }, NOW + MINUTE, first);
+    const kept = async () =>
+      (
+        await db()
+          .select({ id: schema.versions.id })
+          .from(schema.versions)
+          .where(eq(schema.versions.id, first.versionId))
+      ).length === 1;
+
+    // The scans that end holds, announce them and prune, as the maintenance runs them.
+    const scans = async (handle: ReturnType<typeof db>, at: number) => {
+      await maintainPlanGraces(handle.global, at);
+      const announced = await scheduleGraceNoticesOrHold(handle, at).catch(() => "failed" as const);
+      return { announced, pruned: (await pruneVersions(handle, env.ARTIFACTS, at)).processed };
+    };
+    // The scan of the grace emails fails from before the last three days until after the date the
+    // person was told, and everything else runs.
+    for (let day = 56; day <= 63; day += 1) {
+      expect(await scans(broken(), NOW + day * DAY)).toEqual({ announced: "failed", pruned: 0 });
+    }
+    expect(await kept()).toBe(true);
+    expect(await jobsFor(owner.id)).toHaveLength(0);
+
+    // The scan works again: the last warning goes out, with the date the data really goes.
+    const healed = NOW + 63 * DAY + MINUTE;
+    expect(await scans(db(), healed)).toMatchObject({ pruned: 0 });
+    const job = await onlyJob(owner.id);
+    const { graceNotifier, sent } = fakeNotifier();
+    expect(await run(job, healed + MINUTE, graceNotifier)).toBe("done");
+    const until = sent[0]?.until ?? 0;
+    expect(sent[0]?.moment).toBe("three_days");
+    expect(until - healed).toBeGreaterThanOrEqual(2 * DAY - MINUTE);
+    expect(until - healed).toBeLessThanOrEqual(3 * DAY);
+
+    await scans(db(), until - MINUTE);
+    expect(await kept()).toBe(true);
+    await scans(db(), until + MINUTE);
+    expect(await kept()).toBe(false);
+  });
+
+  it("waits in the maintenance run too, which still reports the scan as failed", async () => {
+    quiet();
+    const owner = await user();
+    const until = NOW + DAY;
+    await holding(owner.id, [slot(until - PLAN_GRACE_MS, until)]);
+    const summary = await runMaintenance(broken(), env.ARTIFACTS, NOW);
+    expect(summary.graceNotices).toBe("failed");
+    expect((await holdOf(owner.id))?.until).toBe(NOW + 3 * DAY);
+  });
+
+  it("moves the whole hold, so it still reads, with the access log's own dates", async () => {
+    quiet();
+    const owner = await user();
+    const until = NOW + DAY;
+    await holding(owner.id, [slot(until - PLAN_GRACE_MS, until)]);
+    await expect(scheduleGraceNoticesOrHold(broken(), NOW)).rejects.toThrow();
+    const moved = NOW + 3 * DAY;
+    expect(await holdOf(owner.id)).toEqual(slot(moved - PLAN_GRACE_MS, moved));
+    expect(readGrace({ ...((await planRow(owner.id)) as OwnerPlanRecord) }).unreadable).toBe(false);
+    expect(await retentionJobs(owner.id)).toHaveLength(1);
+    // Until it is close again, the next failures write nothing.
+    await expect(scheduleGraceNoticesOrHold(broken(), NOW + 15 * MINUTE)).rejects.toThrow();
+    expect(await holdOf(owner.id)).toEqual(slot(moved - PLAN_GRACE_MS, moved));
+    expect(await retentionJobs(owner.id)).toHaveLength(1);
+  });
+
+  it("leaves holds that need no wait as they are", async () => {
+    quiet();
+    const until = NOW + DAY;
+    const ending = slot(until - PLAN_GRACE_MS, until);
+    const told = await user();
+    const mark = { from: ending.from, until, moment: "three_days" as const, claim: "c" };
+    await holding(told.id, [ending], [mark]);
+    const far = await user();
+    const later = slot(NOW - 50 * DAY);
+    await holding(far.id, [later]);
+    // Its end lets nothing go: the plan granted again keeps as much.
+    const covered = await user();
+    await holding(covered.id, [ending]);
+    await regions()
+      .global.update(schema.ownerPlans)
+      .set({ plan: "pro" })
+      .where(eq(schema.ownerPlans.ownerId, covered.id));
+    const unreadable = await user();
+    await holding(unreadable.id, `[{"until":${until}}]`);
+    const due = await user();
+    await holding(due.id, [ending]);
+    await expect(scheduleGraceNoticesOrHold(broken(), NOW)).rejects.toThrow();
+    expect(await holdOf(told.id)).toEqual(ending);
+    expect(await holdOf(far.id)).toEqual(later);
+    expect(await holdOf(covered.id)).toEqual(ending);
+    expect((await planRow(unreadable.id))?.grace).toBe(`[{"until":${until}}]`);
+    expect((await holdOf(due.id))?.until).toBe(NOW + 3 * DAY);
+  });
+
+  it("changes nothing while the scan works", async () => {
+    const owner = await user();
+    const until = NOW + DAY;
+    await holding(owner.id, [slot(until - PLAN_GRACE_MS, until)]);
+    expect(await scheduleGraceNoticesOrHold(db(), NOW)).toEqual({ scheduled: 1 });
+    expect((await holdOf(owner.id))?.until).toBe(until);
+  });
+
+  it("goes on past an owner whose hold cannot be moved, and never hides the scan's error", async () => {
+    const errors = quiet();
+    const until = NOW + DAY;
+    const owners = [await user(), await user()].map((owner) => owner.id).sort();
+    for (const id of owners) await holding(id, [slot(until - PLAN_GRACE_MS, until)]);
+    const twice = failing(
+      failing(env.DB, /'plan_grace_notice'/, Number.POSITIVE_INFINITY),
+      /'owner_retention'/,
+      1,
+    );
+    const handle = regionsFromEnv({ ...env, DB: twice }).get("default").db;
+    await expect(scheduleGraceNoticesOrHold(handle, NOW)).rejects.toThrow("worker died");
+    const ends = await Promise.all(owners.map(async (id) => (await holdOf(id))?.until));
+    expect(ends.sort()).toEqual([until, NOW + 3 * DAY]);
+    expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)).event)).toContain(
+      "plan_grace_hold_failed",
+    );
+  });
+
+  it("moves an EU workspace's hold, with its retention job in the EU outbox", async () => {
+    quiet();
+    const { ws } = await euWorkspaceOf();
+    const until = NOW + DAY;
+    await holding(ws.id, [teamSlot(until - PLAN_GRACE_MS, until)]);
+    await eu().db.delete(schema.outbox);
+    const dead = regionsFromEnv({
+      ...env,
+      DB_EU: failing(env.DB_EU, /insert into "outbox"/, 1),
+    }).get("eu").db;
+    await expect(scheduleGraceNoticesOrHold(dead, NOW, "eu")).rejects.toThrow();
+    expect((await holdOf(ws.id))?.until).toBe(NOW + 3 * DAY);
+    expect(await retentionJobs(ws.id, eu().db)).toHaveLength(1);
+    expect(await retentionJobs(ws.id)).toHaveLength(0);
   });
 });

@@ -147,6 +147,38 @@ export function graceNoticeDue(
   return plan.notice === null ? null : { ...plan.notice, marks: plan.marks };
 }
 
+/** A hold with this much left or less waits for its last warning while none can be scheduled. */
+export const GRACE_WAIT_LEFT_MS = 2 * 86_400_000;
+
+/**
+ * The stored holds after making the ones about to end wait for their last warning, or null when
+ * none has to: a running hold with `GRACE_WAIT_LEFT_MS` or less left, whose end lets something go
+ * and whose `three_days` email was never scheduled, ends three days from `now` instead. Its start
+ * moves by the same time, so it stays within the length a stored hold may have (a longer one
+ * would not read, in the release before this one either). Its marks name the old dates, so the
+ * next scan that works announces it, with the date it really ends. An unreadable grace needs
+ * nothing: it holds everything until the operator changes it.
+ */
+export function graceHoldsAwaitingNotice(
+  record: GraceNoticeRecord,
+  now: number,
+): GraceSlot[] | null {
+  const { slots, unreadable } = readGrace(record);
+  if (unreadable) return null;
+  const marks = readGraceNotices(record.graceNotices);
+  let waits = false;
+  const next = slots.map((slot) => {
+    if (slot.until <= now || slot.until - now > GRACE_WAIT_LEFT_MS) return slot;
+    const mark = marks.find((told) => sameHold(told, slot));
+    if (mark?.moment === "three_days" && mark.covered === undefined) return slot;
+    if (!graceHoldEndDrops(record, slot)) return slot;
+    waits = true;
+    const moved = now + GRACE_NOTICE_LEAD_MS.three_days - slot.until;
+    return { ...slot, from: slot.from + moved, until: slot.until + moved };
+  });
+  return waits ? next : null;
+}
+
 /** What a `plan_grace_notice` job does when it runs (`graceNoticeCheck`). */
 export type GraceNoticeCheck =
   { status: "send"; slot: GraceSlot } | { status: "wait" } | { status: "moot" };

@@ -167,6 +167,19 @@ export function previews(): Preview[] {
       }),
     },
     {
+      name: "budget-alert-failed-scans",
+      email: budgetAlertEmail({
+        alerts: [],
+        projectedUsd: 12,
+        level: "none",
+        actions: [],
+        failedScans: [
+          { scan: "shareLinks", region: "default", at: CREATED_AT },
+          { scan: "graceNotices", region: "eu", at: CREATED_AT },
+        ],
+      }),
+    },
+    {
       name: "budget-alert-no-protection",
       email: budgetAlertEmail({
         alerts: [{ kind: "spend_25", projectedUsd: 25, createdAt: CREATED_AT }],

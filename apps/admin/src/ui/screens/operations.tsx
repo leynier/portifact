@@ -108,7 +108,9 @@ export function BudgetPanel({ budget }: { budget: AdminBudget | null }) {
                     <TableCell label="When">{date(alert.createdAt)}</TableCell>
                     <TableCell label="Kind">{alert.kind}</TableCell>
                     <TableCell label="Projected">
-                      <span className="tabular-nums">{usd(alert.projectedUsd)}</span>
+                      <span className="tabular-nums">
+                        {alert.projectedUsd > 0 ? usd(alert.projectedUsd) : "None"}
+                      </span>
                     </TableCell>
                     <TableCell label="Emailed">{yes(alert.notified)}</TableCell>
                   </TableRow>

@@ -14,6 +14,7 @@ import {
   type DataWork,
   EMPTY_METRICS,
   effectiveProtection,
+  type FailedScan,
   NO_PROTECTION,
   ok,
   type PlatformMetrics,
@@ -22,9 +23,11 @@ import {
   type ProtectionAction,
   type Result,
   readMetrics,
+  scanAlertKind,
 } from "@portifact/domain";
 import { and, count, desc, eq, gte, inArray, isNull, sql, sum } from "drizzle-orm";
 import { emailsSentInCycle } from "./email.ts";
+import { jsonColumn, jsonRows } from "./shapes.ts";
 
 const ROW_ID = "global";
 
@@ -339,6 +342,28 @@ export async function listBudgetAlerts(
     .orderBy(desc(a.createdAt), desc(a.id))
     .limit(input.limit);
   return rows.map(alertOf);
+}
+
+/**
+ * Records an alert for each maintenance scan that failed, once per scan, region and day
+ * (`scanAlertKind`). The next budget run emails them with its own.
+ */
+export async function recordScanAlerts(
+  db: GlobalDb,
+  failed: readonly FailedScan[],
+  now: number,
+): Promise<void> {
+  // Columns in schema order: id, cycle, kind, level, projected, created, notified.
+  const cycle = budgetCycle(now).start;
+  for (const kinds of jsonRows(failed.map((scan) => [scanAlertKind(scan, now)]))) {
+    await db
+      .insert(schema.budgetAlerts)
+      // `where true` keeps SQLite from reading the conflict clause as a join.
+      .select(
+        sql`select null, ${cycle}, ${jsonColumn(0)}, 'none', 0, ${now}, null from ${kinds} where true`,
+      )
+      .onConflictDoNothing();
+  }
 }
 
 /** Alerts of the cycle whose email has not gone out yet, oldest first. */

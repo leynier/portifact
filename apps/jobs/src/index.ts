@@ -44,6 +44,7 @@ import {
   recheckEmailDomains,
   reconcileStorage,
   recordEmailEvent,
+  recordScanAlerts,
   relayOutbox,
   rewrapAuditStreamKeys,
   rewrapIntegrationKeys,
@@ -170,6 +171,29 @@ export async function runPreviewPrune(env: Env, now: number): Promise<number | "
   return failed ? "failed" : pruned;
 }
 
+/**
+ * Tells the operator which scans failed, by the alerts the budget run emails: a failed scan no
+ * longer fails the run, so without them it would only show in the logs. Nothing is written when
+ * every scan ran, and an alert that cannot be recorded never stops the run.
+ */
+async function alertFailedScans(
+  db: GlobalDb,
+  runs: Record<string, Record<string, unknown>>,
+  now: number,
+) {
+  const failed = Object.entries(runs).flatMap(([region, scans]) =>
+    Object.entries(scans).flatMap(([scan, result]) =>
+      result === "failed" ? [{ region, scan }] : [],
+    ),
+  );
+  if (failed.length === 0) return;
+  try {
+    await recordScanAlerts(db, failed, now);
+  } catch (error) {
+    logEvent("error", "maintenance_alert_failed", { error: errorLabel(error) });
+  }
+}
+
 /** The bucket of a region, which every Worker that runs its jobs is bound to. */
 function bucketOf(handles: RegionHandles): R2Bucket {
   if (!handles.bucket) throw new CodedError("BUCKET_NOT_BOUND");
@@ -205,6 +229,7 @@ export async function runScheduled(
       handles.region,
     );
   }
+  await alertFailedScans(regions.global, { [DEFAULT_REGION]: maintenance, ...otherRegions }, now);
   // Custom domains call Cloudflare and DNS: a failure must not hide the rest of the run.
   let customDomains: Awaited<ReturnType<typeof checkCustomDomains>> | "failed";
   try {

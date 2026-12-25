@@ -28,6 +28,8 @@ import {
   protectionBlock,
   REFERENCE_PRICES,
   readMetrics,
+  scanAlertKind,
+  scanOfAlert,
   trafficLimited,
 } from "./budget.ts";
 
@@ -452,5 +454,23 @@ describe("enforcement checks", () => {
 
   it("limits public visitors tighter than protected readers, per minute", () => {
     expect(PROTECTION_TRAFFIC_LIMITS).toEqual({ periodMs: 60_000, public: 120, protected: 240 });
+  });
+});
+
+describe("the alert of a failed maintenance scan", () => {
+  const NOON = Date.UTC(2026, 11, 25, 12);
+
+  it("names the scan, its region and the UTC day, so it repeats daily while it lasts", () => {
+    const failed = { region: "eu", scan: "shareLinks" };
+    const kind = scanAlertKind(failed, NOON);
+    expect(kind).toBe("scan_failed:eu:shareLinks:2026-12-25");
+    expect(scanAlertKind(failed, NOON + 11 * 3_600_000)).toBe(kind);
+    expect(scanAlertKind(failed, NOON + 12 * 3_600_000)).not.toBe(kind);
+    expect(scanOfAlert(kind)).toEqual(failed);
+  });
+
+  it("is no budget alert, nor the other way around", () => {
+    for (const kind of ["spend_25", "admission_emails", "scan_failed", "scan_failed::x:2026-12-25"])
+      expect(scanOfAlert(kind)).toBeNull();
   });
 });
