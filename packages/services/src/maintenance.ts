@@ -67,7 +67,7 @@ import {
 } from "./maintenance-cursors.ts";
 import { giveBackTarget } from "./max-life.ts";
 import { closeJobs, OUTBOX_INLINE_GRACE_MS, purgeJobs } from "./outbox.ts";
-import { scheduleGraceNotices } from "./plan-grace-notices.ts";
+import { scheduleGraceNoticesOrHold } from "./plan-grace-notices.ts";
 import {
   alignPlanLimits,
   maintainPlanGraces,
@@ -1244,7 +1244,7 @@ export async function runRegionalMaintenance(
     reviewSessions: async () => (await pruneReviewSessions(db, now)).processed,
     prunedTrafficCounters: () => pruneTrafficCounters(db, now),
     redatedPlans: async () => (await redateDatedPlans(db, now, region)).scheduled,
-    graceNotices: async () => (await scheduleGraceNotices(db, now, region)).scheduled,
+    graceNotices: async () => (await scheduleGraceNoticesOrHold(db, now, region)).scheduled,
     alignedPlanLimits: async () => (await alignPlanLimits(db, now, 50, region)).processed,
     unpinned: async () => (await unpinLapsedPlans(db, now, 50, region)).processed,
     droppedSearchIndexes: async () => (await dropLapsedSearchIndexes(db, now)).dropped,
@@ -1339,7 +1339,7 @@ export async function runMaintenance(
     // that read them.
     planGraces: async () => (await maintainPlanGraces(db.global, now)).processed,
     // After the grace scan, so a natural expiry's hold it stored is announced in the same run.
-    graceNotices: async () => (await scheduleGraceNotices(db, now)).scheduled,
+    graceNotices: async () => (await scheduleGraceNoticesOrHold(db, now)).scheduled,
     // Once after deploy (decision 0022): access log rows dated by the previous release's rule.
     redatedPlans: async () => (await redateDatedPlans(db, now)).scheduled,
     alignedPlanLimits: async () => (await alignPlanLimits(db, now)).processed,

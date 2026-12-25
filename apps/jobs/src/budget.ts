@@ -5,9 +5,11 @@ import type { Regions } from "@portifact/db";
 import {
   budgetCycle,
   errorLabel,
+  holdOfAlert,
   logEvent,
   logSummary,
   type PlatformMetrics,
+  scanOfAlert,
 } from "@portifact/domain";
 import { budgetAlertEmail } from "@portifact/emails";
 import {
@@ -65,12 +67,30 @@ export interface BudgetRunResult {
   notified: number;
 }
 
-/** The alert email (packages/emails): what was crossed, what protection applies and how to look closer. */
+/**
+ * The alert email (packages/emails): what was crossed, what protection applies, which maintenance
+ * scans failed, whose held data goes unannounced and how to look closer.
+ */
 export function alertEmail(
   alerts: BudgetAlert[],
   result: { projectedUsd: number; level: string; actions: string[] },
 ): BudgetEmail {
-  return budgetAlertEmail({ alerts, ...result });
+  const failedScans = alerts.flatMap((alert) => {
+    const failed = scanOfAlert(alert.kind);
+    return failed ? [{ ...failed, at: alert.createdAt }] : [];
+  });
+  const unannouncedHolds = alerts.flatMap((alert) => holdOfAlert(alert.kind) ?? []);
+  const crossed = alerts.filter(
+    (alert) => scanOfAlert(alert.kind) === null && holdOfAlert(alert.kind) === null,
+  );
+  return budgetAlertEmail({
+    alerts: crossed,
+    projectedUsd: result.projectedUsd,
+    level: result.level,
+    actions: result.actions,
+    failedScans,
+    unannouncedHolds,
+  });
 }
 
 /** One budget run. Analytics failures fall back to D1 and carried-forward counters. */

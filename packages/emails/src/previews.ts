@@ -167,6 +167,20 @@ export function previews(): Preview[] {
       }),
     },
     {
+      name: "budget-alert-failed-scans",
+      email: budgetAlertEmail({
+        alerts: [],
+        projectedUsd: 12,
+        level: "none",
+        actions: [],
+        failedScans: [
+          { scan: "shareLinks", region: "default", at: CREATED_AT },
+          { scan: "graceNotices", region: "eu", at: CREATED_AT },
+        ],
+        unannouncedHolds: [{ ownerId: "ws_1f0c2a7be94d4c58", until: "2026-12-30" }],
+      }),
+    },
+    {
       name: "budget-alert-no-protection",
       email: budgetAlertEmail({
         alerts: [{ kind: "spend_25", projectedUsd: 25, createdAt: CREATED_AT }],
