@@ -6,6 +6,7 @@
 // text, through the typed display.
 import {
   AcceptanceStarted,
+  ANNOTATION_LIMITS,
   type AnnotationVersionFilter,
   ChangeItemList,
   type ChangeItemState,
@@ -133,7 +134,10 @@ export function suggestionsApi(call: ApiCall): SuggestionsApi {
       });
     },
     listAnnotations(artifactId, cursor, version) {
-      const params = new URLSearchParams({ fields: "suggestion" });
+      const params = new URLSearchParams({
+        fields: "suggestion",
+        limit: String(ANNOTATION_LIMITS.pageMax),
+      });
       if (cursor) params.set("cursor", cursor);
       if (version !== "current") params.set("version", version);
       return call(`${artifactPath(artifactId)}/annotations?${params}`, SuggestionAnnotationPage);

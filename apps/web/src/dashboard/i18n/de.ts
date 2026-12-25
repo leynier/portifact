@@ -1419,6 +1419,10 @@ export const de = {
   "review.mode.locked.body": "Du kannst die Kommentare lesen, aber keine neuen hinzufügen.",
   "review.comments.heading": "Kommentare",
   "review.comments.loading": "Kommentare werden geladen",
+  "review.comments.missing.loading":
+    "Weitere Kommentare werden geladen. Threads bekommen ihre Nummern, sobald alle da sind.",
+  "review.comments.missing.stopped":
+    "Es fehlen Kommentare: Das Laden wurde vor dem Ende abgebrochen.",
   "review.comments.error.title": "Die Kommentare konnten nicht geladen werden",
   "review.comments.refreshFailed":
     "Die Kommentare konnten nicht aktualisiert werden. Portifact versucht es gleich noch einmal.",
@@ -1550,9 +1554,11 @@ export const de = {
     "Bereich von {path}, {left} % bis {right} % in der Breite, {top} % bis {bottom} % in der Höhe",
   "review.thread.imageUnchanged": "Bild unverändert",
   "review.thread.imageChanged": "Bild inzwischen geändert",
-  "review.thread.title": "Thread {number}",
+  "review.thread.title":
+    "{number, select, none {Thread, noch ohne Nummer} other {Thread {number}}}",
   "review.thread.titlePrefix": "Thread ",
-  "review.thread.more": "Weitere Aktionen für Thread {number}",
+  "review.thread.more":
+    "{number, select, none {Weitere Aktionen für diesen Thread} other {Weitere Aktionen für Thread {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Kommentar anzeigen} other {Die # Kommentare anzeigen}}",
   "review.thread.hideMessages": "Kommentare einklappen",
@@ -1568,15 +1574,21 @@ export const de = {
   "review.thread.reopen": "Wieder öffnen",
   "review.thread.reply": "Antworten",
   "review.thread.delete": "Thread löschen",
-  "review.thread.resolvedDone": "Thread {number} erledigt.",
-  "review.thread.reopenedDone": "Thread {number} wieder geöffnet.",
-  "review.thread.deletedDone": "Thread {number} gelöscht.",
-  "review.thread.activated": "Thread {number} ausgewählt.",
-  "review.thread.activatedMany": "Threads {numbers} ausgewählt.",
+  "review.thread.resolvedDone":
+    "{number, select, none {Thread erledigt.} other {Thread {number} erledigt.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Thread wieder geöffnet.} other {Thread {number} wieder geöffnet.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Thread gelöscht.} other {Thread {number} gelöscht.}}",
+  "review.thread.activated":
+    "{number, select, none {Thread ausgewählt.} other {Thread {number} ausgewählt.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Mehrere Threads ausgewählt.} other {Threads {numbers} ausgewählt.}}",
   "review.group.heading":
     "{count, plural, one {# Thread zum angeklickten Text} other {# Threads zum angeklickten Text}}",
   "review.group.clear": "Alle Threads zeigen",
-  "review.thread.confirmDelete.title": "Thread {number} löschen?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {Diesen Thread löschen?} other {Thread {number} löschen?}}",
   "review.thread.confirmDelete.body":
     "Alle Nachrichten darin werden für alle entfernt. Das kann nicht rückgängig gemacht werden.",
   "review.thread.confirmDelete.confirm": "Thread löschen",
@@ -1598,7 +1610,8 @@ export const de = {
   "review.message.edited.done": "Nachricht bearbeitet.",
   "review.message.editConflict":
     "Diese Nachricht wurde inzwischen an anderer Stelle geändert. Die neueste Fassung wird angezeigt; bearbeite sie erneut.",
-  "review.reply.label": "Auf Thread {number} antworten",
+  "review.reply.label":
+    "{number, select, none {Auf diesen Thread antworten} other {Auf Thread {number} antworten}}",
   "review.reply.body": "Antwort",
   "review.reply.hint.owner":
     "Der Eigentümer hat diesen Thread begonnen, daher sehen alle, die die Kommentare sehen, deine Antwort.",
@@ -3249,7 +3262,8 @@ export const de = {
   "integrations.confirm.slackBody":
     "Bot-Token und Signing Secret werden aus Portifact gelöscht, und Portifact widerruft das Bot-Token bei Slack. Lösche die App auch in Slack.",
   "issues.create": "Issue erstellen",
-  "issues.dialog.title": "Issue aus Thread {number} erstellen",
+  "issues.dialog.title":
+    "{number, select, none {Issue aus diesem Thread erstellen} other {Issue aus Thread {number} erstellen}}",
   "issues.dialog.close": "Schließen",
   "issues.dialog.connection": "Verbindung",
   "issues.dialog.target": "Repository, Team oder Projekt",

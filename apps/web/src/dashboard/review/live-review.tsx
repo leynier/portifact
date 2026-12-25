@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDashboard, useT } from "../context.tsx";
-import { threadsQuery } from "./use-threads.ts";
+import { refreshThreads } from "./use-threads.ts";
 
 type Presence = Extract<LiveReviewEvent, { kind: "presence" }>;
 
@@ -41,7 +41,7 @@ export function useLiveReview(info: ViewerInfo) {
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;
-        void client.invalidateQueries({ queryKey: threadsQuery(id) });
+        void refreshThreads(client, id);
         void client.invalidateQueries({ queryKey: ["artifact", id, "approval"] });
       }, 200);
     };

@@ -603,7 +603,7 @@ describe("review viewer", () => {
     const { container } = renderDashboard(PATH, server);
     await screen.findByTitle("Launch plan, published with Portifact");
     await waitFor(() =>
-      expect(server.requests.some((r) => r.path.endsWith("/annotations"))).toBe(true),
+      expect(server.requests.some((r) => r.path.includes("/annotations?"))).toBe(true),
     );
     const nonce = await connect();
     const panel = await commentInline(nonce);
@@ -921,7 +921,9 @@ describe("review viewer", () => {
     // The new reply arrives folded behind the thread's reply count.
     fireEvent.click(await within(thread).findByRole("button", { name: "1 reply" }));
     expect(within(thread).getByText("Second opinion")).toBeTruthy();
-    expect(server.requests.at(-1)?.path).toBe(`/api/v1/artifacts/${ID}/annotations?cursor=2`);
+    expect(server.requests.at(-1)?.path).toBe(
+      `/api/v1/artifacts/${ID}/annotations?limit=50&cursor=2`,
+    );
   });
 
   it("starts over when the caller's comment scope changes, dropping threads it no longer shows", async () => {
@@ -935,7 +937,7 @@ describe("review viewer", () => {
     store.seq += 1;
     await act(() => queryClient.invalidateQueries({ queryKey: ["annotations", ID] }));
     await waitFor(() => expect(screen.queryByText("Secret feedback for the owner")).toBeNull());
-    expect(server.requests.at(-1)?.path).toBe(`/api/v1/artifacts/${ID}/annotations`);
+    expect(server.requests.at(-1)?.path).toBe(`/api/v1/artifacts/${ID}/annotations?limit=50`);
   });
 
   it.each([
@@ -1201,7 +1203,9 @@ describe("thread actions", () => {
     expect(server.bodies.at(-1)).toEqual({ body: "My text", revision: 1 });
     // The conflict loads the latest version, and saving again starts from it.
     await waitFor(() =>
-      expect(server.requests.filter((r) => r.path.includes("/annotations?cursor"))).not.toEqual([]),
+      expect(server.requests.filter((r) => /\/annotations\?.*cursor=/.test(r.path))).not.toEqual(
+        [],
+      ),
     );
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(server.bodies.at(-1)).toEqual({ body: "My text", revision: 2 }));
@@ -1383,7 +1387,7 @@ describe("comment filters and export", () => {
       expect(headings()).toEqual(["Thread 1", "Thread 2", "Thread 3", "Thread 4", "Thread 5"]),
     );
     expect(server.requests.map((r) => r.path)).toContain(
-      `/api/v1/artifacts/${ID}/annotations?version=all`,
+      `/api/v1/artifacts/${ID}/annotations?limit=50&version=all`,
     );
     const earlier = screen.getByRole("article", { name: "Thread 1" });
     expect(within(earlier).getByText("Earlier version")).toBeTruthy();
@@ -1394,7 +1398,7 @@ describe("comment filters and export", () => {
     choose("Version", "Version 1");
     await waitFor(() => expect(headings()).toEqual(["Thread 1"]));
     expect(server.requests.map((r) => r.path)).toContain(
-      `/api/v1/artifacts/${ID}/annotations?version=v0`,
+      `/api/v1/artifacts/${ID}/annotations?limit=50&version=v0`,
     );
   });
 

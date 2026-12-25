@@ -20,15 +20,16 @@ import {
   renderDashboard,
 } from "./test-support.tsx";
 
-/** The messages drawn, one entry per render; each thread here has one, with the thread's ID. */
+/** The cards drawn, one entry per render, by thread ID: each draws what its thread points at. */
 const drawn = vi.hoisted((): string[] => []);
 vi.mock("./review/thread-parts.tsx", async (original) => {
   const parts = await original<typeof import("./review/thread-parts.tsx")>();
   return {
     ...parts,
-    MessageContent: (props: Parameters<typeof parts.MessageContent>[0]) => {
-      drawn.push(props.message.id);
-      return parts.MessageContent(props);
+    TargetSummary: (props: Parameters<typeof parts.TargetSummary>[0]) => {
+      const { anchor } = props.target;
+      if (anchor.kind === "text") drawn.push(anchor.quote.exact.replace("quote ", "t"));
+      return parts.TargetSummary(props);
     },
   };
 });

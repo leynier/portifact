@@ -95,6 +95,12 @@ export function bodyError(t: T, value: string) {
 export const humanRefusal = (error: unknown) =>
   error instanceof ApiFailure && error.code === HUMAN_VERIFICATION_REQUIRED;
 
+/**
+ * A thread's place in creation order, or `none` while pages are still loading and an earlier
+ * thread may be missing. Messages that name a thread take either (an ICU `select`).
+ */
+export type ThreadNumber = number | "none";
+
 /** How a thread is selected: the first selected thread, another selected one, or not at all. */
 export type Selection = "primary" | "selected" | null;
 
@@ -105,7 +111,7 @@ export type Selection = "primary" | "selected" | null;
 export interface ThreadCardProps {
   artifactId: string;
   thread: AnnotationThreadView;
-  number: number;
+  number: ThreadNumber;
   /** What the reader is on the artifact, and whether its comments take changes. */
   role: AnnotationRole;
   annotations: AnnotationsState;
@@ -296,11 +302,15 @@ export const ThreadCard = memo(function ThreadCard({
               selection === "primary" ? "selection-band border-transparent" : ""
             }`}
           >
-            <span className="sr-only">{t("review.thread.titlePrefix")}</span>
+            <span className="sr-only">
+              {number === "none"
+                ? t("review.thread.title", { number })
+                : t("review.thread.titlePrefix")}
+            </span>
             {resolved ? (
               <CircleCheck aria-hidden="true" className="mr-1 size-3.5 text-text-muted" />
             ) : null}
-            {number}
+            {number === "none" ? <span aria-hidden="true">…</span> : number}
           </h3>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             {/* The state, for screen readers; the check, the dashed border and Reopen show it. */}
@@ -545,7 +555,8 @@ export function IssueLinks({ issues }: { issues: readonly ThreadIssueView[] }) {
   );
 }
 
-function MessageItem({
+// Memoized: when the last page lands every card gets its number, and no message changes with it.
+const MessageItem = memo(function MessageItem({
   artifactId,
   message,
   owner,
@@ -640,7 +651,7 @@ function MessageItem({
       {moderate.isError ? <ActionError error={moderate.error} /> : null}
     </li>
   );
-}
+});
 
 /** Enter keeps adding lines in a reply; Escape cancels it from the text area. */
 function cancelOnEscape(onEscape: () => void) {
@@ -663,7 +674,7 @@ function ReplyForm({
   threadId: string;
   /** The owner started the thread, so every reader who sees comments sees the reply. */
   byOwner: boolean;
-  number: number;
+  number: ThreadNumber;
   humanNeeded: boolean;
   onDone(): void;
 }) {

@@ -1406,6 +1406,9 @@ export const es = {
   "review.mode.locked.body": "Puedes leer los comentarios, pero no agregar nuevos.",
   "review.comments.heading": "Comentarios",
   "review.comments.loading": "Cargando comentarios",
+  "review.comments.missing.loading":
+    "Cargando más comentarios. Los hilos reciben su número cuando estén todos.",
+  "review.comments.missing.stopped": "Faltan comentarios: la carga se detuvo antes del final.",
   "review.comments.error.title": "No se pudieron cargar los comentarios",
   "review.comments.refreshFailed":
     "No se pudieron actualizar los comentarios. Portifact lo intentará de nuevo en breve.",
@@ -1539,9 +1542,10 @@ export const es = {
     "Región de {path}, de {left}% a {right}% a lo ancho, de {top}% a {bottom}% a lo alto",
   "review.thread.imageUnchanged": "La imagen sigue igual",
   "review.thread.imageChanged": "La imagen cambió",
-  "review.thread.title": "Hilo {number}",
+  "review.thread.title": "{number, select, none {Hilo, todavía sin número} other {Hilo {number}}}",
   "review.thread.titlePrefix": "Hilo ",
-  "review.thread.more": "Más acciones para el hilo {number}",
+  "review.thread.more":
+    "{number, select, none {Más acciones para este hilo} other {Más acciones para el hilo {number}}}",
   "review.thread.showMessages":
     "{count, plural, one {Mostrar el comentario} other {Mostrar los # comentarios}}",
   "review.thread.hideMessages": "Contraer los comentarios",
@@ -1557,15 +1561,21 @@ export const es = {
   "review.thread.reopen": "Reabrir",
   "review.thread.reply": "Responder",
   "review.thread.delete": "Eliminar hilo",
-  "review.thread.resolvedDone": "Hilo {number} resuelto.",
-  "review.thread.reopenedDone": "Hilo {number} reabierto.",
-  "review.thread.deletedDone": "Hilo {number} eliminado.",
-  "review.thread.activated": "Hilo {number} seleccionado.",
-  "review.thread.activatedMany": "Hilos {numbers} seleccionados.",
+  "review.thread.resolvedDone":
+    "{number, select, none {Hilo resuelto.} other {Hilo {number} resuelto.}}",
+  "review.thread.reopenedDone":
+    "{number, select, none {Hilo reabierto.} other {Hilo {number} reabierto.}}",
+  "review.thread.deletedDone":
+    "{number, select, none {Hilo eliminado.} other {Hilo {number} eliminado.}}",
+  "review.thread.activated":
+    "{number, select, none {Hilo seleccionado.} other {Hilo {number} seleccionado.}}",
+  "review.thread.activatedMany":
+    "{numbers, select, none {Varios hilos seleccionados.} other {Hilos {numbers} seleccionados.}}",
   "review.group.heading":
     "{count, plural, one {# hilo en el texto en el que hiciste clic} other {# hilos en el texto en el que hiciste clic}}",
   "review.group.clear": "Mostrar todos los hilos",
-  "review.thread.confirmDelete.title": "¿Eliminar el hilo {number}?",
+  "review.thread.confirmDelete.title":
+    "{number, select, none {¿Eliminar este hilo?} other {¿Eliminar el hilo {number}?}}",
   "review.thread.confirmDelete.body":
     "Todos sus mensajes se eliminan para todos. Esto no se puede deshacer.",
   "review.thread.confirmDelete.confirm": "Eliminar hilo",
@@ -1587,7 +1597,8 @@ export const es = {
   "review.message.edited.done": "Mensaje editado.",
   "review.message.editConflict":
     "Este mensaje cambió en otro lugar mientras tanto. Se muestra la versión más reciente; edítalo de nuevo.",
-  "review.reply.label": "Responder al hilo {number}",
+  "review.reply.label":
+    "{number, select, none {Responder a este hilo} other {Responder al hilo {number}}}",
   "review.reply.body": "Respuesta",
   "review.reply.hint.owner":
     "El propietario inició este hilo, así que todas las personas que pueden ver los comentarios ven tu respuesta.",
@@ -3225,7 +3236,8 @@ export const es = {
   "integrations.confirm.slackBody":
     "El bot token y el signing secret se eliminan de Portifact, y Portifact revoca el bot token en Slack. Elimina también la app en Slack.",
   "issues.create": "Crear issue",
-  "issues.dialog.title": "Crear un issue desde el hilo {number}",
+  "issues.dialog.title":
+    "{number, select, none {Crear un issue desde este hilo} other {Crear un issue desde el hilo {number}}}",
   "issues.dialog.close": "Cerrar",
   "issues.dialog.connection": "Conexión",
   "issues.dialog.target": "Repositorio, equipo o proyecto",
