@@ -3,7 +3,7 @@ import type { ByteRange } from "./runtime.ts";
 import { sha256Of } from "./testing/fake-api.ts";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
 import { createHarness, type Harness } from "./testing/harness.ts";
-import { UPLOAD_CONCURRENCY } from "./upload.ts";
+import { TRANSFER_LIMITS } from "./transfers.ts";
 
 let server: FakeServer;
 let h: Harness;
@@ -88,7 +88,7 @@ describe("multipart uploads from the CLI", () => {
       expect(body.range).toBeDefined();
       expect((body.range?.end ?? 0) - (body.range?.start ?? 0)).toBeLessThanOrEqual(PART);
     }
-    expect(seen.peak()).toBeLessThanOrEqual(UPLOAD_CONCURRENCY);
+    expect(seen.peak()).toBeLessThanOrEqual(TRANSFER_LIMITS.anySize);
     expect(result.stderr).toContain("Uploaded part 1 of 5 of data.bin");
     expect(result.stderr).toContain("Uploaded 2 of 2");
   });

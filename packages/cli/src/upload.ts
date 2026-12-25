@@ -5,8 +5,8 @@
 //
 // A large object comes as a multipart target: each part is a byte range of the file, streamed
 // from disk on its own (never the whole file in memory), put to its own URL and then reported
-// with the ETag storage answered, so the server knows which parts are done. Parts of all objects
-// share one pool of `UPLOAD_CONCURRENCY` uploads, which bounds memory and connections.
+// with the ETag storage answered, so the server knows which parts are done. Parts and objects share
+// one run of `runTransfers`, which bounds memory and connections.
 import {
   type MultipartUploadTarget,
   PreparedPublish,
@@ -18,9 +18,8 @@ import { callApi, RETRY_ATTEMPTS, withRetries } from "./api.ts";
 import { CliError } from "./errors.ts";
 import { messages } from "./messages.ts";
 import type { Session } from "./session.ts";
+import { type Pause, runTransfers, TRANSFER_LIMITS } from "./transfers.ts";
 
-/** Uploads (objects or parts) in flight at once. */
-export const UPLOAD_CONCURRENCY = 4;
 /** URLs this close to expiry are replaced before use. */
 export const URL_EXPIRY_MARGIN_MS = 30_000;
 const RETRY_BASE_MS = 1_000;
@@ -40,6 +39,8 @@ export interface UploadJob {
 /** One request to storage: a whole object, or one part of a multipart object. */
 interface Unit {
   sha256: string;
+  /** What it counts for in `runTransfers`. */
+  bytes: number;
   partNumber?: number;
 }
 
@@ -47,8 +48,13 @@ export async function uploadAll(job: UploadJob): Promise<void> {
   const book = new UrlBook(job.session, job.uploadId, job.targets);
   const units: Unit[] = job.targets.flatMap((target) =>
     target.method === "MULTIPART"
-      ? target.parts.map((part) => ({ sha256: target.sha256, partNumber: part.partNumber }))
-      : [{ sha256: target.sha256 }],
+      ? target.parts.map((part) => ({
+          sha256: target.sha256,
+          // A part belongs to a large file, however short the last one is: never a small transfer.
+          bytes: Math.max(part.size, TRANSFER_LIMITS.smallBytes),
+          partNumber: part.partNumber,
+        }))
+      : [{ sha256: target.sha256, bytes: target.size }],
   );
   // Parts each object still waits for; an object is done when none are left.
   const remaining = new Map(
@@ -60,30 +66,20 @@ export async function uploadAll(job: UploadJob): Promise<void> {
   for (const target of job.targets) {
     if (remaining.get(target.sha256) === 0) job.onUploaded(target);
   }
-  let next = 0;
-  let failure: { error: unknown } | undefined;
-
-  // The first failure stops new uploads; the ones in flight finish before it is reported.
-  const worker = async () => {
-    while (!failure && next < units.length) {
-      const unit = units[next] as Unit;
-      next += 1;
-      try {
-        await uploadUnit(job, book, unit);
-        const left = (remaining.get(unit.sha256) ?? 1) - 1;
-        remaining.set(unit.sha256, left);
-        const target = job.targets.find((t) => t.sha256 === unit.sha256) as UploadTarget;
-        if (left === 0) job.onUploaded(target);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, units.length) }, worker));
-  if (failure) throw failure.error;
+  await runTransfers(
+    units,
+    (unit) => unit.bytes,
+    async (unit, pause) => {
+      await uploadUnit(job, book, unit, pause);
+      const left = (remaining.get(unit.sha256) ?? 1) - 1;
+      remaining.set(unit.sha256, left);
+      const target = job.targets.find((t) => t.sha256 === unit.sha256) as UploadTarget;
+      if (left === 0) job.onUploaded(target);
+    },
+  );
 }
 
-async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit): Promise<void> {
+async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit, pause: Pause): Promise<void> {
   const { runtime } = job.session;
   const local = job.sources.get(unit.sha256);
   if (!local) throw new CliError("server_error", messages.errors.server(job.session.server.origin));
@@ -132,7 +128,7 @@ async function uploadUnit(job: UploadJob, book: UrlBook, unit: Unit): Promise<vo
     const transient = !response || response.status >= 500 || response.status === 429;
     failures += 1;
     if (transient && failures < RETRY_ATTEMPTS) {
-      await runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1));
+      await pause(runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1)));
       continue;
     }
     throw new CliError("upload_failed", messages.errors.uploadFailed(local.path));
