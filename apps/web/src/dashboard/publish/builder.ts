@@ -33,10 +33,14 @@ export interface ManifestBuilder {
 export async function handleBuildRequest(
   request: BuildRequest,
   post: (message: BuildMessage) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
-    const manifest = await buildManifest(request.source, request.options, (progress) =>
-      post({ kind: "progress", progress }),
+    const manifest = await buildManifest(
+      request.source,
+      request.options,
+      (progress) => post({ kind: "progress", progress }),
+      signal,
     );
     post({ kind: "done", manifest });
   } catch (error) {
@@ -93,19 +97,22 @@ export function builderOver(open: () => Channel): ManifestBuilder {
 /** Builds in this thread, through the same messages a worker would send. */
 export const inProcessBuilder: ManifestBuilder = builderOver(() => {
   let listener: (message: BuildMessage) => void = () => {};
-  let closed = false;
+  // A worker's reads end with it; here they must be told to.
+  const reads = new AbortController();
   return {
     send: (request) => {
-      void handleBuildRequest(request, (message) => {
-        if (!closed) listener(message);
-      });
+      void handleBuildRequest(
+        request,
+        (message) => {
+          if (!reads.signal.aborted) listener(message);
+        },
+        reads.signal,
+      );
     },
     onMessage: (next) => {
       listener = next;
     },
-    close: () => {
-      closed = true;
-    },
+    close: () => reads.abort(),
   };
 });
 
