@@ -8,7 +8,7 @@
  * (`apps/web/src/terms-version.ts`), the login page sends it, and accounts store the version they
  * accepted. Changing it asks every account to accept again at its next sign-in.
  */
-export const TERMS_VERSION = "2026-12-25";
+export const TERMS_VERSION = "2026-12-26";
 
 /** Error code when a sign-in or a session needs the current terms to be accepted first. */
 export const TERMS_NOT_ACCEPTED = "terms_not_accepted";
