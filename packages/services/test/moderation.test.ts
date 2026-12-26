@@ -13,7 +13,7 @@ import {
   suspendAccount,
   suspendArtifact,
 } from "../src/moderation.ts";
-import { preparePublish } from "../src/publish.ts";
+import { commitPublish, preparePublish } from "../src/publish.ts";
 import { checkReadAccess } from "../src/read-access.ts";
 import { getVersionDownload } from "../src/versions.ts";
 import {
@@ -413,5 +413,70 @@ describe("suspending an account", () => {
     expect(
       await suspendAccount(db(), { userId: "u_missing", reason: "spam", now: NOW }),
     ).toMatchObject({ ok: false, code: "not_found" });
+  });
+});
+
+describe("an upload prepared before its account was suspended", () => {
+  async function prepared(ownerId: string, base?: { artifactId: string; versionId: string }) {
+    const body = `<p>${crypto.randomUUID()}</p>`;
+    const upload = await preparePublish(db(), {
+      userId: ownerId,
+      type: "site",
+      name: "Prepared",
+      entrypoint: "index.html",
+      baseVersionId: base?.versionId ?? null,
+      ...(base ? { artifactId: base.artifactId } : {}),
+      files: [
+        {
+          path: "index.html",
+          kind: "published",
+          sha256: await sha256(body),
+          size: body.length,
+          contentType: "text/html",
+        },
+      ],
+      now: NOW,
+    });
+    if (!upload.ok) throw new Error(upload.message);
+    await env.ARTIFACTS.put(`objects/${ownerId}/${await sha256(body)}`, body);
+    return upload.value;
+  }
+  const refused = {
+    ok: false,
+    code: "forbidden",
+    message: "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
+  };
+
+  it("cannot be committed until the account is reinstated", async () => {
+    const owner = await user();
+    const upload = await prepared(owner.id);
+    await suspendAccount(db(), { userId: owner.id, reason: "phishing", now: NOW + 1 });
+    const commit = (now: number) =>
+      commitPublish(db(), env.ARTIFACTS, { userId: owner.id, sessionId: upload.sessionId, now });
+    expect(await commit(NOW + 2)).toEqual(refused);
+    expect(await artifactRow(upload.artifactId)).toMatchObject({
+      state: "draft",
+      currentVersionId: null,
+    });
+
+    expect((await reinstateAccount(db(), { userId: owner.id, now: NOW + 3 })).ok).toBe(true);
+    expect(await commit(NOW + 4)).toMatchObject({ ok: true });
+    expect(await artifactRow(upload.artifactId)).toMatchObject({ state: "active" });
+  });
+
+  it("loses to a suspension that lands while the commit is checking the files", async () => {
+    const owner = await user();
+    const upload = await prepared(owner.id);
+    const competing = racing(() =>
+      suspendAccount(db(), { userId: owner.id, reason: "phishing", now: NOW + 1 }),
+    );
+    expect(
+      await commitPublish(competing, env.ARTIFACTS, {
+        userId: owner.id,
+        sessionId: upload.sessionId,
+        now: NOW + 2,
+      }),
+    ).toEqual(refused);
+    expect(await artifactRow(upload.artifactId)).toMatchObject({ state: "draft" });
   });
 });

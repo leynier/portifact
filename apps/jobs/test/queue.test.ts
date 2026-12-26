@@ -3,7 +3,12 @@ import type { JobMessage } from "@portifact/contracts";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import worker, { FAILED_RETRY_SECONDS, PENDING_RETRY_SECONDS, runScheduled } from "../src/index.ts";
+import worker, {
+  FAILED_RETRY_SECONDS,
+  PENDING_RETRY_SECONDS,
+  runQueue,
+  runScheduled,
+} from "../src/index.ts";
 
 /** The value, or a failed test when it is missing. */
 function must<T>(value: T | null | undefined): T {
@@ -142,6 +147,59 @@ describe("queue consumer", () => {
     const result = await deliver([{ id: "1; drop table outbox", topic: "purge_artifact" }, null]);
     expect(result.explicitAcks.sort()).toEqual(["m0", "m1"]);
     expect(result.retryMessages).toEqual([]);
+  });
+});
+
+describe("follow-up jobs", () => {
+  const search = (from?: number) => ({
+    topic: "search_index" as const,
+    payload: { versionId: "ver_gone", ...(from ? { from } : {}) },
+  });
+
+  /** Runs a batch whose own jobs are gone already, beside a row written at the batch's time. */
+  async function runBeside(topic: JobMessage["topic"], sendBatch: () => Promise<void>) {
+    const now = Date.now();
+    const [row] = await db()
+      .insert(schema.outbox)
+      .values({ ...search(1), availableAt: now, createdAt: now })
+      .returning();
+    const batch = createMessageBatch("portifact-jobs", [
+      { id: "m0", timestamp: new Date(now), attempts: 1, body: { id: 999_999_999, topic } },
+    ]);
+    const queue = { sendBatch: vi.fn(sendBatch) };
+    await runQueue(batch, { ...env, JOBS: queue as unknown as Queue<JobMessage> }, now);
+    const result = await getQueueResult(batch, createExecutionContext());
+    const [after] = await db()
+      .select()
+      .from(schema.outbox)
+      .where(eq(schema.outbox.id, must(row).id));
+    await db()
+      .delete(schema.outbox)
+      .where(eq(schema.outbox.id, must(row).id));
+    return { acks: result.explicitAcks, queue, row: must(row), after: must(after) };
+  }
+
+  it("sends the next step of a chain on in the same run", async () => {
+    const { queue, row, after, acks } = await runBeside("search_index", async () => {});
+    expect(queue.sendBatch).toHaveBeenCalledExactlyOnceWith([
+      { body: { id: row.id, topic: "search_index" } },
+    ]);
+    expect(after).toMatchObject({ attempts: 1, dispatchedAt: row.createdAt });
+    expect(acks).toEqual(["m0"]);
+  });
+
+  it("adds nothing to a batch whose jobs write no follow-up", async () => {
+    const { queue, after } = await runBeside("purge_artifact", async () => {});
+    expect(queue.sendBatch).not.toHaveBeenCalled();
+    expect(after.dispatchedAt).toBeNull();
+  });
+
+  it("acknowledges the job and leaves the row to the relay when the queue refuses it", async () => {
+    const { after, acks } = await runBeside("search_index", () =>
+      Promise.reject(new Error("queue unavailable")),
+    );
+    expect(acks).toEqual(["m0"]);
+    expect(after).toMatchObject({ dispatchedAt: null, attempts: 0 });
   });
 });
 

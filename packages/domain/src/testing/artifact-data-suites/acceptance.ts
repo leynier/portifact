@@ -1173,7 +1173,7 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
         await object.connect(base, visitorId("bob"), "grant:bob", NOW + 60_000, live),
       );
       await object.message(socket, JSON.stringify({ subscribe: "items" }), NOW);
-      expect((await object.view()).durable.days.get(protocols.dayOf(NOW))?.live).toBe(100);
+      expect((await object.view()).durable.days.get(protocols.dayOf(NOW))?.live).toBe(5);
       expect(await object.renew(base, socket, "grant:other", NOW + 50_000, live)).toBe(false);
       expect(
         await object.renew(
@@ -1233,6 +1233,46 @@ export function acceptanceSuite(make: MakeObject, options: { loadExport: LoadExp
       await spent.object.message(one, JSON.stringify({ subscribe: "items" }), NOW);
       expect((await spent.object.view()).sockets.get(one)?.closed).toBe(4029);
       expect((await spent.object.view()).durable.days.get(protocols.dayOf(NOW))?.live).toBe(1);
+    });
+
+    it("A28: page loads that send little reserve little, so a day's messages reach many of them", async () => {
+      const limits = { ...ROOMY, liveMessagesPerDay: 52 };
+      const { object, base } = await withCollection("append", { limits });
+      const closed: (number | null)[] = [];
+      for (let load = 0; load < 12; load++) {
+        const socket = value(
+          await object.connect(
+            base,
+            visitorId(`load${load}`),
+            `grant:${load}`,
+            NOW + 60_000,
+            context({ limits }),
+          ),
+        );
+        await object.message(socket, JSON.stringify({ subscribe: "items" }), NOW);
+        closed.push((await object.view()).sockets.get(socket)?.closed ?? null);
+      }
+      // Ten first steps, then what is left of the day, then nothing: never past the limit.
+      expect(closed).toEqual([...Array.from({ length: 11 }, () => null), 4029]);
+      expect((await object.view()).durable.days.get(protocols.dayOf(NOW))?.live).toBe(52);
+    });
+
+    it("A28: a connection that keeps listening reserves in steps, then whole chunks, always before it sends", async () => {
+      const { object, base } = await withCollection("append");
+      const socket = value(
+        await object.connect(base, visitorId("bob"), "grant:bob", NOW + 60_000, ctx),
+      );
+      await object.message(socket, JSON.stringify({ subscribe: "items" }), NOW);
+      const reserved: number[] = [];
+      for (let sent = 1; sent <= 102; sent++) {
+        if (sent > 1) value(await object.create(op(base), alice, "items", { n: sent }, ctx));
+        const view = await object.view();
+        const live = view.durable.days.get(protocols.dayOf(NOW))?.live ?? 0;
+        expect(view.sockets.get(socket)?.received).toHaveLength(sent);
+        expect(live - (view.sockets.get(socket)?.attachment.reserved ?? 0)).toBe(sent);
+        if (live !== reserved.at(-1)) reserved.push(live);
+      }
+      expect(reserved).toEqual([5, 15, 35, 100, 200]);
     });
 
     it("A29: the storage sequence advances on every durable write and the payload revision only on document changes; reports order by generation then sequence", async () => {

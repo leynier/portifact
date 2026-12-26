@@ -26,10 +26,27 @@ export const CATALOG_LOADERS: CatalogLoaders = {
   "zh-CN": () => import("./zh-cn.ts").then((module) => module.zhCN),
 };
 
+/**
+ * Lingui compiles a message's text on every `t()`. What it compiles to depends on the text alone,
+ * never on the language, and is only read, so each text is compiled once. Texts come from the
+ * catalogs, which bound the cache.
+ */
+function compileOnce(): typeof compileMessage {
+  const compiled = new Map<string, ReturnType<typeof compileMessage>>();
+  return (message) => {
+    let tokens = compiled.get(message);
+    if (tokens === undefined) {
+      tokens = compileMessage(message);
+      compiled.set(message, tokens);
+    }
+    return tokens;
+  };
+}
+
 /** An i18n instance with a catalog already loaded: English unless another is given. */
 export function createI18n(locale: LocaleCode = DEFAULT_LOCALE, messages: Catalog = en): I18n {
   const i18n = setupI18n();
-  i18n.setMessagesCompiler(compileMessage);
+  i18n.setMessagesCompiler(compileOnce());
   i18n.loadAndActivate({ locale, messages });
   return i18n;
 }

@@ -248,6 +248,36 @@ describe("budget alert email", () => {
     expect(elements(email.html).some((e) => e.tagName === "ul")).toBe(false);
   });
 
+  it("lists the maintenance scans that failed, below the budget's alerts or alone", () => {
+    const failedScans = [{ scan: "shareLinks", region: "eu", at: Date.UTC(2026, 10, 8) }];
+    const line = "shareLinks (eu), first at 2026-11-08T00:00:00.000Z";
+    const both = budgetAlertEmail({ ...sample, failedScans });
+    expect(both.subject).toBe("Portifact budget: projected US$52.40 this cycle (alert50)");
+    expect(both.text).toContain(`- ${line}`);
+    expect(both.text).toContain("- alert50 at US$52.40");
+    expect(bodyText(both.html)).toContain(line);
+
+    const alone = budgetAlertEmail({ ...sample, alerts: [], failedScans });
+    expect(alone.subject).toBe("Portifact maintenance: 1 scan failed");
+    expect(alone.text).not.toContain("New alerts");
+    expect(bodyText(alone.html)).toContain("Maintenance: 1 scan failed");
+    expect(bodyText(alone.html)).toContain(line);
+    expect(bodyText(alone.html)).toContain("maintenance_scan_failed");
+  });
+
+  it("puts the accounts whose held data goes unannounced before the scans", () => {
+    const email = budgetAlertEmail({
+      ...sample,
+      alerts: [],
+      failedScans: [{ scan: "graceNotices", region: "default", at: Date.UTC(2026, 10, 8) }],
+      unannouncedHolds: [{ ownerId: "ws_1", until: "2026-12-30" }],
+    });
+    expect(email.subject).toBe("Portifact maintenance: 1 hold ends unannounced, 1 scan failed");
+    expect(email.text).toContain("- ws_1, on 2026-12-30");
+    expect(email.text.indexOf("ws_1")).toBeLessThan(email.text.indexOf("graceNotices (default)"));
+    expect(bodyText(email.html)).toContain("ws_1, on 2026-12-30");
+  });
+
   it("escapes values it did not write", () => {
     const email = budgetAlertEmail({ ...sample, level: "<script>x</script>" });
     expect(elements(email.html).some((e) => e.tagName === "script")).toBe(false);
@@ -696,6 +726,7 @@ describe("previews", () => {
       "account-deletion-code",
       ...translated.map((code) => `account-deletion-code-${code}`),
       "budget-alert",
+      "budget-alert-failed-scans",
       "budget-alert-no-protection",
       "expiry-notice",
       "expiry-notice-one",

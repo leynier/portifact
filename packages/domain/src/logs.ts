@@ -18,6 +18,7 @@ export const PORTIFACT_ERROR_CODES = [
   "DOH_HTTP",
   "DOH_RCODE",
   "BUCKET_NOT_BOUND",
+  "RENDERING_LEAVING",
 ] as const;
 export type PortifactErrorCode = (typeof PORTIFACT_ERROR_CODES)[number];
 
@@ -134,6 +135,8 @@ export interface LogFields {
   moment?: string;
   error?: ErrorLabel;
   region?: Region | undefined;
+  /** A maintenance scan's name in the run's summary: a key written in the code, never data. */
+  scan?: string;
   /** A queue message's ID. */
   messageId?: string;
   /** Email Service's event ID. */
@@ -147,6 +150,8 @@ export interface LogFields {
    * (decision 0022, an unreadable plan grace); never a name or an address.
    */
   ownerId?: string;
+  /** A version's opaque ID, for a document the re-render scan passed over; never its name or path. */
+  versionId?: string;
   artifacts?: number;
   threads?: number;
   recipients?: number;

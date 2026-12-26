@@ -17,11 +17,13 @@ import {
   changeApprovalReview,
   getApprovalReview,
   requestApprovalReview,
+  reviewRequestJobOf,
   submitApprovalVerdict,
 } from "@portifact/services";
 import type { Hono } from "hono";
 import type { Env } from "../env.ts";
-import { artifactDb } from "../regions.ts";
+import { type HeadStart, headStart, startOf } from "../head-start.ts";
+import { artifactDb, artifactRegion } from "../regions.ts";
 import { error, failure, type Guarded, idempotent, readJson } from "./http.ts";
 
 // Under `/review`, beside review mode's `POST /review` and `/review/tab`, never on them.
@@ -37,6 +39,22 @@ type Outcome =
 export function reviewResponse(result: Outcome, status = 200) {
   if (!result.ok) return failure(result.code, result.message);
   return { status, body: ApprovalReviewView.parse(result.value) };
+}
+
+/**
+ * Asks for a review and sends its email job on right after: someone asked for those emails now.
+ * Shared with the MCP tool; run it as the work of an idempotency key, so a replay sends nothing.
+ */
+export async function startReview(
+  start: HeadStart,
+  handles: Awaited<ReturnType<typeof artifactRegion>>,
+  input: Parameters<typeof requestApprovalReview>[1],
+) {
+  const result = await requestApprovalReview(handles.db, input);
+  if (result.ok && result.value.request) {
+    headStart(start, handles, reviewRequestJobOf(result.value.request.id), input.now);
+  }
+  return reviewResponse(result, 201);
 }
 
 export function approvalReviewRoutes(
@@ -65,28 +83,25 @@ export function approvalReviewRoutes(
       if (!body.ok) return body.response;
       const artifactId = c.req.param("artifactId") as string;
       const at = now();
-      const db = await artifactDb(c.env, artifactId);
+      const handles = await artifactRegion(c.env, artifactId);
       return idempotent(
         c,
         {
-          db,
+          db: handles.db,
           userId,
           operation: "review.request",
           request: { artifactId, ...body.value },
           now: at,
         },
-        async () =>
-          reviewResponse(
-            await requestApprovalReview(db, {
-              userId,
-              artifactId,
-              reviewers: body.value.reviewers,
-              requiredApprovals: body.value.requiredApprovals,
-              showStatus: body.value.showStatus,
-              now: at,
-            }),
-            201,
-          ),
+        () =>
+          startReview(startOf(c), handles, {
+            userId,
+            artifactId,
+            reviewers: body.value.reviewers,
+            requiredApprovals: body.value.requiredApprovals,
+            showStatus: body.value.showStatus,
+            now: at,
+          }),
       );
     }),
   );

@@ -31,7 +31,7 @@ import type { Env as AppEnv } from "../../apps/app/src/env.ts";
 import type { Env as ContentEnv } from "../../apps/content/src/index.ts";
 import { type Env as JobsEnv, runQueue } from "../../apps/jobs/src/index.ts";
 import { issueDepsFromEnv } from "../../apps/jobs/src/integrations.ts";
-import { commentNotifierFromEnv } from "../../apps/jobs/src/notices.ts";
+import { commentNotifierFromEnv, graceNotifierFromEnv } from "../../apps/jobs/src/notices.ts";
 import { runOperator } from "../../apps/jobs/src/operator.ts";
 import { auditStreamDepsFromWebhooks, webhookDepsFromEnv } from "../../apps/jobs/src/webhooks.ts";
 import { setContentClockOffset } from "./clock.ts";
@@ -155,6 +155,15 @@ interface ThreadInput {
   path: string;
   /** Milliseconds in the past to write it at: the load test seeds earlier comments this way. */
   agoMs?: number;
+}
+
+interface ThreadsInput {
+  userId: string;
+  artifactId: string;
+  versionId: string;
+  path: string;
+  /** In change order, which is the order pages list them in; numbers follow `agoMs`. */
+  threads: { body: string; agoMs: number; state?: "open" | "resolved" }[];
 }
 
 interface ReviewCodeInput {
@@ -430,6 +439,53 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
     return Response.json(result, { status: result.ok ? 200 : 400 });
   }
 
+  // Many threads at once, written as `createAnnotationThread` leaves them: one at a time they meet
+  // the author's minute limit. The usage triggers count them like any other.
+  if (path === "/threads") {
+    const { threads, ...i } = input as ThreadsInput;
+    const target = JSON.stringify({ schema: 1, path: i.path, anchor: { kind: "document" } });
+    const rows = threads.map((thread) => ({
+      id: `th_${crypto.randomUUID()}`,
+      body: thread.body,
+      state: thread.state ?? "open",
+      at: now - thread.agoMs,
+    }));
+    const json = JSON.stringify(rows);
+    const each = "json_each(?1) as r, artifacts a where a.id = ?2 order by r.key";
+    // In parentheses: `||` binds as tightly as `->>`.
+    const field = (name: string) => `(r.value ->> '${name}')`;
+    const raw = regionBindings(env).db;
+    await raw.batch([
+      raw
+        .prepare(
+          `insert into annotation_events (artifact_id, thread_id, message_id, actor_id, write_id, kind, at)
+           select a.id, ${field("id")}, 'm' || ${field("id")}, ?3, ${field("id")}, 'thread_created', ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId),
+      raw
+        .prepare(
+          `insert into annotation_threads (id, artifact_id, version_id, owner_id, author_id, target,
+             target_bytes, path, state, resolved_at, resolved_by, message_count,
+             change_seq, created_at, updated_at)
+           select ${field("id")}, a.id, ?4, a.owner_id, ?3, ?5, length(?5), ?6, ${field("state")},
+             iif(${field("state")} = 'resolved', ${field("at")}, null),
+             iif(${field("state")} = 'resolved', ?3, null), 1,
+             (select e.id from annotation_events e where e.write_id = ${field("id")}),
+             ${field("at")}, ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId, i.versionId, target, i.path),
+      raw
+        .prepare(
+          `insert into annotation_messages (id, thread_id, artifact_id, owner_id, author_id, body,
+             body_bytes, created_at)
+           select 'm' || ${field("id")}, ${field("id")}, a.id, a.owner_id, ?3, ${field("body")},
+             length(cast(${field("body")} as blob)), ${field("at")} from ${each}`,
+        )
+        .bind(json, i.artifactId, i.userId),
+    ]);
+    return Response.json(rows.map((row) => row.id));
+  }
+
   // An edit suggestion and the owner's stored plan for it (decision 0027), as the suggestion
   // services will write them: a pending thread holding a text edit placed on the page the way the
   // bridge places it, and `buildPlan`'s plan from the stored files, cached for the owner.
@@ -671,6 +727,36 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
     return Response.json(result);
   }
 
+  // An owner's waiting emails about the end of a plan's grace (decision 0022), sent at a moment
+  // `offsetMs` from now with the jobs Worker's real notifier; they land where `/mail` reads them.
+  if (path === "/grace-notices") {
+    const { ownerId, offsetMs = 0 } = input as { ownerId: string; offsetMs?: number };
+    const captured = {
+      async send(message: { to: string }) {
+        await env.ARTIFACTS.put(
+          `${MAIL_PREFIX}${message.to.toLowerCase()}`,
+          JSON.stringify(message),
+        );
+        return { messageId: crypto.randomUUID() };
+      },
+    } as unknown as SendEmail;
+    const deps = {
+      access: regionsFromEnv(env).get("default").accessDb,
+      graceNotifier: graceNotifierFromEnv({ EMAIL: captured, APP_ORIGIN: env.APP_ORIGIN }),
+    };
+    const { results } = await env.DB.prepare(
+      "select id from outbox where topic = 'plan_grace_notice' and subject = ?",
+    )
+      .bind(ownerId)
+      .all<{ id: number }>();
+    const outcomes = [];
+    for (const { id } of results) {
+      const job = { id, topic: "plan_grace_notice" } as const;
+      outcomes.push(await runJob(db, env.ARTIFACTS, job, now + offsetMs, deps));
+    }
+    return Response.json({ outcomes });
+  }
+
   if (path === "/clock") {
     const { artifactId, offsetMs } = input as ClockInput;
     setContentClockOffset(artifactId, offsetMs);
@@ -887,7 +973,9 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
         return { messageId: crypto.randomUUID() };
       },
     } as unknown as SendEmail;
-    const jobsEnv = { ...env, EMAIL: captured } as unknown as JobsEnv;
+    // Follow-up rows stay in the outbox, where the next round finds them.
+    const JOBS = { sendBatch: async () => {} };
+    const jobsEnv = { ...env, EMAIL: captured, JOBS } as unknown as JobsEnv;
     const ran: { region: Region; topic: string; acked: boolean }[] = [];
     for (let round = 0; round < 5; round += 1) {
       const before = ran.length;

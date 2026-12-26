@@ -29,6 +29,22 @@ async function expiring(ownerId: string, left: number) {
   return artifactId;
 }
 
+/** `count` active artifacts of `ownerId` that expire in two days, copies of one it publishes. */
+async function manyExpiring(ownerId: string, count: number) {
+  const first = await expiring(ownerId, 2 * DAY);
+  const row = await artifactRow(first);
+  if (!row) throw new Error("no artifact");
+  const ids = [first];
+  for (let i = 1; i < count; i += 1) {
+    const id = `${first.slice(0, -4)}${String(i).padStart(4, "0")}`;
+    await db()
+      .insert(schema.artifacts)
+      .values({ ...row, id });
+    ids.push(id);
+  }
+  return ids;
+}
+
 /** A notifier that records what it was asked to send, or fails with `error`. */
 function fakeNotifier(error?: Error) {
   const sent: Parameters<ExpiryNotifier["send"]>[0][] = [];
@@ -87,6 +103,18 @@ describe("scheduleExpiryNotices", () => {
       expiryNoticeAt: NOW,
     });
     expect(await artifactRow(later)).toMatchObject({ expiryNoticeFor: null, expiryNoticeAt: null });
+  });
+
+  it("schedules and sends one notice for more artifacts than D1 binds parameters", async () => {
+    const ada = await user();
+    const ids = await manyExpiring(ada.id, 150);
+    expect(await scheduleExpiryNotices(db(), NOW)).toEqual({ owners: 1, artifacts: 150 });
+    const job = await onlyJob(ada.id);
+    expect((await artifactRow(ids[149] as string))?.expiryNoticeAt).toBe(NOW);
+    const { notifier, sent } = fakeNotifier();
+    await runJob(db(), env.ARTIFACTS, message(job), NOW, { notifier });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.artifacts.map((artifact) => artifact.id).sort()).toEqual([...ids].sort());
   });
 
   it("never schedules the same expiry twice, also when two runs race", async () => {

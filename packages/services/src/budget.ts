@@ -1,7 +1,7 @@
 // Budget state, alerts and the operator override (plan section 12). The jobs Worker records a
 // measurement every run; services read the effective protection to enforce it; the operator tool
 // shows the state and overrides it. The rules themselves are in packages/domain/src/budget.ts.
-import { type GlobalDb, type RegionalDb, schema } from "@portifact/db";
+import { type Db, type GlobalDb, type RegionalDb, schema } from "@portifact/db";
 import {
   assessBudget,
   type BudgetAssessment,
@@ -14,6 +14,9 @@ import {
   type DataWork,
   EMPTY_METRICS,
   effectiveProtection,
+  type FailedScan,
+  holdAlertKind,
+  holdAlertPrefix,
   NO_PROTECTION,
   ok,
   type PlatformMetrics,
@@ -22,9 +25,11 @@ import {
   type ProtectionAction,
   type Result,
   readMetrics,
+  scanAlertKind,
 } from "@portifact/domain";
-import { and, count, desc, eq, gte, inArray, isNull, sql, sum } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, type SQL, sql, sum } from "drizzle-orm";
 import { emailsSentInCycle } from "./email.ts";
+import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 
 const ROW_ID = "global";
 
@@ -102,12 +107,17 @@ function stateOf(row: BudgetRow, now: number): BudgetState {
   };
 }
 
-async function budgetRow(db: GlobalDb): Promise<BudgetRow | undefined> {
-  const [row] = await db
+/** The query for the budget row, for a batch of the global database; `protectionOf` reads it. */
+export function budgetQuery(db: GlobalDb) {
+  return db
     .select()
     .from(schema.platformBudget)
     .where(eq(schema.platformBudget.id, ROW_ID))
     .limit(1);
+}
+
+async function budgetRow(db: GlobalDb): Promise<BudgetRow | undefined> {
+  const [row] = await budgetQuery(db);
   return row;
 }
 
@@ -117,9 +127,14 @@ export async function getBudgetState(db: GlobalDb, now: number): Promise<BudgetS
   return row ? stateOf(row, now) : null;
 }
 
+/** The protection that applies now by the budget row; none before anything was measured. */
+export function protectionOf(row: BudgetRow | undefined, now: number): Protection {
+  return row ? stateOf(row, now).effective : NO_PROTECTION;
+}
+
 /** The protection that applies now; none before anything was measured. */
 export async function platformProtection(db: GlobalDb, now: number): Promise<Protection> {
-  return (await getBudgetState(db, now))?.effective ?? NO_PROTECTION;
+  return protectionOf(await budgetRow(db), now);
 }
 
 /**
@@ -138,15 +153,21 @@ export async function checkDataWriteCapacity(
   return checkDataCapacity((await platformProtection(db, now)).actions, work);
 }
 
+/** Whether a source measured a metric: anything but a finite number counts as not measured. */
+const isMeasured = (value: number | null | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
 /**
  * Estimates the cycle's usage from what D1 already knows: the bytes of every stored object (what
  * R2 holds for Portifact) and the objects created this cycle (each one at least one class A
  * upload), and the emails counted as they were sent (`email_counters`). Cloudflare's analytics,
- * when configured, replace the estimates with measured values.
+ * when configured, replace the estimates with the values in `measured`. Each estimate of the
+ * objects reads the whole table in every region, so it runs only when `measured` lacks its value.
  */
 export async function measurePlatformUsage(
   regions: { global: GlobalDb; all(): readonly { db: RegionalDb }[] },
   now: number,
+  measured: Partial<PlatformMetrics> = {},
 ): Promise<PlatformMetrics> {
   const { start } = budgetCycle(now);
   const o = schema.objects;
@@ -154,13 +175,17 @@ export async function measurePlatformUsage(
   let storedBytes = 0;
   let classA = 0;
   for (const { db } of regions.all()) {
-    const [stored] = await db.select({ bytes: sum(o.size) }).from(o);
-    const [created] = await db.select({ count: count() }).from(o).where(gte(o.createdAt, start));
-    storedBytes += Number(stored?.bytes ?? 0);
-    classA += created?.count ?? 0;
+    if (!isMeasured(measured.storedBytes)) {
+      const [stored] = await db.select({ bytes: sum(o.size) }).from(o);
+      storedBytes += Number(stored?.bytes ?? 0);
+    }
+    if (!isMeasured(measured.r2ClassA)) {
+      const [created] = await db.select({ count: count() }).from(o).where(gte(o.createdAt, start));
+      classA += created?.count ?? 0;
+    }
   }
   const db = regions.global;
-  return {
+  const metrics: PlatformMetrics = {
     storedBytes,
     r2ClassA: classA,
     r2ClassB: null,
@@ -175,6 +200,10 @@ export async function measurePlatformUsage(
     dataRowsWritten: null,
     dataStoredBytes: null,
   };
+  for (const [key, value] of Object.entries(measured) as [keyof PlatformMetrics, number][]) {
+    if (isMeasured(value)) metrics[key] = value;
+  }
+  return metrics;
 }
 
 export interface RecordedMeasurement {
@@ -327,6 +356,74 @@ export async function listBudgetAlerts(
   return rows.map(alertOf);
 }
 
+/**
+ * Records an alert for each maintenance scan that failed, once per scan, region and day
+ * (`scanAlertKind`). The next budget run emails them with its own.
+ */
+export async function recordScanAlerts(
+  db: GlobalDb,
+  failed: readonly FailedScan[],
+  now: number,
+): Promise<void> {
+  await recordAlerts(
+    db,
+    failed.map((scan) => [scanAlertKind(scan, now)]),
+    now,
+  );
+}
+
+/**
+ * Records an alert for each hold about to end without its last warning (`holdAlertKind`), only
+ * while the owner's plan row is there: its deletion removes both (`eraseOwnerHoldAlerts`), and a
+ * scan that read the owner before must not bring its ID back.
+ */
+export async function recordHoldAlerts(
+  db: GlobalDb,
+  holds: readonly { ownerId: string; until: number }[],
+  now: number,
+): Promise<void> {
+  const p = schema.ownerPlans;
+  await recordAlerts(
+    db,
+    holds.map((hold) => [holdAlertKind(hold, now), hold.ownerId]),
+    now,
+    sql`exists (select 1 from ${p} where ${p.ownerId} = ${jsonColumn(1)})`,
+  );
+}
+
+/**
+ * Deletes the alerts about an owner's holds, the only ones that name an owner, with the owner
+ * (the final batch of an account's or a workspace's deletion). The start is compared as it is:
+ * in a `like` pattern the `_` of an ID stands for any character.
+ */
+export function eraseOwnerHoldAlerts(db: Db, ownerId: string, condition: SQL) {
+  const a = schema.budgetAlerts;
+  const prefix = holdAlertPrefix(ownerId);
+  return db
+    .delete(a)
+    .where(and(sql`substr(${a.kind}, 1, length(${prefix})) = ${prefix}`, condition));
+}
+
+/** Alerts that are not about spend, each kind (a row's first value) once per cycle. */
+async function recordAlerts(
+  db: GlobalDb,
+  rows: readonly (readonly string[])[],
+  now: number,
+  // `true` keeps SQLite from reading the conflict clause as a join.
+  condition: SQL = sql`true`,
+): Promise<void> {
+  // Columns in schema order: id, cycle, kind, level, projected, created, notified.
+  const cycle = budgetCycle(now).start;
+  for (const chunk of jsonRows(rows)) {
+    await db
+      .insert(schema.budgetAlerts)
+      .select(
+        sql`select null, ${cycle}, ${jsonColumn(0)}, 'none', 0, ${now}, null from ${chunk} where ${condition}`,
+      )
+      .onConflictDoNothing();
+  }
+}
+
 /** Alerts of the cycle whose email has not gone out yet, oldest first. */
 export async function pendingBudgetAlerts(
   db: GlobalDb,
@@ -352,5 +449,5 @@ export async function markBudgetAlertsNotified(
   await db
     .update(a)
     .set({ notifiedAt: sql`coalesce(${a.notifiedAt}, ${now})` })
-    .where(inArray(a.id, ids));
+    .where(sql`${a.id} in ${jsonValues(ids)}`);
 }

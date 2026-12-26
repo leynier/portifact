@@ -1,7 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { regionsFromEnv, schema } from "@portifact/db";
-import { beforeEach, describe, expect, it } from "vitest";
-import worker, { artifactIdFromHost, byteSpan, handle, requestedPath } from "../src/index.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import worker, { artifactIdFromHost, handle, requestedPath } from "../src/index.ts";
 
 const ID = "k7d2qm4xab";
 const ORIGIN = `https://${ID}.portifact.dev`;
@@ -181,6 +181,54 @@ describe("artifact delivery", () => {
     expect(await response.text()).toBe("");
   });
 
+  // The edge weakens the ETag of what it compresses, so browsers revalidate with `W/"…"`.
+  it.each([
+    ["weak", `W/"${sha("d")}"`],
+    ["a list", `"${sha("a")}", W/"${sha("d")}"`],
+    ["any", "*"],
+  ])("answers 304 without reading storage for a matching If-None-Match: %s", async (_, tag) => {
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      const headers = { "If-None-Match": tag };
+      for (const init of [
+        { headers },
+        { headers, method: "HEAD" },
+        // If-None-Match is evaluated before Range (RFC 9110, section 13.2.2).
+        { headers: { ...headers, Range: "bytes=2-5" } },
+      ]) {
+        const response = await get("/data.txt", init);
+        expect(response.status).toBe(304);
+        expect(response.headers.get("etag")).toBe(`"${sha("d")}"`);
+        expect(response.headers.get("cache-control")).toBe("no-cache");
+        expect(response.headers.get("content-range")).toBeNull();
+        expect(await response.text()).toBe("");
+      }
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it.each([
+    ["another weak tag", `W/"${sha("a")}"`],
+    ["malformed", `W/${sha("d")}`],
+  ])("sends the file or the range when If-None-Match does not match: %s", async (_, tag) => {
+    const headers = { "If-None-Match": tag };
+    const whole = await get("/data.txt", { headers });
+    expect(whole.status).toBe(200);
+    expect(await whole.text()).toBe("0123456789");
+    const head = await get("/data.txt", { headers, method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-length")).toBe("10");
+    const part = await get("/data.txt", { headers: { ...headers, Range: "bytes=2-5" } });
+    expect(part.status).toBe(206);
+    expect(await part.text()).toBe("2345");
+  });
+
+  it("answers a missing file with 404 whatever If-None-Match says", async () => {
+    expect((await get("/missing.css", { headers: { "If-None-Match": "*" } })).status).toBe(404);
+  });
+
   it("answers HEAD without a body", async () => {
     const response = await get("/data.txt", { method: "HEAD" });
     expect(response.status).toBe(200);
@@ -203,6 +251,245 @@ describe("artifact delivery", () => {
     expect(response.status).toBe(206);
     expect(response.headers.get("content-range")).toBe("bytes 7-9/10");
     expect(await response.text()).toBe("789");
+  });
+
+  it("resumes a download only while the file is the one the client holds", async () => {
+    const resume = (tag: string) =>
+      get("/data.txt", { headers: { Range: "bytes=4-", "If-Range": tag } });
+    const same = await resume(`"${sha("d")}"`);
+    expect(same.status).toBe(206);
+    expect(same.headers.get("content-range")).toBe("bytes 4-9/10");
+    expect(await same.text()).toBe("456789");
+    for (const tag of [
+      `"${sha("a")}"`,
+      // The edge weakens the tag of what it compresses; a weak tag proves no bytes.
+      `W/"${sha("d")}"`,
+      `"${sha("a")}", "${sha("d")}"`,
+      sha("d"),
+      "*",
+      "Sun, 08 Nov 2026 12:00:00 GMT",
+    ]) {
+      const whole = await resume(tag);
+      expect(whole.status, tag).toBe(200);
+      expect(whole.headers.get("content-range")).toBeNull();
+      expect(whole.headers.get("content-length")).toBe("10");
+      expect(await whole.text()).toBe("0123456789");
+    }
+  });
+
+  it("answers a range outside the file with 416 and its size, without reading storage", async () => {
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      for (const range of [
+        "bytes=10-",
+        "bytes=10-20",
+        "bytes=999999999999999999999-",
+        "bytes=-0",
+      ]) {
+        const response = await get("/data.txt", { headers: { Range: range } });
+        expect(response.status, range).toBe(416);
+        expect(response.headers.get("content-range")).toBe("bytes */10");
+        expect(response.headers.get("cache-control")).toBe("no-cache");
+        expect(await response.text()).toBe("");
+      }
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+    // A client that holds another file is sent this one, wherever its range starts.
+    const changed = await get("/data.txt", {
+      headers: { Range: "bytes=10-", "If-Range": `"${sha("a")}"` },
+    });
+    expect(changed.status).toBe(200);
+    expect(await changed.text()).toBe("0123456789");
+  });
+
+  it("sends the whole file for ranges it does not serve", async () => {
+    for (const range of [
+      "bytes=0-1,4-5",
+      "bytes=0-1,90-",
+      "bytes=5-2",
+      "bytes=-",
+      "bytes=a-b",
+      "lines=0-1",
+      "2-5",
+    ]) {
+      const response = await get("/data.txt", { headers: { Range: range } });
+      expect(response.status, range).toBe(200);
+      expect(response.headers.get("content-range")).toBeNull();
+      expect(response.headers.get("content-length")).toBe("10");
+      expect(await response.text()).toBe("0123456789");
+    }
+  });
+
+  it("asks R2 for exact bytes, never for what the client's headers say", async () => {
+    // R2 throws for an unsatisfiable range header, which the local simulator does not do.
+    const read = vi.spyOn(env.ARTIFACTS, "get");
+    try {
+      await (await get("/data.txt", { headers: { Range: "bytes=0-" } })).text();
+      await (await get("/data.txt", { headers: { Range: "bytes=8-50" } })).text();
+      await (await get("/data.txt", { headers: { Range: "bytes=50-", "If-Range": "*" } })).text();
+      expect(read.mock.calls.map(([, options]) => options)).toEqual([
+        { range: { offset: 0, length: 10 } },
+        { range: { offset: 8, length: 2 } },
+        {},
+      ]);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  describe("reusing a public page's hashed files", () => {
+    const HASHED = "assets/index-a1b2c3d4.js";
+    const REUSED = "private, max-age=60";
+    const TAG = `"${sha("c")}"`;
+    const load = { "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Dest": "script" };
+    const run = (sql: string, ...values: unknown[]) =>
+      env.DB.prepare(sql)
+        .bind(...values)
+        .run();
+    const rename = (path: string, to: string) =>
+      run("UPDATE version_files SET path = ? WHERE path = ?", to, path);
+    const policy = async (headers: Record<string, string>, path = `/${HASHED}`, method = "GET") => {
+      const response = await get(path, { headers, method });
+      return [response.status, response.headers.get("cache-control")];
+    };
+
+    beforeEach(() => rename("assets/app.js", HASHED));
+
+    it("lets the page's own scripts, styles, fonts and images be used again for a minute", async () => {
+      for (const dest of ["script", "style", "font", "image"]) {
+        expect(await policy({ ...load, "Sec-Fetch-Dest": dest })).toEqual([200, REUSED]);
+      }
+      expect(await policy({ ...load, "If-None-Match": TAG })).toEqual([304, REUSED]);
+    });
+
+    it("keeps a held copy to the same kind of load of the same page, and to this browser", async () => {
+      const { headers } = await get(`/${HASHED}`, { headers: load });
+      // A typed address, a sibling artifact and a `fetch` send other values, so they ask again.
+      expect(headers.get("vary")).toBe("Sec-Fetch-Dest, Sec-Fetch-Mode, Sec-Fetch-Site");
+      for (const name of ["age", "expires", "set-cookie", "cdn-cache-control"]) {
+        expect(headers.get(name), name).toBeNull();
+      }
+    });
+
+    it("asks again for everything else", async () => {
+      for (const headers of [
+        {},
+        { ...load, "Sec-Fetch-Site": "same-site" },
+        { ...load, "Sec-Fetch-Site": "cross-site" },
+        { ...load, "Sec-Fetch-Site": "none" },
+        ...[
+          "document",
+          "iframe",
+          "object",
+          "empty",
+          "manifest",
+          "video",
+          "worker",
+          "serviceworker",
+        ].map((dest) => ({ ...load, "Sec-Fetch-Dest": dest })),
+      ]) {
+        expect(await policy(headers), JSON.stringify(headers)).toEqual([200, "no-cache"]);
+      }
+      expect(await policy(load, `/${HASHED}`, "HEAD")).toEqual([200, "no-cache"]);
+      expect(await policy(load, "/data.txt")).toEqual([200, "no-cache"]);
+      await rename("docs/index.html", "docs/page-a1b2c3d4.html");
+      expect(await policy(load, "/docs/page-a1b2c3d4.html")).toEqual([200, "no-cache"]);
+    });
+
+    it("asks again for ranges, whatever their answer", async () => {
+      const range = (value: string, more = {}) => policy({ ...load, Range: value, ...more });
+      expect(await range("bytes=0-3")).toEqual([206, "no-cache"]);
+      expect(await range("bytes=999-")).toEqual([416, "no-cache"]);
+      expect(await range("bytes=0-1,3-4")).toEqual([200, "no-cache"]);
+      expect(await range("bytes=0-3", { "If-Range": '"old"' })).toEqual([200, "no-cache"]);
+      expect(await range("bytes=0-3", { "If-None-Match": TAG })).toEqual([304, "no-cache"]);
+    });
+
+    it("never lets an answer that sets a cookie be used again", async () => {
+      // A cookie a sibling planted, which the answer expires.
+      const response = await get(`/${HASHED}`, {
+        headers: { ...load, Cookie: "__Secure-pf_read=planted" },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.getSetCookie()).not.toEqual([]);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+    });
+
+    it("never lets a refusal, an error or Portifact's own paths be used again", async () => {
+      const refused = async (headers = {}, path = `/${HASHED}`) => {
+        const [status, cache] = await policy({ ...load, ...headers }, path);
+        expect(cache, `${status} ${path}`).toBe("no-store");
+        return status;
+      };
+      expect(await refused({}, "/assets/gone-a1b2c3d4.js")).toBe(404);
+      expect(await refused({}, "/__portifact/index-a1b2c3d4.js")).toBe(404);
+      expect(await refused({ "Service-Worker": "script" })).toBe(403);
+      await env.ARTIFACTS.delete(`objects/u_owner/${sha("c")}`);
+      expect(await refused()).toBe(503);
+      const month = Date.UTC(2026, 10, 1);
+      await run(
+        "INSERT INTO traffic_counters (owner_id, cycle_start, requests, bytes, updated_at) VALUES ('u_owner', ?, 1000000000, 0, ?)",
+        month,
+        NOW,
+      );
+      expect(await refused()).toBe(429);
+      await run("DELETE FROM traffic_counters");
+    });
+
+    it("follows the access mode of the moment", async () => {
+      const become = (mode: string) => run("UPDATE artifacts SET access_mode = ?", mode);
+      for (const mode of ["restricted", "authenticated", "workspace", "domain"]) {
+        await become(mode);
+        expect(await policy(load), mode).toEqual([401, "no-store"]);
+        expect(await policy({ ...load, "If-None-Match": TAG }), mode).toEqual([401, "no-store"]);
+      }
+      await become("public");
+      expect(await policy(load)).toEqual([200, REUSED]);
+    });
+
+    // A page left open that needs the file every second, in a browser that follows the headers.
+    it.each([
+      ["suspended", "UPDATE artifacts SET state = 'suspended'"],
+      ["archived", "UPDATE artifacts SET state = 'archived'"],
+      ["deleted", "UPDATE artifacts SET state = 'purging'"],
+      ["made private", "UPDATE artifacts SET access_mode = 'restricted'"],
+    ])("holds a file less than a minute after the artifact is %s", async (_, change) => {
+      const longest = [];
+      for (const changedAt of [1, 59, 60, 61, 121]) {
+        await seed();
+        await rename("assets/app.js", HASHED);
+        let freshUntil = 0;
+        let tag: string | null = null;
+        let lastUse = 0;
+        const answers: number[] = [];
+        for (let second = 0; second < changedAt + 130; second++) {
+          if (second === changedAt) await run(change);
+          if (second < freshUntil) {
+            lastUse = second;
+            continue;
+          }
+          const headers = { ...load, ...(tag === null ? {} : { "If-None-Match": tag }) };
+          const response = await handle(
+            new Request(`${ORIGIN}/${HASHED}`, { headers }),
+            env,
+            NOW + second * 1000,
+          );
+          answers.push(response.status);
+          if (response.status >= 400) break;
+          lastUse = second;
+          tag = response.headers.get("etag") ?? tag;
+          const age = /^private, max-age=(\d+)$/.exec(response.headers.get("cache-control") ?? "");
+          freshUntil = second + Number(age?.[1] ?? 0);
+        }
+        // Renewed by a 304 each minute, then refused at the first question after the change.
+        expect(answers).toEqual([200, ...Array(Math.ceil(changedAt / 60) - 1).fill(304), 401]);
+        longest.push(lastUse - changedAt);
+      }
+      // The worst case is an answer in the second before the change.
+      expect(longest).toEqual([58, 0, -1, 58, 58]);
+    });
   });
 
   it("keeps two artifacts' files apart when they share a path", async () => {
@@ -345,13 +632,6 @@ describe("artifact delivery", () => {
 });
 
 describe("routing helpers", () => {
-  it("resolves every R2 range shape to a byte span", () => {
-    expect(byteSpan({ offset: 2, length: 4 }, 10)).toEqual({ start: 2, length: 4 });
-    expect(byteSpan({ offset: 7 }, 10)).toEqual({ start: 7, length: 3 });
-    expect(byteSpan({ length: 4 }, 10)).toEqual({ start: 0, length: 4 });
-    expect(byteSpan({ suffix: 3 }, 10)).toEqual({ start: 7, length: 3 });
-  });
-
   it("extracts artifact ids from hostnames", () => {
     expect(artifactIdFromHost(`${ID}.portifact.dev`, "portifact.dev")).toBe(ID);
     expect(artifactIdFromHost("UPPERCASE1.portifact.dev", "portifact.dev")).toBeNull();

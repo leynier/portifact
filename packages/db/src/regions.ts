@@ -10,10 +10,8 @@ import {
   UNKNOWN_REQUEST,
 } from "@portifact/contracts";
 import { drizzle } from "drizzle-orm/d1";
-import * as accessSchema from "./access-schema.ts";
 import type { AccessDb, Db } from "./index.ts";
 import { guardedAs, guardFor, underlyingBinding } from "./region-guard.ts";
-import * as schema from "./schema.ts";
 import { REGIONS } from "./schema.ts";
 
 export type Region = (typeof REGIONS)[number];
@@ -42,9 +40,17 @@ export function isRegion(value: string): value is Region {
   return (REGIONS as readonly string[]).includes(value);
 }
 
+/**
+ * A client without the schema: every request builds several, and with it Drizzle rebuilds the
+ * relational config of every table each time, which only `db.query` (left out of `Db`) reads.
+ */
+function bareDb(d1: D1Database): Db & AccessDb {
+  return drizzle(d1) as unknown as Db & AccessDb;
+}
+
 /** Wraps a binding as the global database, for the request it answers. */
 export function globalDb(d1: D1Database, request: RequestContext = UNKNOWN_REQUEST): GlobalDb {
-  return Object.assign(drizzle(d1, { schema }), { request }) as unknown as GlobalDb;
+  return Object.assign(bareDb(d1), { request }) as unknown as GlobalDb;
 }
 
 /**
@@ -101,7 +107,7 @@ export function baseEnv<E extends object>(env: E): E {
 
 /** Wraps a binding as a region's database, attached to its deployment's global database. */
 export function regionalDb(d1: D1Database, global: GlobalDb): RegionalDb {
-  return Object.assign(drizzle(d1, { schema }), { global }) as unknown as RegionalDb;
+  return Object.assign(bareDb(d1), { global }) as unknown as RegionalDb;
 }
 
 /**
@@ -126,7 +132,7 @@ export function sharedHandle(one: Db, other: Db): Db | null {
   if (underlyingBinding(one.$client) !== underlyingBinding(other.$client)) return null;
   let handle = BOTH.get(one);
   if (!handle) {
-    handle = drizzle(guardedAs(one.$client, "both"), { schema });
+    handle = bareDb(guardedAs(one.$client, "both"));
     BOTH.set(one, handle);
   }
   return handle;
@@ -191,8 +197,7 @@ const REGION_BINDINGS = {
 export function regionsFromEnv(env: RegionEnv): Regions {
   const guard = guardFor(env.REGION_GUARD);
   const global = globalDb(guard(env.DB, "global", "global"), env[REQUEST_CONTEXT]);
-  const access = (d1: D1Database | undefined) =>
-    d1 ? drizzle(d1, { schema: accessSchema }) : undefined;
+  const access = (d1: D1Database | undefined) => (d1 ? bareDb(d1) : undefined);
   const handles = new Map<Region, RegionHandles>([
     [
       "default",

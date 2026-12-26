@@ -1,5 +1,6 @@
 // Bindings of the portifact-app Worker. Non-secret values come from `vars` in wrangler.jsonc;
 // secrets are set with `wrangler secret put` (docs/releasing.md) and `.dev.vars` locally.
+import type { JobMessage } from "@portifact/contracts";
 import type { DomainEnv } from "@portifact/services";
 
 /**
@@ -23,6 +24,11 @@ export interface Env extends DomainEnv {
   /** Artifact content and sources, keyed by owner and SHA-256 (packages/services). */
   ARTIFACTS: R2Bucket;
   EMAIL: SendEmail;
+  /**
+   * The jobs Worker's queue, only for the head start of a job someone waits for (src/head-start.ts).
+   * Without it the job starts at the next minute's relay.
+   */
+  JOBS?: Queue<JobMessage> | undefined;
   /** Origin of the identity and authorization server, for example https://app.portifact.com. */
   APP_ORIGIN: string;
   GOOGLE_CLIENT_ID: string;

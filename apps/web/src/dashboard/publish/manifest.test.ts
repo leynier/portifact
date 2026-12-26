@@ -1,8 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { LIMITS } from "@portifact/contracts";
 import { strToU8, zipSync } from "fflate";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { inProcessBuilder } from "./builder.ts";
 import {
+  AHEAD,
   buildManifest,
   ManifestError,
   type ManifestProgress,
@@ -305,5 +307,123 @@ describe("buildManifest for documents", () => {
       buildManifest({ kind: "text", text: `${atLimit}b`, fileName: "big.txt" }, { type: "text" }),
     );
     expect(over.reason).toBe("document_too_large");
+  });
+});
+
+describe("hashing picked files ahead of their turn", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Files whose whole reads wait until the test settles them, by index. */
+  function gated(count: number, size?: number) {
+    const reads = new Map<number, { finish(): void; fail(error: Error): void }>();
+    const files = Array.from({ length: count }, (_, index) => {
+      const blob = new Blob([`file ${index}`]);
+      const bytes = blob.arrayBuffer.bind(blob);
+      if (size !== undefined) Object.defineProperty(blob, "size", { value: size });
+      blob.arrayBuffer = () =>
+        new Promise((resolve, reject) => {
+          const settle = (run: () => void) => () => {
+            reads.delete(index);
+            run();
+          };
+          reads.set(index, {
+            finish: settle(() => resolve(bytes())),
+            fail: (error) => settle(() => reject(error))(),
+          });
+        });
+      return { path: `s/${index === 0 ? "index.html" : `${index}.txt`}`, blob };
+    });
+    return { source: { kind: "files", folder: true, files } as ManifestSource, reads };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it("reports the same manifest and progress as hashing one file at a time", async () => {
+    for (let round = 0; round < 10; round++) {
+      const files = Array.from({ length: 1 + Math.floor(Math.random() * 40) }, (_, index) => ({
+        path: index === 0 ? "index.html" : `f${index}.bin`,
+        blob: new Blob([randomBytes(Math.floor(Math.random() * 3) * 7_919)]),
+      }));
+      const source: ManifestSource = { kind: "files", folder: false, files };
+      const run = async () => {
+        const seen: ManifestProgress[] = [];
+        const manifest = await buildManifest(source, { type: "site" }, (p) => seen.push(p));
+        return { manifest, seen };
+      };
+      const native = await run();
+      // Without the native hash every file is streamed at its turn.
+      vi.stubGlobal("crypto", {});
+      expect(native).toEqual(await run());
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads a bounded number of files at once and keeps their order", async () => {
+    const { source, reads } = gated(40);
+    const building = buildManifest(source, { type: "site" });
+    let most = 0;
+    for (let done = 0; done < 40; done++) {
+      await settled();
+      most = Math.max(most, reads.size);
+      // The latest read finishes first.
+      reads.get(Math.max(...reads.keys()))?.finish();
+    }
+    expect(most).toBe(AHEAD.files);
+    const { files } = await building;
+    expect(files.map((f) => f.sha256)).toEqual(files.map((_, index) => sha(`file ${index}`)));
+  });
+
+  it("holds a bounded number of bytes at once", async () => {
+    const { source, reads } = gated(9, AHEAD.bytes / 4);
+    const building = buildManifest(source, { type: "site", maxBytes: AHEAD.bytes * 4 });
+    for (let done = 0; done < 9; done++) {
+      await settled();
+      expect(reads.size).toBe(Math.min(4, 9 - done));
+      reads.get(Math.min(...reads.keys()))?.finish();
+    }
+    expect((await building).files).toHaveLength(9);
+  });
+
+  it("streams a file larger than those bytes instead of reading it whole", async () => {
+    const { source, reads } = gated(1, AHEAD.bytes + 1);
+    const manifest = await buildManifest(source, { type: "site", maxBytes: AHEAD.bytes * 4 });
+    expect(reads.size).toBe(0);
+    expect(manifest.files[0]?.sha256).toBe(sha("file 0"));
+  });
+
+  it("reports the first file in order that cannot be read, and stops reading", async () => {
+    const { source, reads } = gated(40);
+    const seen: ManifestProgress[] = [];
+    const building = buildManifest(source, { type: "site" }, (p) => seen.push(p));
+    const failed = building.catch((error: unknown) => error);
+    await settled();
+    reads.get(3)?.fail(new Error("third"));
+    await settled();
+    reads.get(1)?.fail(new Error("first"));
+    await settled();
+    reads.get(0)?.finish();
+    expect(await failed).toEqual(new Error("first"));
+    expect(seen.at(-1)?.doneFiles).toBe(1);
+    const started = Math.max(...reads.keys());
+    for (const read of [...reads.values()]) read.finish();
+    await settled();
+    expect(reads.size).toBe(0);
+    expect(started).toBeLessThan(AHEAD.files + 3);
+  });
+
+  it("starts no more reads once an in-process build is cancelled", async () => {
+    const { source, reads } = gated(40);
+    const cancel = new AbortController();
+    const building = inProcessBuilder.build(
+      { source, options: { type: "site" } },
+      () => {},
+      cancel.signal,
+    );
+    await settled();
+    expect(reads.size).toBe(AHEAD.files);
+    cancel.abort();
+    await expect(building).rejects.toThrow("cancelled");
+    for (const read of [...reads.values()]) read.finish();
+    await settled();
+    expect(reads.size).toBe(0);
   });
 });

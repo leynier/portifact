@@ -9,7 +9,7 @@ import type {
 } from "@portifact/contracts";
 import { Avatar, Badge } from "@portifact/ui";
 import { EyeOff } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { useFormatDate, useRelativeTime, useT } from "../context.tsx";
 import { MessageAttachments } from "./attachments.tsx";
 
@@ -71,6 +71,18 @@ export function TargetSummary({
 }
 
 /**
+ * The minute the list of threads was last drawn. Its cards are memoized, so a new minute draws
+ * their relative times again, and only them; without it a comment would read "now" for good.
+ */
+export const MinuteContext = createContext(0);
+
+/** How long ago a moment was. */
+function RelativeTime({ iso }: { iso: string }) {
+  useContext(MinuteContext);
+  return useRelativeTime()(iso);
+}
+
+/**
  * One message: the author's initial, name and how long ago they wrote it (the full date on
  * hover), whether it is hidden, and its body or why it has none. `actions` sit at the end of the
  * author's line, such as the message's menu.
@@ -87,7 +99,6 @@ export function MessageContent({
 }) {
   const t = useT();
   const formatDate = useFormatDate();
-  const relative = useRelativeTime();
   const author = message.own
     ? t("review.message.you")
     : (message.author?.name ?? t("review.message.formerAccount"));
@@ -113,7 +124,7 @@ export function MessageContent({
             ) : null}{" "}
             <span className="text-xs text-text-muted">
               <time dateTime={message.createdAt} title={formatDate(message.createdAt, true)}>
-                {relative(message.createdAt)}
+                <RelativeTime iso={message.createdAt} />
               </time>
               {message.editedAt ? ` · ${t("review.message.edited")}` : ""}
             </span>

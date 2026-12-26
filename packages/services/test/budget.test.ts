@@ -28,6 +28,7 @@ import {
   pendingBudgetAlerts,
   platformProtection,
   recordBudgetMeasurement,
+  recordScanAlerts,
   setBudgetOverride,
 } from "../src/budget.ts";
 import {
@@ -203,6 +204,20 @@ describe("measuring and recording the budget", () => {
     expect(await pendingBudgetAlerts(db().global, cycle)).toEqual([]);
     const listed = await listBudgetAlerts(db().global, { limit: 5 });
     expect(listed.map((a) => a.notifiedAt)).toEqual([MID + 1, MID + 1]);
+  });
+
+  it("marks more alerts at once than D1 binds parameters", async () => {
+    const failed = Array.from({ length: 150 }, (_, i) => ({ region: "eu", scan: `scan${i}` }));
+    await recordScanAlerts(db().global, failed, MID);
+    const cycle = Date.UTC(2026, 10, 1);
+    const pending = await pendingBudgetAlerts(db().global, cycle);
+    expect(pending).toHaveLength(150);
+    await markBudgetAlertsNotified(
+      db().global,
+      pending.map((alert) => alert.id),
+      MID + 1,
+    );
+    expect(await pendingBudgetAlerts(db().global, cycle)).toEqual([]);
   });
 
   it("ignores malformed stored actions and metrics", async () => {

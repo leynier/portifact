@@ -53,16 +53,22 @@ export function EarlierConversations({
   const t = useT();
   const threads = useThreads(artifactId, "all");
   let content: ReactNode;
-  if (threads.isPending) {
+  // Each version shows its count and numbered threads, so nothing is listed before the last page.
+  const data = threads.data?.complete ? threads.data : undefined;
+  if (!data && !threads.isError) {
     content = <LoadingState label={t("history.conversations.loading")} />;
-  } else if (threads.isError && !threads.data) {
+  } else if (!data) {
     content = (
       <Callout
         tone="error"
         title={t("history.conversations.error")}
         icon={<CircleAlert className="size-5" />}
         action={
-          <Button icon={<RefreshCw className="size-4" />} onClick={() => threads.refetch()}>
+          <Button
+            icon={<RefreshCw className="size-4" />}
+            busy={threads.isFetching}
+            onClick={() => threads.refetch()}
+          >
             {t("action.retry")}
           </Button>
         }
@@ -71,7 +77,7 @@ export function EarlierConversations({
       </Callout>
     );
   } else {
-    const groups = groupByVersion(threads.data.threads, versions);
+    const groups = groupByVersion(data.threads, versions);
     content =
       groups.length === 0 ? (
         <p className="text-sm text-text-muted">{t("history.conversations.empty")}</p>
@@ -103,7 +109,7 @@ export function EarlierConversations({
         {t("history.conversations.title")}
       </h2>
       <p className="text-sm text-text-muted">{t("history.conversations.description")}</p>
-      {threads.isRefetchError ? (
+      {data && threads.isRefetchError ? (
         <Callout
           title={t("history.conversations.refreshFailed")}
           icon={<CircleAlert className="size-5" />}

@@ -49,7 +49,9 @@ const DEVELOP = {
   alignPlanLimits: 5,
   unpinLapsedPlans: 3,
   // One more plan row here: the removal above keeps the grantee's row while its grace runs.
-  pruneVersions: 12,
+  // One more when a run has versions to delete: which of them any artifact points at, read once for
+  // the run instead of over every artifact in each delete.
+  pruneVersions: 13,
   scheduleExpiryNotices: 4,
   scheduleSearchIndexing: 3,
   dropLapsedSearchIndexes: 4,
@@ -90,7 +92,10 @@ const DEVELOP = {
   // batch.
   // One more for the prune of settled rights requests and own erasures (decision 0026): one batch.
   // One more for the admin panel's log prune (decision 0030): one bounded delete.
-  runMaintenance: 89,
+  // One more on the re-render scan's first run only: it records that its catch-up pass ended
+  // (`rerender_passes`), as it does twice after `SECURE_RENDERER_VERSION` changes.
+  // One more for the holds about to end without their last warning (decision 0022): one read.
+  runMaintenance: 91,
   // The grace email scan alone once nothing is due: one call.
   scheduleGraceNotices: 1,
   // Of those, the one-time re-dating pass (decision 0022, `redateDatedPlans`): its first run reads

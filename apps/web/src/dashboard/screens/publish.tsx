@@ -54,7 +54,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAnnounce, useDashboard, useFormatBytes, useFormatDate, useT } from "../context.tsx";
 import type { MessageId } from "../i18n/en.ts";
 import { BuildCancelled } from "../publish/builder.ts";
@@ -962,26 +962,7 @@ function Review({
         </div>
       ) : null}
 
-      <Table caption={t("publish.review.caption")} captionVisible>
-        <TableHead>
-          <TableRow>
-            <TableHeaderCell>{t("publish.review.column.path")}</TableHeaderCell>
-            <TableHeaderCell>{t("publish.review.column.size")}</TableHeaderCell>
-            <TableHeaderCell>{t("publish.review.column.type")}</TableHeaderCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {manifest.files.map((file) => (
-            <TableRow key={file.path}>
-              <TableCell>
-                <code className="font-mono break-all">{file.path}</code>
-              </TableCell>
-              <TableCell>{formatBytes(file.size)}</TableCell>
-              <TableCell>{file.contentType}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <FileTable files={manifest.files} />
 
       {manifest.excluded.length > 0 ? (
         <section aria-labelledby="excluded-heading">
@@ -1003,6 +984,37 @@ function Review({
     </section>
   );
 }
+
+/**
+ * The files under review. Memoized on the manifest's own list, which never changes while it
+ * uploads: every progress message renders the review again, and a site can hold 1,000 rows.
+ */
+const FileTable = memo(function FileTable({ files }: { files: BrowserManifest["files"] }) {
+  const t = useT();
+  const formatBytes = useFormatBytes();
+  return (
+    <Table caption={t("publish.review.caption")} captionVisible>
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell>{t("publish.review.column.path")}</TableHeaderCell>
+          <TableHeaderCell>{t("publish.review.column.size")}</TableHeaderCell>
+          <TableHeaderCell>{t("publish.review.column.type")}</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {files.map((file) => (
+          <TableRow key={file.path}>
+            <TableCell>
+              <code className="font-mono break-all">{file.path}</code>
+            </TableCell>
+            <TableCell>{formatBytes(file.size)}</TableCell>
+            <TableCell>{file.contentType}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+});
 
 /** How a new artifact starts: the access mode and whether comments are open. */
 interface NewArtifactStart {

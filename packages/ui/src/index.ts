@@ -124,6 +124,7 @@ export {
 export { Toast, type ToastProps, type ToastTone } from "./components/toast.tsx";
 export { Tooltip, type TooltipProps } from "./components/tooltip.tsx";
 export { useMediaQuery, WIDE_QUERY } from "./hooks/use-media-query.ts";
+export { useSteadyWhilePressed } from "./hooks/use-steady-while-pressed.ts";
 export {
   AppShell,
   type AppShellLabels,

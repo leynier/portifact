@@ -9,6 +9,7 @@ import {
   CommitUploadInput,
   type ErrorCode,
   type OAuthScope,
+  type OpenUploadsDetails,
   PreparedPublish,
   PrepareUploadInput,
   PublishRequest,
@@ -133,8 +134,10 @@ export function registerUploadTools(
       }
       const body = outcome.response.body as
         | PreparedPublish
-        | { error: { code: ErrorCode; message: string } };
-      if ("error" in body) return failure(body.error.code, body.error.message);
+        | { error: { code: ErrorCode; message: string; details?: OpenUploadsDetails } };
+      if ("error" in body) {
+        return failure(body.error.code, body.error.message, body.error.details);
+      }
       return success(nextSteps(body), body);
     },
   );
@@ -188,6 +191,8 @@ export function registerUploadTools(
           ...part,
           now: context.now(),
         });
+        // The upload closed: the commit answers, with its version when it is published already.
+        if (!reported.ok && reported.code === "upload_incomplete") break;
         if (!reported.ok) return failure(reported.code, reported.message);
       }
       const result = await commitPublish(handles.db, bucketOf(handles), {

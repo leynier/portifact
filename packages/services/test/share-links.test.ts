@@ -662,6 +662,31 @@ describe("pruneShareLinks", () => {
       .where(eq(schema.shareHandoffs.artifactId, artifactId));
     expect(codes).toEqual([]);
   });
+
+  it("deletes more old links at once than D1 binds parameters", async () => {
+    const { owner, artifactId } = await owned();
+    const { link } = value(await create(owner.id, artifactId));
+    const row = await linkRow(link.id);
+    if (!row) throw new Error("no link");
+    const ids = Array.from({ length: 150 }, (_, i) => `${link.id}_${i}`);
+    for (const id of ids) {
+      await db()
+        .insert(schema.shareLinks)
+        .values({ ...row, id, tokenHash: `${row.tokenHash}_${id}`, revokedAt: NOW });
+    }
+    const pruned = await pruneShareLinks(db(), NOW + 31 * DAY);
+    expect(pruned.processed).toBeGreaterThanOrEqual(ids.length);
+    const left = await db()
+      .select({ id: schema.shareLinks.id })
+      .from(schema.shareLinks)
+      .where(eq(schema.shareLinks.artifactId, artifactId));
+    expect(left).toEqual([{ id: link.id }]);
+    const marked = await db()
+      .select({ id: schema.tombstones.id })
+      .from(schema.tombstones)
+      .where(eq(schema.tombstones.kind, "share_link"));
+    expect(marked.map((tombstone) => tombstone.id)).toEqual(expect.arrayContaining(ids));
+  });
 });
 
 describe("restores, purges and the access log", () => {

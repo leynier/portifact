@@ -4,9 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDashboard, useT } from "../context.tsx";
-import { threadsQuery } from "./use-threads.ts";
+import { refreshThreads } from "./use-threads.ts";
 
 type Presence = Extract<LiveReviewEvent, { kind: "presence" }>;
+
+/** How long the last presence stays while the room renews this connection. */
+export const RENEWAL_GRACE_MS = 5000;
 
 // The frame and any code running inside it are never a party to this connection.
 export function useLiveReview(info: ViewerInfo) {
@@ -22,6 +25,7 @@ export function useLiveReview(info: ViewerInfo) {
     let socket: WebSocket | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let stale: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     let disposed = false;
     let lastType = 0;
@@ -41,7 +45,7 @@ export function useLiveReview(info: ViewerInfo) {
       if (timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;
-        void client.invalidateQueries({ queryKey: threadsQuery(id) });
+        void refreshThreads(client, id);
         void client.invalidateQueries({ queryKey: ["artifact", id, "approval"] });
       }, 200);
     };
@@ -75,13 +79,21 @@ export function useLiveReview(info: ViewerInfo) {
         }
         const result = LiveReviewEvent.safeParse(decoded);
         if (!result.success) return;
-        if (result.data.kind === "presence") setPresence(result.data);
-        else changed(result.data.kind === "publication");
+        if (result.data.kind === "presence") {
+          const next = result.data;
+          clearTimeout(stale);
+          // The same presence keeps its object, so the viewer does not draw again.
+          setPresence((shown) => (JSON.stringify(shown) === JSON.stringify(next) ? shown : next));
+        } else changed(result.data.kind === "publication");
       };
       current.onclose = (e) => {
         if (current !== socket) return;
         socket = null;
-        setPresence(null);
+        clearTimeout(stale);
+        // The room ends every connection after a minute to check access again (4001): what it
+        // last said stays while that takes a moment. Any other end is a real disconnection.
+        if (e.code === 4001) stale = setTimeout(() => setPresence(null), RENEWAL_GRACE_MS);
+        else setPresence(null);
         retry = setTimeout(
           connect,
           e.code === 4001 ? 100 : Math.min(60_000, 2000 * 2 ** failures++) + Math.random() * 1000,
@@ -90,6 +102,7 @@ export function useLiveReview(info: ViewerInfo) {
     }
     function disconnect() {
       clearTimeout(retry);
+      clearTimeout(stale);
       const current = socket;
       socket = null;
       current?.close();

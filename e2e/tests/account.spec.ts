@@ -345,7 +345,8 @@ test("the inbox keeps unread activity inside the rail and opens on phones", asyn
   page,
   context,
 }) => {
-  const user = await createUser("Inbox");
+  // Not named after the inbox: the profile link shows the name and a random address, which can hold "50".
+  const user = await createUser("Reader");
   await signIn(context, user);
   await page.route("**/api/v1/activity*", (route) =>
     route.fulfill({

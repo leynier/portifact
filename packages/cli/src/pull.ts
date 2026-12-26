@@ -13,19 +13,26 @@ import {
   VersionDownload,
 } from "@portifact/contracts";
 import { exportPathSegments, isGitSegment, validateDownloadPaths } from "@portifact/domain";
-import { callApi, RETRY_ATTEMPTS, withRetries } from "./api.ts";
+import { callApi, withRetries } from "./api.ts";
 import { parseArtifactId } from "./artifacts.ts";
 import { type OutputOptions, openSession, writeJson } from "./commands.ts";
 import { CliError } from "./errors.ts";
 import { messages } from "./messages.ts";
+import { Ramp } from "./ramp.ts";
 import type { Io, Runtime } from "./runtime.ts";
 import type { Session } from "./session.ts";
+import {
+  type Place,
+  plainPlace,
+  runTransfers,
+  TRANSFER_LIMITS,
+  TransferBudget,
+} from "./transfers.ts";
 import { URL_EXPIRY_MARGIN_MS } from "./upload.ts";
 import { parseVersionArg, resolveVersionArg } from "./versions.ts";
 
-/** Downloads in flight at once. */
-export const DOWNLOAD_CONCURRENCY = 4;
-const RETRY_BASE_MS = 1_000;
+/** Downloads in flight at once in Git history; `pull` and `export` use `runTransfers`. */
+export const DOWNLOAD_CONCURRENCY = TRANSFER_LIMITS.anySize;
 
 export interface PullOptions extends OutputOptions {
   out: string;
@@ -52,7 +59,8 @@ export async function pull(io: Io, runtime: Runtime, id: string, options: PullOp
   }
   if (await exists(out)) throw new CliError("invalid_input", messages.errors.outExists(out));
 
-  const session = await openSession(io, runtime);
+  const ramp = new Ramp(runtime);
+  const session = await openSession(io, ramp.runtime);
   const versionRef =
     target === undefined ? CURRENT_VERSION : await resolveVersionArg(session, artifactId, target);
   // Every kind comes from the same version, even if a new one is published meanwhile.
@@ -70,12 +78,12 @@ export async function pull(io: Io, runtime: Runtime, id: string, options: PullOp
     throw new CliError("invalid_input", messages.errors.outExists(out));
   }
   try {
-    await downloadAll(io, session, artifactId, downloads, jobs);
+    await downloadAll(io, session, ramp, artifactId, downloads, jobs);
   } catch (error) {
     // The folder is new and only this command wrote to it, so nothing else is lost.
     await rm(out, { recursive: true, force: true });
     io.stderr(`${messages.errors.pullCleanedUp(out)}\n`);
-    throw error;
+    throw ramp.explained(error);
   }
 
   const files = downloads.flatMap((download) =>
@@ -184,6 +192,7 @@ export function checkDownloadPaths(
 async function downloadAll(
   io: Io,
   session: Session,
+  ramp: Ramp,
   artifactId: string,
   downloads: VersionDownload[],
   jobs: Job[],
@@ -200,29 +209,19 @@ async function downloadAll(
     if (link) links.set(key(job.kind, job.path), link);
   };
 
-  let next = 0;
+  const linkOf = (job: Job) => links.get(key(job.kind, job.path)) as DownloadLink;
+  ramp.expected = jobs.length;
   let done = 0;
-  let failure: { error: unknown } | undefined;
-  const worker = async () => {
-    while (!failure && next < jobs.length) {
-      const job = jobs[next] as Job;
-      next += 1;
-      try {
-        await downloadOne(
-          session,
-          job,
-          () => links.get(key(job.kind, job.path)) as DownloadLink,
-          renew,
-        );
-        done += 1;
-        io.stderr(`${messages.downloaded(done, jobs.length)}\n`);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(DOWNLOAD_CONCURRENCY, jobs.length) }, worker));
-  if (failure) throw failure.error;
+  await runTransfers(
+    jobs,
+    (job) => linkOf(job).size,
+    async (job, place) => {
+      await downloadOne(session, job, () => linkOf(job), renew, place);
+      done += 1;
+      io.stderr(`${messages.downloaded(done, jobs.length)}\n`);
+    },
+    new TransferBudget(ramp),
+  );
 }
 
 async function downloadOne(
@@ -230,8 +229,9 @@ async function downloadOne(
   job: Job,
   link: () => DownloadLink,
   renew: (job: Job) => Promise<void>,
+  place: Place,
 ): Promise<void> {
-  const bytes = await downloadVerified(session, job.path, link, () => renew(job));
+  const bytes = await downloadVerified(session, job.path, link, () => renew(job), place);
   await mkdir(dirname(job.target), { recursive: true });
   // `wx` never replaces or follows anything already at the target.
   await writeFile(job.target, bytes, { flag: "wx" });
@@ -240,17 +240,17 @@ async function downloadOne(
 /**
  * Fetches the bytes behind a short-lived storage link and checks them against its size and
  * SHA-256. `renew` replaces the link `link()` returns: once before it expires, or once after
- * storage refuses it as expired. Transient failures are retried with backoff.
+ * storage refuses it as expired. Transient failures are retried with backoff (`Place.retry`).
  */
 export async function downloadVerified(
   session: Session,
   path: string,
   link: () => DownloadLink,
   renew: () => Promise<void>,
+  place: Place = plainPlace(session.runtime),
 ): Promise<Buffer> {
   const { runtime } = session;
   let renewed = false;
-  let failures = 0;
   for (;;) {
     const current = link();
     if (!renewed && Date.parse(current.expiresAt) - runtime.now() <= URL_EXPIRY_MARGIN_MS) {
@@ -262,10 +262,17 @@ export async function downloadVerified(
     let status = 0;
     try {
       // Storage links carry their own signature; the API token never goes to storage.
-      const response = await runtime.fetch(current.url, { method: "GET", redirect: "manual" });
-      status = response.status;
-      if (response.ok) bytes = Buffer.from(await response.arrayBuffer());
-      else await response.body?.cancel();
+      await place.request(async ({ signal, headers, body }) => {
+        const response = await runtime.fetch(current.url, {
+          method: "GET",
+          redirect: "manual",
+          headers,
+          signal,
+        });
+        status = response.status;
+        if (response.ok) bytes = await body(response);
+        else await response.body?.cancel();
+      });
     } catch {
       status = 0;
     }
@@ -277,16 +284,12 @@ export async function downloadVerified(
     }
     // Storage answers 403 to an expired signature: get a fresh link once and try again.
     if (status === 403 && !renewed) {
+      place.doubt();
       renewed = true;
       await renew();
       continue;
     }
-    const transient = status === 0 || status >= 500 || status === 429;
-    failures += 1;
-    if (transient && failures < RETRY_ATTEMPTS) {
-      await runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1));
-      continue;
-    }
+    if (await place.retry(status)) continue;
     throw new CliError("download_failed", messages.errors.downloadFailed(path));
   }
 }

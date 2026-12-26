@@ -52,6 +52,28 @@ describe("app shell", () => {
     expect(screen.getByRole("link", { name: "Portifact dashboard" })).toBeTruthy();
   });
 
+  it("adds no link above one being pressed while the account loads", async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { fetch } = server;
+    server.fetch = async (input, init) => {
+      if (String(input).includes("/api/auth/get-session")) await held;
+      return fetch(input, init);
+    };
+    renderDashboard("/", server);
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    const plan = nav.getByRole("link", { name: "Plan" });
+    expect(nav.queryByRole("link", { name: /Inbox/ })).toBeNull();
+    fireEvent.pointerDown(plan, { button: 0 });
+    answer();
+    await screen.findByRole("link", { name: "Profile: Ada ada@example.test" });
+    expect(nav.queryByRole("link", { name: /Inbox/ })).toBeNull();
+    fireEvent.pointerUp(plan, { button: 0 });
+    expect(await nav.findByRole("link", { name: /Inbox/ })).toBeTruthy();
+  });
+
   it("shows a notice while the platform's budget protection limits publishing", async () => {
     server.usage = usageView({
       blocks: [{ reason: "capacity", stops: "publishing", message: "server text", until: null }],

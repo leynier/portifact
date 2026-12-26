@@ -1,3 +1,4 @@
+import { ARTIFACT_DATA } from "@portifact/contracts/artifact-data";
 import { PLANS } from "@portifact/contracts/plans";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -16,6 +17,9 @@ import {
   type DataWork,
   EMPTY_METRICS,
   effectiveProtection,
+  holdAlertKind,
+  holdAlertPrefix,
+  holdOfAlert,
   levelActions,
   NO_PROTECTION,
   overrideActions,
@@ -28,6 +32,8 @@ import {
   protectionBlock,
   REFERENCE_PRICES,
   readMetrics,
+  scanAlertKind,
+  scanOfAlert,
   trafficLimited,
 } from "./budget.ts";
 
@@ -228,15 +234,16 @@ describe("budget levels and protection", () => {
   it("lets one Team workspace spend every data limit for a month without pausing data writes", () => {
     const team = PLANS.team.data;
     const day = team.perArtifact;
-    // Decision 0026, addendum of 2026-12-10: growth, cleanup, rights and live reservations.
+    // Decision 0026, addenda of 2026-12-10 and 2026-12-25: growth, cleanup, rights and live
+    // reservations, three rows each and every one a connection's first (the smallest).
     const month =
       31 *
       team.artifacts *
       (day.rowsWrittenPerDay +
         day.cleanupRowsPerDay +
         day.rightsRowsPerDay +
-        (2 * day.liveMessagesPerDay) / 100);
-    expect(month).toBe(63_085_000);
+        (3 * day.liveMessagesPerDay) / ARTIFACT_DATA.live.reserveSteps[0]);
+    expect(month).toBe(72_075_000);
     for (const start of [Date.UTC(2026, 1, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)]) {
       const { end } = budgetCycle(start);
       for (let now = start; now < end; now += 3_600_000) {
@@ -452,5 +459,34 @@ describe("enforcement checks", () => {
 
   it("limits public visitors tighter than protected readers, per minute", () => {
     expect(PROTECTION_TRAFFIC_LIMITS).toEqual({ periodMs: 60_000, public: 120, protected: 240 });
+  });
+});
+
+describe("the alert of a failed maintenance scan", () => {
+  const NOON = Date.UTC(2026, 11, 25, 12);
+
+  it("names the scan, its region and the UTC day, so it repeats daily while it lasts", () => {
+    const failed = { region: "eu", scan: "shareLinks" };
+    const kind = scanAlertKind(failed, NOON);
+    expect(kind).toBe("scan_failed:eu:shareLinks:2026-12-25");
+    expect(scanAlertKind(failed, NOON + 11 * 3_600_000)).toBe(kind);
+    expect(scanAlertKind(failed, NOON + 12 * 3_600_000)).not.toBe(kind);
+    expect(scanOfAlert(kind)).toEqual(failed);
+  });
+
+  it("is no budget alert, nor the other way around", () => {
+    for (const kind of ["spend_25", "admission_emails", "scan_failed", "scan_failed::x:2026-12-25"])
+      expect(scanOfAlert(kind)).toBeNull();
+  });
+
+  it("names a hold that ends unannounced by its owner, its day and today", () => {
+    const kind = holdAlertKind({ ownerId: "ws_1", until: NOON + 2 * 86_400_000 }, NOON);
+    expect(kind).toBe("grace_unannounced:ws_1:2026-12-27:2026-12-25");
+    expect(holdOfAlert(kind)).toEqual({ ownerId: "ws_1", until: "2026-12-27" });
+    expect(kind.startsWith(holdAlertPrefix("ws_1"))).toBe(true);
+    expect(kind.startsWith(holdAlertPrefix("ws_"))).toBe(false);
+    expect(scanOfAlert(kind)).toBeNull();
+    for (const other of ["spend_25", "scan_failed:eu:shareLinks:2026-12-25", "grace_unannounced"])
+      expect(holdOfAlert(other)).toBeNull();
   });
 });

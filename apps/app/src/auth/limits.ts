@@ -47,6 +47,19 @@ export const REVIEW_START_LIMIT: Limit = { max: 60, windowSeconds: 600 };
 export const VIEWER_LOOKUP_LIMIT: Limit = { max: 300, windowSeconds: 600 };
 
 /**
+ * Limits on joining the live review (`GET /api/v1/artifacts/:id/viewer/live`), which every open
+ * viewer does again each minute. People behind one office address share it, so a signed-in person
+ * is counted by account and only an anonymous visitor by address. `session` bounds, by address,
+ * the joins whose session is read at all: it is counted before that read, for any request with a
+ * session cookie, so sending one never makes the database work without a limit.
+ */
+export const LIVE_JOIN_LIMITS = {
+  anonymous: { max: 300, windowSeconds: 600 },
+  user: { max: 300, windowSeconds: 600 },
+  session: { max: 3_000, windowSeconds: 600 },
+} as const satisfies Record<string, Limit>;
+
+/**
  * Checks the limits in order and stops at the first one exceeded, so a refused request does
  * not use up a later, wider budget.
  */

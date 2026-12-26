@@ -111,6 +111,7 @@ import {
   receives,
   renewDecision,
   requestHash,
+  reserveSize,
   resolveQuarantine,
   resolveReviewed,
   rollPending,
@@ -2488,7 +2489,11 @@ export class MemoryObject implements DataObject {
       let granted = 0;
       this.#transaction(() => {
         const day = this.#dayRow(dayOf(now));
-        granted = liveReservation(day.live, attachment.liveMessagesPerDay);
+        granted = liveReservation(
+          day.live,
+          attachment.liveMessagesPerDay,
+          reserveSize(attachment, now),
+        );
         if (granted > 0) {
           this.durable.days.set(day.day, { ...day, live: day.live + granted });
           this.durable.control = touched(this.durable.control as DataControl, false);

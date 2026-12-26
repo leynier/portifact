@@ -6,6 +6,8 @@
 import {
   AnnotationBody,
   type AnnotationMessageView,
+  type AnnotationRole,
+  type AnnotationsState,
   type AnnotationThreadView,
   HUMAN_VERIFICATION_REQUIRED,
   type IntegrationChoiceList,
@@ -42,10 +44,14 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  createContext,
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
+  memo,
+  type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -58,7 +64,7 @@ import { CreateIssueDialog, usableConnections } from "./create-issue.tsx";
 import { useHumanCheck } from "./human-check.tsx";
 import { SuggestionBlock, suggestionOf, undecided } from "./suggestions.tsx";
 import { MessageContent, TargetSummary } from "./thread-parts.tsx";
-import { applyThread, dropThread, type ThreadsState, threadsQuery } from "./use-threads.ts";
+import { applyThread, dropThread, threadsQuery } from "./use-threads.ts";
 
 type T = ReturnType<typeof useT>;
 
@@ -92,17 +98,48 @@ export function bodyError(t: T, value: string) {
 export const humanRefusal = (error: unknown) =>
   error instanceof ApiFailure && error.code === HUMAN_VERIFICATION_REQUIRED;
 
+/**
+ * A thread's place in creation order, or `none` while pages are still loading and an earlier
+ * thread may be missing. Messages that name a thread take either (an ICU `select`).
+ */
+export type ThreadNumber = number | "none";
+
+/**
+ * Each thread's number by its ID, empty until every page has landed. It is a context and not a
+ * prop of the card because numbers arrive and shift for the whole list at once, and only the few
+ * places that show one need drawing again.
+ */
+export const ThreadNumbers = createContext<ReadonlyMap<string, number>>(new Map());
+
+/** Draws what names a thread, again whenever its number changes and without the rest of the card. */
+function Numbered({
+  id,
+  children,
+}: {
+  id: string;
+  children(number: ThreadNumber): ReactNode;
+}): ReactNode {
+  return children(useContext(ThreadNumbers).get(id) ?? "none");
+}
+
 /** How a thread is selected: the first selected thread, another selected one, or not at all. */
 export type Selection = "primary" | "selected" | null;
 
+/**
+ * The card is memoized, so every prop is a primitive or keeps its identity while nothing the card
+ * shows changed: an object or function made on each render would draw every card again.
+ */
 export interface ThreadCardProps {
   artifactId: string;
   thread: AnnotationThreadView;
-  number: number;
-  state: ThreadsState;
+  /** What the reader is on the artifact, and whether its comments take changes. */
+  role: AnnotationRole;
+  annotations: AnnotationsState;
+  /** Whether the visitor's next comment needs the human check. */
+  humanCheck: boolean;
   selection: Selection;
-  /** Where the page placed the thread's target, when the frame reported it. */
-  resolution: { confidence: string } | undefined;
+  /** How surely the page placed the thread's target, when the frame reported it. */
+  confidence: string | undefined;
   /** The file the frame shows. */
   path: string;
   /** Whether the frame runs the bridge, so it can show places. */
@@ -129,13 +166,14 @@ export const threadArticleId = (threadId: string) => `thread-${threadId}`;
 /** Controls inside a card that keep their own clicks: the card only selects on the rest. */
 const OWN_CLICKS = "a, button, input, textarea, select, summary, label, form, [role='menu']";
 
-export function ThreadCard({
+export const ThreadCard = memo(function ThreadCard({
   artifactId,
   thread,
-  number,
-  state,
+  role,
+  annotations,
+  humanCheck,
   selection,
-  resolution,
+  confidence,
   path,
   located,
   onSelect,
@@ -165,9 +203,10 @@ export function ThreadCard({
   );
 
   const toggle = useMutation({
-    mutationFn: () =>
+    // Takes the number the reader saw when they acted, for the announcement.
+    mutationFn: (_number: ThreadNumber) =>
       api.setThreadState(artifactId, thread.id, thread.state === "open" ? "resolved" : "open"),
-    onSuccess: (updated) => {
+    onSuccess: (updated, number) => {
       applyThread(queryClient, artifactId, updated);
       announce(
         t(
@@ -180,8 +219,8 @@ export function ThreadCard({
     },
   });
   const remove = useMutation({
-    mutationFn: () => api.deleteThread(artifactId, thread.id),
-    onSuccess: () => {
+    mutationFn: (_number: ThreadNumber) => api.deleteThread(artifactId, thread.id),
+    onSuccess: (_result, number) => {
       setConfirmingDelete(false);
       onDeleted?.(thread.id);
       dropThread(queryClient, artifactId, thread.id);
@@ -190,15 +229,15 @@ export function ThreadCard({
     onError: () => setConfirmingDelete(false),
   });
 
-  const owner = state.role === "owner";
+  const owner = role === "owner";
   const suggestion = suggestionOf(thread);
-  const writable = state.annotations === "open" && thread.current;
+  const writable = annotations === "open" && thread.current;
   // An undecided suggestion is accepted, rejected or withdrawn, never resolved.
   const canResolve =
-    !undecided(suggestion) && (owner ? state.annotations !== "off" : thread.own && writable);
+    !undecided(suggestion) && (owner ? annotations !== "off" : thread.own && writable);
   const kind = thread.target.anchor.kind;
   const elsewhere = kind !== "document" && thread.target.path !== path;
-  const orphaned = !elsewhere && resolution?.confidence === "orphaned";
+  const orphaned = !elsewhere && confidence === "orphaned";
   // A region of an earlier version whose image is unchanged is drawn on this page too (decision 0028).
   const placedFromHistory = thread.region?.currentImage === "unchanged";
   const showable =
@@ -206,7 +245,7 @@ export function ThreadCard({
     (thread.current || placedFromHistory) &&
     kind !== "document" &&
     !elsewhere &&
-    resolution !== undefined &&
+    confidence !== undefined &&
     !orphaned;
   const titleId = `thread-${thread.id}-title`;
   const resolved = thread.state === "resolved";
@@ -283,11 +322,21 @@ export function ThreadCard({
               selection === "primary" ? "selection-band border-transparent" : ""
             }`}
           >
-            <span className="sr-only">{t("review.thread.titlePrefix")}</span>
+            <Numbered id={thread.id}>
+              {(number) => (
+                <span className="sr-only">
+                  {number === "none"
+                    ? t("review.thread.title", { number })
+                    : t("review.thread.titlePrefix")}
+                </span>
+              )}
+            </Numbered>
             {resolved ? (
               <CircleCheck aria-hidden="true" className="mr-1 size-3.5 text-text-muted" />
             ) : null}
-            {number}
+            <Numbered id={thread.id}>
+              {(number) => (number === "none" ? <span aria-hidden="true">…</span> : number)}
+            </Numbered>
           </h3>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             {/* The state, for screen readers; the check, the dashed border and Reopen show it. */}
@@ -341,19 +390,31 @@ export function ThreadCard({
               />
             ) : null}
             {canResolve ? (
-              <IconButton
-                size="xs"
-                align="end"
-                label={t(resolved ? "review.thread.reopen" : "review.thread.resolve")}
-                icon={
-                  resolved ? <RotateCcw className="size-4" /> : <CircleCheck className="size-4" />
-                }
-                busy={toggle.isPending}
-                onClick={() => toggle.mutate()}
-              />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <IconButton
+                    size="xs"
+                    align="end"
+                    label={t(resolved ? "review.thread.reopen" : "review.thread.resolve")}
+                    icon={
+                      resolved ? (
+                        <RotateCcw className="size-4" />
+                      ) : (
+                        <CircleCheck className="size-4" />
+                      )
+                    }
+                    busy={toggle.isPending}
+                    onClick={() => toggle.mutate(number)}
+                  />
+                )}
+              </Numbered>
             ) : null}
             {threadActions.length > 0 ? (
-              <Menu label={t("review.thread.more", { number })} items={threadActions} />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <Menu label={t("review.thread.more", { number })} items={threadActions} />
+                )}
+              </Numbered>
             ) : null}
           </div>
         </div>
@@ -439,14 +500,18 @@ export function ThreadCard({
           ) : null}
           {writable && !folded && showReplies ? (
             replying ? (
-              <ReplyForm
-                artifactId={artifactId}
-                threadId={thread.id}
-                byOwner={thread.byOwner}
-                number={number}
-                humanNeeded={state.humanCheck}
-                onDone={stopReplying}
-              />
+              <Numbered id={thread.id}>
+                {(number) => (
+                  <ReplyForm
+                    artifactId={artifactId}
+                    threadId={thread.id}
+                    byOwner={thread.byOwner}
+                    number={number}
+                    humanNeeded={humanCheck}
+                    onDone={stopReplying}
+                  />
+                )}
+              </Numbered>
             ) : (
               <Button
                 ref={replyButton}
@@ -463,32 +528,40 @@ export function ThreadCard({
         </div>
       </article>
       {issuesOffered && issueChoices ? (
-        <CreateIssueDialog
-          open={creatingIssue}
-          onClose={() => setCreatingIssue(false)}
-          artifactId={artifactId}
-          artifactName={artifactName}
-          thread={thread}
-          number={number}
-          choices={issueChoices}
-        />
+        <Numbered id={thread.id}>
+          {(number) => (
+            <CreateIssueDialog
+              open={creatingIssue}
+              onClose={() => setCreatingIssue(false)}
+              artifactId={artifactId}
+              artifactName={artifactName}
+              thread={thread}
+              number={number}
+              choices={issueChoices}
+            />
+          )}
+        </Numbered>
       ) : null}
-      <ConfirmDialog
-        open={confirmingDelete}
-        title={t("review.thread.confirmDelete.title", { number })}
-        confirmLabel={t("review.thread.confirmDelete.confirm")}
-        cancelLabel={t("review.thread.confirmDelete.cancel")}
-        confirmIcon={<Trash2 className="size-4" />}
-        tone="danger"
-        busy={remove.isPending}
-        onConfirm={() => remove.mutate()}
-        onCancel={() => setConfirmingDelete(false)}
-      >
-        {t("review.thread.confirmDelete.body")}
-      </ConfirmDialog>
+      <Numbered id={thread.id}>
+        {(number) => (
+          <ConfirmDialog
+            open={confirmingDelete}
+            title={t("review.thread.confirmDelete.title", { number })}
+            confirmLabel={t("review.thread.confirmDelete.confirm")}
+            cancelLabel={t("review.thread.confirmDelete.cancel")}
+            confirmIcon={<Trash2 className="size-4" />}
+            tone="danger"
+            busy={remove.isPending}
+            onConfirm={() => remove.mutate(number)}
+            onCancel={() => setConfirmingDelete(false)}
+          >
+            {t("review.thread.confirmDelete.body")}
+          </ConfirmDialog>
+        )}
+      </Numbered>
     </li>
   );
-}
+});
 
 /**
  * The issues created from the thread (everyone who sees the thread sees them) and the reader's
@@ -532,7 +605,8 @@ export function IssueLinks({ issues }: { issues: readonly ThreadIssueView[] }) {
   );
 }
 
-function MessageItem({
+// Memoized: when the last page lands every card gets its number, and no message changes with it.
+const MessageItem = memo(function MessageItem({
   artifactId,
   message,
   owner,
@@ -627,7 +701,7 @@ function MessageItem({
       {moderate.isError ? <ActionError error={moderate.error} /> : null}
     </li>
   );
-}
+});
 
 /** Enter keeps adding lines in a reply; Escape cancels it from the text area. */
 function cancelOnEscape(onEscape: () => void) {
@@ -650,7 +724,7 @@ function ReplyForm({
   threadId: string;
   /** The owner started the thread, so every reader who sees comments sees the reply. */
   byOwner: boolean;
-  number: number;
+  number: ThreadNumber;
   humanNeeded: boolean;
   onDone(): void;
 }) {

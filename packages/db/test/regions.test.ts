@@ -4,9 +4,13 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import {
   baseEnv,
+  bothSides,
+  createAccessDb,
+  createDb,
   globalDb,
   isRegion,
   type Region,
+  type RegionEnv,
   regionalDb,
   regionsFromEnv,
   schema,
@@ -81,6 +85,28 @@ describe("regions of a Worker", () => {
   it("attaches a regional database to the global database it is given", () => {
     const global = globalDb(env.DB);
     expect(regionalDb(env.DB, global).global).toBe(global);
+  });
+});
+
+describe("what a request's handles cost", () => {
+  it("builds no handle with Drizzle's relational config, guarded or not", () => {
+    // How many tables a client built a relational config for; the types hide both fields.
+    const configured = (handle: unknown) => {
+      const { _, query } = handle as { _: { schema?: object }; query: object };
+      return [Object.keys(_.schema ?? {}).length, Object.keys(query).length];
+    };
+    // The clients that carry it, so this test sees it where it is.
+    for (const client of [createDb(env.DB), createAccessDb(env.ACCESS_DB)]) {
+      expect(Math.min(...configured(client))).toBeGreaterThan(0);
+    }
+    const bindings: RegionEnv = env;
+    for (const mode of ["", "strict"]) {
+      const regions = regionsFromEnv(withBindings(bindings, { REGION_GUARD: mode }));
+      const handles: unknown[] = regions.all().flatMap(({ db, accessDb }) => [db, accessDb]);
+      handles.push(regions.global, bothSides(regions.get("default").db));
+      expect(handles).toHaveLength(6);
+      for (const handle of handles) expect(configured(handle)).toEqual([0, 0]);
+    }
   });
 });
 

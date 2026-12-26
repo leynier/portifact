@@ -30,13 +30,23 @@ export const xhrTransport: StorageTransport = {
       xhr.send(body);
     });
   },
-  async get(url, signal) {
+  async get(url, signal, progress) {
     const response = await fetch(url, {
       credentials: "omit",
       referrerPolicy: "no-referrer",
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) throw new Error(`download failed with ${response.status}`);
-    return response.blob();
+    progress?.moved();
+    if (!progress?.follow || !response.body) return response.blob();
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      progress.moved();
+      chunks.push(value);
+    }
+    return new Blob(chunks, { type: response.headers.get("content-type") ?? "" });
   },
 };

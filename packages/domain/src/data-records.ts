@@ -123,24 +123,37 @@ async function historyRecord(
   }
 }
 
-/** One artifact's records, read one route after another. */
+/**
+ * One artifact's records. The parts do not depend on each other, so their reads are asked for
+ * together; the client bounds how many go at once.
+ */
 export async function collectArtifactRecords(
   artifact: ArtifactSummary,
   reads: ArtifactRecordReads,
   now: number,
 ): Promise<ArtifactRecords> {
+  const [access, shareLinks, approvalReview, analytics, comments, commentHistory, changeList] =
+    await Promise.all([
+      reads.access(),
+      reads.shareLinks(),
+      reads.approvalReview(),
+      analyticsRecord(reads),
+      commentsRecord(reads),
+      historyRecord(reads),
+      changeListRecord(reads),
+    ]);
   return {
     format: RECORDS_FORMAT,
     kind: "artifact",
     exportedAt: new Date(now).toISOString(),
     artifact,
-    access: await reads.access(),
-    shareLinks: await reads.shareLinks(),
-    approvalReview: await reads.approvalReview(),
-    analytics: await analyticsRecord(reads),
-    comments: await commentsRecord(reads),
-    commentHistory: await historyRecord(reads),
-    changeList: await changeListRecord(reads),
+    access,
+    shareLinks,
+    approvalReview,
+    analytics,
+    comments,
+    commentHistory,
+    changeList,
   };
 }
 

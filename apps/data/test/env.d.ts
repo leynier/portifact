@@ -12,4 +12,12 @@ declare global {
       TEST_MIGRATIONS: D1Migration[];
     }
   }
+
+  /** Vite's glob import, as quarantine-model-shards.test.ts uses it. */
+  interface ImportMeta {
+    glob(
+      pattern: string,
+      options: { query: "?raw"; import: "default"; eager: true },
+    ): Record<string, string>;
+  }
 }

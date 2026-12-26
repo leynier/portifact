@@ -2,7 +2,7 @@ import { AnnotationTarget, TextAnchor } from "@portifact/contracts";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { AnchorDocument } from "./document.ts";
-import type { DomRange } from "./dom.ts";
+import type { AnchorElement, AnchorNode, DomRange } from "./dom.ts";
 import { at, page, rangeText } from "./test-helpers.ts";
 
 function textAnchor(doc: AnchorDocument, range: DomRange) {
@@ -292,5 +292,35 @@ describe("AnchorDocument text", () => {
       end: at(body, "elit. 3999", 10),
     });
     expect(doc.resolveText(anchor)).toMatchObject({ confidence: "exact", text: "elit. 3999" });
+  });
+
+  it("reads each element's child list once, however many siblings it holds", () => {
+    // Like the parse5 adapter the planners use, a list is built again on every read, so reading it
+    // per child costs the siblings squared.
+    const cost = (siblings: number) => {
+      let reads = 0;
+      let entries = 0;
+      const node = (nodeType: number, data: string, children: AnchorNode[]) =>
+        ({
+          nodeType,
+          data,
+          tagName: "SPAN",
+          parentNode: null,
+          getAttribute: () => null,
+          querySelectorAll: () => [],
+          get childNodes() {
+            reads++;
+            entries += children.length;
+            return [...children];
+          },
+        }) as AnchorElement;
+      const spans = Array.from({ length: siblings }, () => node(1, "", [node(3, "a", [])]));
+      expect(new AnchorDocument(node(1, "", spans)).text.value).toBe("a".repeat(siblings));
+      return { reads, entries };
+    };
+    for (const siblings of [1, 10, 100, 1_000]) {
+      // The root and each span once; each span and each text node listed once.
+      expect(cost(siblings)).toEqual({ reads: siblings + 1, entries: 2 * siblings });
+    }
   });
 });

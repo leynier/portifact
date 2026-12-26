@@ -1124,7 +1124,8 @@ export async function unpinLapsedPlans(
   const w = both ?? db;
   const plansDb = both ?? db.global;
   const a = schema.artifacts;
-  const pinnedActive = sql`${a.pinned} = 1 and ${a.state} = 'active'`;
+  // `+state` keeps the planner on `artifacts_pinned_owner_idx`: by state, it reads every active one.
+  const pinnedActive = sql`${a.pinned} = 1 and +${a.state} = 'active'`;
   const expiresAt = nextExpiry(new Date(now)).getTime();
   // A page at a time from where the last run stopped, at most `caps.maxPages` pages; the saved
   // cursor rides the first page's call (decision 0005, "Second delivery").

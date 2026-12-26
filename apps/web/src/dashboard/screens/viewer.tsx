@@ -61,6 +61,7 @@ import {
   type SelectOption,
   ThemedImage,
   Toast,
+  useSteadyWhilePressed,
   ViewerShell,
 } from "@portifact/ui";
 import { revalidateLogic, useAppForm } from "@portifact/ui/forms";
@@ -91,7 +92,16 @@ import {
   SquareDashedMousePointer,
   UserRound,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import symbol from "../../../../../assets/brand/symbol.svg";
 import symbolDark from "../../../../../assets/brand/symbol-dark.svg";
 import { loginUrl } from "../../auth/query.ts";
@@ -123,11 +133,19 @@ import {
   bodyError,
   humanRefusal,
   ThreadCard,
+  ThreadNumbers,
   threadArticleId,
 } from "../review/thread-card.tsx";
-import { TargetSummary } from "../review/thread-parts.tsx";
+import { MinuteContext, TargetSummary } from "../review/thread-parts.tsx";
 import { type BridgeState, useBridge } from "../review/use-bridge.ts";
-import { applyThread, type ThreadsState, threadsQuery, useThreads } from "../review/use-threads.ts";
+import {
+  applyThread,
+  landedThreads,
+  refreshThreads,
+  type ThreadsState,
+  threadsQuery,
+  useThreads,
+} from "../review/use-threads.ts";
 import { useDocumentTitle } from "../use-document-title.ts";
 import { ApprovalStatusBadge, useApprovalReview, VerdictPanel } from "./approval-review.tsx";
 import { errorMessage } from "./artifact-list.tsx";
@@ -1044,6 +1062,7 @@ function ReviewSession({
 }) {
   const t = useT();
   const announce = useAnnounce();
+  const queryClient = useQueryClient();
   const approval = useApprovalReview(info.artifactId, true);
   // The owner side may create issues from threads (decision 0018).
   const issueChoices = useIssueChoices(info.artifactId, info.role === "owner");
@@ -1080,12 +1099,16 @@ function ReviewSession({
   const pendingLink = useRef(requested);
   useEffect(() => {
     const id = pendingLink.current;
-    if (id && threads.data?.threads.some((thread) => thread.id === id)) {
+    if (id && landedThreads(threads.data).some((thread) => thread.id === id)) {
       pendingLink.current = undefined;
       requestAnimationFrame(() => items.current.get(id)?.scrollIntoView?.({ block: "nearest" }));
       setSelection({ ids: [id], fromFrame: false });
     }
   }, [threads.data]);
+  // The linked thread may be on a later page: once the reader chose another, it stays chosen.
+  useEffect(() => {
+    if (selection.ids.length > 0) pendingLink.current = undefined;
+  }, [selection]);
   // Changes start from the same selection as comments, or from the keyboard tools.
   // Only an explicit reviewer action can open an editor on a comment target.
   const [suggest, dispatchSuggest] = useReducer(suggestReducer, SUGGEST_OFF);
@@ -1124,14 +1147,27 @@ function ReviewSession({
   };
 
   const [filterState, setFilter] = useState<ThreadFilter>(ALL_THREADS);
-  // Numbers follow creation over every thread of the version, so filtering never renumbers.
-  const numbers = new Map((threads.data?.threads ?? []).map((thread, i) => [thread.id, i + 1]));
-  const authors = authorOptions(t, threads.data?.threads ?? []);
+  // Numbers follow creation over every thread of the version, so filtering never renumbers. Pages
+  // land in change order, so no thread has a number until the last one is here.
+  const every = threads.data?.complete ? threads.data.threads : null;
+  const numbers = useMemo(
+    () => new Map((every ?? []).map((thread, i) => [thread.id, i + 1])),
+    [every],
+  );
+  const landed = landedThreads(threads.data);
+  // While pages load, the chosen author stays a choice even if none of theirs has landed yet.
+  const offeredAuthors = useRef<SelectOption[]>([]);
+  const authors = authorOptions(t, landed);
+  const chosenAuthor = offeredAuthors.current.find((o) => o.value === filterState.author);
+  if (!every && chosenAuthor && !authors.some((o) => o.value === chosenAuthor.value)) {
+    authors.push(chosenAuthor);
+  }
+  offeredAuthors.current = authors;
   // An author who has no thread in the chosen version any more stops filtering.
   const filter = authors.some((option) => option.value === filterState.author)
     ? filterState
     : { ...filterState, author: "all" };
-  const shown = (threads.data?.threads ?? []).filter((thread) => matchesFilter(thread, filter));
+  const shown = landed.filter((thread) => matchesFilter(thread, filter));
 
   const data = threads.data;
   const regionsOn = start.imageRegions === true;
@@ -1226,21 +1262,21 @@ function ReviewSession({
         dispatchSuggest({ type: "page-change" });
       },
       onStatus() {
-        // The page can forge a status: the API says what really holds for comments.
-        void threads.refetch();
+        // The page can forge a status: the API says what really holds for comments. It never
+        // interrupts pages still loading, or a page could keep the list from ever completing; that
+        // is read from the cache, because a page that just landed is not in `threads` yet.
+        void refreshThreads(queryClient, info.artifactId);
       },
       onSelect(ids) {
         // Only threads this panel shows count; the hook already dropped IDs never sent to the page.
-        const known = ids.filter(
-          (id) => numbers.has(id) && shown.some((thread) => thread.id === id),
-        );
+        const known = ids.filter((id) => shown.some((thread) => thread.id === id));
         if (known.length === 0) {
           setSelection((current) => (current.fromFrame ? NO_SELECTION : current));
           return;
         }
-        setSelection({ ids: known, fromFrame: true });
+        setSelection({ ids: known, fromFrame: true, partial: !every });
         setSidebarOpen(true);
-        const list = known.map((id) => numbers.get(id)).join(", ");
+        const list = every ? known.map((id) => numbers.get(id)).join(", ") : "none";
         // A polite announcement, not the toast: a click in the artifact must not cover the threads.
         setHint(
           known.length === 1
@@ -1457,6 +1493,8 @@ function ReviewSession({
     );
   };
   const togglePick = () => {
+    // The button may outlive the connection by the length of a press.
+    if (state !== "connected") return;
     const next = !picking;
     awaitingPick.current = next;
     setPicking(next);
@@ -1479,6 +1517,19 @@ function ReviewSession({
       revealArtifact();
     }
   };
+
+  // The cards are memoized: they get callbacks that never change and call the latest ones.
+  const cardEvents = useRef({ select, hover });
+  cardEvents.current = { select, hover };
+  const onSelect = useCallback(
+    (id: string, show: boolean) => cardEvents.current.select(id, show),
+    [],
+  );
+  const onHover = useCallback((id: string | null) => cardEvents.current.hover(id), []);
+  const register = useCallback((id: string, element: HTMLElement | null) => {
+    if (element) items.current.set(id, element);
+    else items.current.delete(id);
+  }, []);
 
   // Where the browser keeps no session in the frame, a public artifact is still shown as it is,
   // without review tools; a protected one cannot be, so the frame keeps the notice.
@@ -1742,7 +1793,12 @@ function ReviewSession({
     </>
   );
 
-  const reviewer = approval.data?.role === "reviewer" ? approval.data : null;
+  // The page connects and the review loads by themselves: what they add above and beside the
+  // comment tools waits for a press to end, or the button moves away and its click is lost.
+  const { connected, reviewer } = useSteadyWhilePressed({
+    connected: state === "connected",
+    reviewer: approval.data?.role === "reviewer" ? approval.data : null,
+  });
   const sidebar =
     !comments && !reviewer ? null : !comments && reviewer ? (
       <VerdictPanel key={reviewer.request?.versionId} view={reviewer} />
@@ -1761,7 +1817,7 @@ function ReviewSession({
               aria-label={t("review.toolbar.label")}
               className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-canvas p-2.5 shadow-sm"
             >
-              {state === "connected" ? (
+              {connected ? (
                 <p className="text-sm leading-snug text-text-muted">
                   {t(
                     picking
@@ -1783,7 +1839,7 @@ function ReviewSession({
                 >
                   {t("review.general")}
                 </Button>
-                {start.type === "site" && state === "connected" ? (
+                {start.type === "site" && connected ? (
                   <Button
                     size="sm"
                     icon={<Crosshair className="size-4" />}
@@ -1890,15 +1946,12 @@ function ReviewSession({
           resolutions={bridge.resolutions}
           path={path}
           located={state === "connected"}
-          onSelect={select}
-          onHover={hover}
+          onSelect={onSelect}
+          onHover={onHover}
           onReveal={(id) => items.current.get(id)?.scrollIntoView?.({ block: "nearest" })}
           onLocate={(id) => send({ type: "focus", id })}
           onClearSelection={() => setSelection(NO_SELECTION)}
-          register={(id, element) => {
-            if (element) items.current.set(id, element);
-            else items.current.delete(id);
-          }}
+          register={register}
         />
         {ownerSide && start.suggestions === true ? (
           <>
@@ -1929,7 +1982,7 @@ function ReviewSession({
         editor ? !minimized : sidebarOpen && !(suggest.mode === "structuring" && suggest.choosing)
       }
       onSidebar={editor ? (open) => setMinimized(!open) : setSidebarOpen}
-      openCount={data?.threads.filter((thread) => thread.current && thread.state === "open").length}
+      openCount={every?.filter((thread) => thread.current && thread.state === "open").length}
     />
   );
 }
@@ -2550,6 +2603,8 @@ interface ThreadSelection {
   /** Primary first: the innermost or most recent thread at the place clicked. */
   ids: string[];
   fromFrame: boolean;
+  /** Clicked while pages were still loading: more threads may be on the same text. */
+  partial?: boolean;
 }
 
 const NO_SELECTION: ThreadSelection = { ids: [], fromFrame: false };
@@ -2565,7 +2620,8 @@ interface ThreadListProps {
   filtered: boolean;
   /** The reader can start a comment by selecting text: the empty list says so. */
   selectToStart: boolean;
-  numbers: Map<string, number>;
+  /** Empty until every page has landed. */
+  numbers: ReadonlyMap<string, number>;
   selection: ThreadSelection;
   resolutions: ReadonlyMap<string, { confidence: string }>;
   path: string;
@@ -2603,28 +2659,34 @@ function ThreadList({
     const next = pending.next ? document.getElementById(threadArticleId(pending.next)) : null;
     (next ?? count.current)?.focus();
   });
-  const deleted = (id: string) => {
-    const index = visible.findIndex((thread) => thread.id === id);
-    const next = visible[index + 1] ?? visible[index - 1];
+  // Stable for the memoized cards, over the threads on screen when one is deleted.
+  const onScreen = useRef(visible);
+  onScreen.current = visible;
+  const deleted = useCallback((id: string) => {
+    const index = onScreen.current.findIndex((thread) => thread.id === id);
+    const next = onScreen.current[index + 1] ?? onScreen.current[index - 1];
     afterDelete.current = { deleted: id, next: next?.id ?? null };
-  };
+  }, []);
   if (threads.isPending) return <LoadingState label={t("review.comments.loading")} />;
-  if (threads.isError && !threads.data) {
-    return (
-      <Callout
-        tone="error"
-        title={t("review.comments.error.title")}
-        icon={<CircleAlert className="size-5" />}
-        action={
-          <Button icon={<RefreshCw className="size-4" />} onClick={() => threads.refetch()}>
-            {t("action.retry")}
-          </Button>
-        }
-      >
-        {errorMessage(t, threads.error)}
-      </Callout>
-    );
-  }
+  const failed = (
+    <Callout
+      tone="error"
+      title={t("review.comments.error.title")}
+      icon={<CircleAlert className="size-5" />}
+      action={
+        <Button
+          icon={<RefreshCw className="size-4" />}
+          busy={threads.isFetching}
+          onClick={() => threads.refetch()}
+        >
+          {t("action.retry")}
+        </Button>
+      }
+    >
+      {errorMessage(t, threads.error)}
+    </Callout>
+  );
+  if (threads.isError && !threads.data) return failed;
   const data = threads.data;
   if (!data) return null;
   // Several threads chosen by one click in the artifact are shown together, first.
@@ -2636,12 +2698,16 @@ function ThreadList({
   const grouped = new Set(group.map((thread) => thread.id));
   const current = visible.findIndex((thread) => thread.id === selection.ids[0]);
   const step = (direction: number) => {
+    const last = visible.length - 1;
     const index =
       current < 0
         ? direction > 0
           ? 0
-          : visible.length - 1
-        : (current + direction + visible.length) % visible.length;
+          : last
+        : data.complete
+          ? (current + direction + visible.length) % visible.length
+          : // Going round would say the list ends here.
+            Math.min(last, Math.max(0, current + direction));
     const next = visible[index];
     if (!next) return;
     rest.onSelect(next.id, false);
@@ -2663,8 +2729,9 @@ function ThreadList({
       key={thread.id}
       artifactId={start.artifactId}
       thread={thread}
-      number={numbers.get(thread.id) ?? 0}
-      state={data}
+      role={data.role}
+      annotations={data.annotations}
+      humanCheck={data.humanCheck}
       selection={
         selection.ids[0] === thread.id
           ? "primary"
@@ -2672,7 +2739,7 @@ function ThreadList({
             ? "selected"
             : null
       }
-      resolution={rest.resolutions.get(thread.id)}
+      confidence={rest.resolutions.get(thread.id)?.confidence}
       path={rest.path}
       located={rest.located}
       onSelect={rest.onSelect}
@@ -2684,64 +2751,69 @@ function ThreadList({
     />
   );
   return (
-    <>
-      {threads.isError ? (
-        <p role="status" className="text-sm text-text-muted">
-          {t("review.comments.refreshFailed")}
-        </p>
-      ) : null}
-      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
-        <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
-          {countMessage(t, {
-            loading: threads.isPlaceholderData,
-            total: data.threads.length,
-            shown: shown.length,
-            filtered,
-            selectToStart,
-          })}
-        </p>
-        {visible.length > 1 ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {current >= 0 ? (
-              <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
-                {current + 1} / {visible.length}
-              </span>
-            ) : null}
-            <IconButton
-              size="sm"
-              label={t("review.tools.previous")}
-              icon={<ChevronUp className="size-4" />}
-              onClick={() => step(-1)}
-            />
-            <IconButton
-              size="sm"
-              label={t("review.tools.next")}
-              icon={<ChevronDown className="size-4" />}
-              onClick={() => step(1)}
-            />
-          </div>
+    <MinuteContext.Provider value={Math.floor(Date.now() / 60_000)}>
+      <ThreadNumbers.Provider value={numbers}>
+        {threads.isError && data.complete ? (
+          <p role="status" className="text-sm text-text-muted">
+            {t("review.comments.refreshFailed")}
+          </p>
         ) : null}
-      </div>
-      {group.length > 1 ? (
-        <section
-          aria-labelledby="viewer-selected-threads"
-          className="flex flex-col gap-3 rounded-lg border border-border-strong bg-surface p-2"
-        >
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h3 id="viewer-selected-threads" className="text-sm font-semibold">
-              {t("review.group.heading", { count: group.length })}
-            </h3>
-            <Button intent="link" size="inline" onClick={onClearSelection}>
-              {t("review.group.clear")}
-            </Button>
-          </div>
-          <ol className="flex flex-col gap-3">{group.map(card)}</ol>
-        </section>
-      ) : null}
-      <ol className="flex flex-col gap-3">
-        {visible.filter((thread) => !grouped.has(thread.id)).map(card)}
-      </ol>
-    </>
+        {threads.isError && !data.complete ? failed : null}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-backdrop py-2">
+          <p ref={count} role="status" tabIndex={-1} className="text-sm font-medium tabular-nums">
+            {countMessage(t, {
+              loading: threads.isPlaceholderData,
+              total: data.complete ? data.threads.length : threads.isError ? "stopped" : "loading",
+              shown: shown.length,
+              filtered,
+              selectToStart,
+            })}
+          </p>
+          {visible.length > 1 ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {current >= 0 && data.complete ? (
+                <span aria-live="polite" className="text-xs text-text-muted tabular-nums">
+                  {current + 1} / {visible.length}
+                </span>
+              ) : null}
+              <IconButton
+                size="sm"
+                label={t("review.tools.previous")}
+                icon={<ChevronUp className="size-4" />}
+                onClick={() => step(-1)}
+              />
+              <IconButton
+                size="sm"
+                label={t("review.tools.next")}
+                icon={<ChevronDown className="size-4" />}
+                onClick={() => step(1)}
+              />
+            </div>
+          ) : null}
+        </div>
+        {group.length > 1 ? (
+          <section
+            aria-labelledby="viewer-selected-threads"
+            className="flex flex-col gap-3 rounded-lg border border-border-strong bg-surface p-2"
+          >
+            <div className="flex items-center justify-between gap-2 px-1">
+              <h3 id="viewer-selected-threads" className="text-sm font-semibold">
+                {selection.partial
+                  ? t("review.group.headingPartial")
+                  : t("review.group.heading", { count: group.length })}
+              </h3>
+              <Button intent="link" size="inline" onClick={onClearSelection}>
+                {t("review.group.clear")}
+              </Button>
+            </div>
+            <ol className="flex flex-col gap-3">{group.map(card)}</ol>
+          </section>
+        ) : null}
+        <ol className="flex flex-col gap-3">
+          {visible.filter((thread) => !grouped.has(thread.id)).map(card)}
+        </ol>
+      </ThreadNumbers.Provider>
+    </MinuteContext.Provider>
   );
 }
 
@@ -2749,13 +2821,15 @@ function countMessage(
   t: T,
   state: {
     loading: boolean;
-    total: number;
+    /** Or why threads are missing; the same words for every page, so read once. */
+    total: number | "loading" | "stopped";
     shown: number;
     filtered: boolean;
     selectToStart: boolean;
   },
 ): string {
   if (state.loading) return t("review.comments.loading");
+  if (typeof state.total === "string") return t(`review.comments.missing.${state.total}`);
   if (state.total === 0)
     return t(state.selectToStart ? "review.comments.emptyStart" : "review.comments.empty");
   if (!state.filtered) return t("review.comments.count", { count: state.total });

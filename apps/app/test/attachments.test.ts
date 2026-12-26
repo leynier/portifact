@@ -8,6 +8,7 @@ import {
   ATTACHMENT_LIMITS,
   AttachmentLink,
   PreparedAttachment,
+  RELEASE_OBJECTS_DELAY_MS,
 } from "@portifact/contracts";
 import { regionsFromEnv, schema } from "@portifact/db";
 import { attachmentKey } from "@portifact/domain";
@@ -204,6 +205,10 @@ describe("attachment routes", () => {
 describe("upload links and the final cleanup", () => {
   it("deletes a removed file's bytes a second time only after any upload link expired", () => {
     expect(ATTACHMENT_LIMITS.finalCleanupDelayMs).toBeGreaterThan(UPLOAD_URL_TTL_SECONDS * 1000);
+  });
+
+  it("releases a closed first publish's files only after any upload link expired", () => {
+    expect(RELEASE_OBJECTS_DELAY_MS).toBeGreaterThan(UPLOAD_URL_TTL_SECONDS * 1000);
   });
 });
 

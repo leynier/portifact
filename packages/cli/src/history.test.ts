@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { gitRunner } from "./git.ts";
+import { type Git, gitRunner } from "./git.ts";
 import { trailerVersion } from "./history.ts";
 import type { FakeArtifact } from "./testing/fake-api.ts";
 import { type FakeServer, startFakeServer } from "./testing/fake-server.ts";
@@ -30,6 +31,11 @@ afterEach(async () => {
 const HOUR = 3_600_000;
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
+const EXPECTED_COMMITS = [
+  "7051bb233a50de9f3c7d2db8b5b3c64f9ae794ab",
+  "ba97d568cc0b1908653bb50d5d34c58577dd15b2",
+  "8322e47246da977c8b8c9d114d3e05c892b22d70",
+];
 
 function json(output: { stdout: string }) {
   return JSON.parse(output.stdout);
@@ -488,7 +494,7 @@ describe("portifact pull --source --git", () => {
     const failing = await createHarness({
       server,
       git: (args, cwd, options) =>
-        args[0] === "commit-tree"
+        args[0] === "fast-import"
           ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0) })
           : real(args, cwd, options),
     });
@@ -510,7 +516,7 @@ describe("portifact pull --source --git", () => {
       expect(result.code).toBe(1);
       expect(json(result).error).toEqual({
         code: "git_failed",
-        message: `git commit-tree failed in ${out}, so the history was not changed. Run the command again.`,
+        message: `git fast-import failed in ${out}, so the history was not changed. Run the command again.`,
       });
       await expect(lstat(out)).rejects.toThrow();
     } finally {
@@ -626,6 +632,226 @@ describe("portifact pull --source --git", () => {
       expect(json(result).error.message).toContain(expected);
     }
     expect(server.requests.filter((r) => r.path.includes("/versions"))).toHaveLength(0);
+  });
+});
+
+describe("portifact pull --source --git, the import", () => {
+  /** A harness whose git calls are recorded, or replaced by `fake` when it answers one. */
+  async function withGit(
+    run: (harness: Harness, calls: string[]) => Promise<void>,
+    fake: (args: readonly string[]) => Git | undefined = () => undefined,
+  ) {
+    const real = gitRunner();
+    const calls: string[] = [];
+    const harness = await createHarness({
+      server,
+      git: (args, cwd, options) => {
+        calls.push(args[0] ?? "");
+        return (fake(args) ?? real)(args, cwd, options);
+      },
+    });
+    try {
+      harness.signIn();
+      await run(harness, calls);
+    } finally {
+      await harness.cleanup();
+    }
+  }
+
+  function seedMany(versions: number, files: number): FakeArtifact {
+    const artifact = server.api.seed({ type: "markdown", currentVersionId: null, versions: 0 });
+    for (let v = 1; v <= versions; v++) {
+      h.advance(HOUR);
+      const source = Object.fromEntries(
+        Array.from({ length: files }, (_, f) => [`src/f${f}.txt`, `file ${f} of version ${v}`]),
+      );
+      server.api.seedVersion(artifact, { published: { "index.md": `# ${v}` }, source });
+    }
+    return artifact;
+  }
+
+  const pullTo = (harness: Harness, id: string, out: string) =>
+    harness.invoke("pull", id, "--source", "--git", "--out", out, "--json");
+
+  const refs = (out: string) => git(out, "for-each-ref", "--format=%(refname) %(objectname)");
+
+  it("starts the same number of git processes whatever the versions and files", async () => {
+    const counts: number[] = [];
+    for (const [versions, files] of [
+      [1, 1],
+      [12, 9],
+    ] as const) {
+      const artifact = seedMany(versions, files);
+      await withGit(async (harness, calls) => {
+        const out = join(harness.workspace, "history");
+        expect((await pullTo(harness, artifact.id, out)).code).toBe(0);
+        expect(git(out, "rev-list", "--count", "HEAD")).toBe(String(versions));
+        expect(git(out, "fsck", "--strict", "--no-dangling")).toBe("");
+        counts.push(calls.length);
+      });
+    }
+    expect(counts[1]).toBe(counts[0]);
+  });
+
+  // Computed with the previous implementation, which ran hash-object, update-index, write-tree and
+  // commit-tree for each file and version.
+  it("keeps the commit IDs earlier versions of the CLI gave", async () => {
+    h.signIn();
+    const artifact = server.api.seed({ type: "markdown", currentVersionId: null, versions: 0 });
+    const at = ["2026-01-02T03:04:05.678Z", "2026-02-03T04:05:06.000Z", "2026-03-04T05:06:07.999Z"];
+    const sources = [
+      { "a b.txt": "", "q\"uo'te.txt": "x\r\ny\r\n", "año/ñandú 日本.md": "é", node: "file" },
+      undefined,
+      { "node/inner.txt": "now a folder", "-dash": "\n\ndone\n", "sp ": "\u0000\u0001" },
+    ];
+    sources.forEach((source, index) => {
+      const version = server.api.seedVersion(artifact, {
+        published: { "index.md": `# ${index}` },
+        ...(source ? { source } : {}),
+      });
+      version.committedAt = Date.parse(at[index] as string);
+    });
+    const out = join(h.workspace, "history");
+
+    expect((await pullGit(artifact.id, out)).code).toBe(0);
+
+    expect(git(out, "rev-list", "--reverse", "HEAD").split("\n")).toEqual(EXPECTED_COMMITS);
+    expect(await readFile(join(out, "node", "inner.txt"), "utf8")).toBe("now a folder");
+  });
+
+  it("writes no ref but the branch and the tags, and leaves nothing behind when git stops", async () => {
+    const artifact = seedMany(3, 4);
+    let binary: string | undefined;
+    await withGit(
+      async (harness) => {
+        const out = join(harness.workspace, "history");
+        expect((await pullTo(harness, artifact.id, out)).code).toBe(0);
+        const before = refs(out);
+        expect(before.split("\n").map((line) => line.split(" ")[0])).toEqual([
+          "refs/heads/main",
+          "refs/tags/v1",
+          "refs/tags/v2",
+          "refs/tags/v3",
+        ]);
+        const inGit = (await readdir(join(out, ".git"))).sort();
+        h.advance(HOUR);
+        server.api.seedVersion(artifact, {
+          published: { "index.md": "# Four" },
+          source: { "big.bin": randomBytes(300_000), "small.txt": "s" },
+        });
+
+        const wrapper = join(harness.workspace, "git-wrapper");
+        const scripts = {
+          // Reads a little and dies.
+          dies: 'for a; do [ "$a" = fast-import ] && { head -c 50 >/dev/null; exit 1; }; done; exec git "$@"',
+          // Sees the stream end early, so it writes a crash report.
+          cut: 'for a; do [ "$a" = fast-import ] && { head -c 300100 | git "$@"; exit $?; }; done; exec git "$@"',
+          // Cannot write a file over 100 KiB, as on a full disk.
+          full: 'trap "" XFSZ; ulimit -f 100; exec git "$@"',
+        };
+        for (const [name, script] of Object.entries(scripts)) {
+          await writeFile(wrapper, `#!/bin/bash\n${script}\n`);
+          await chmod(wrapper, 0o755);
+          binary = wrapper;
+
+          const result = await pullTo(harness, artifact.id, out);
+
+          expect(result.code, name).toBe(1);
+          expect(json(result).error.message, name).toContain("git fast-import failed");
+          expect(refs(out), name).toBe(before);
+          expect((await readdir(join(out, ".git"))).sort(), name).toEqual(inGit);
+          expect(git(out, "status", "--porcelain"), name).toBe("");
+        }
+
+        binary = undefined;
+        expect((await pullTo(harness, artifact.id, out)).code).toBe(0);
+        expect(git(out, "rev-list", "--count", "HEAD")).toBe("4");
+      },
+      (args) => (binary && args[0] === "fast-import" ? gitRunner(binary) : undefined),
+    );
+  });
+
+  it("keeps the history as it was when a download fails, and says which one", async () => {
+    const artifact = seedMany(2, 3);
+    h.signIn();
+    const out = join(h.workspace, "history");
+    expect((await pullGit(artifact.id, out)).code).toBe(0);
+    const before = refs(out);
+    const inGit = (await readdir(join(out, ".git"))).sort();
+    h.advance(HOUR);
+    server.api.seedVersion(artifact, {
+      published: { "index.md": "# Three" },
+      source: { "one.txt": "1", "two.txt": "2" },
+    });
+    server.faults.push({
+      method: "GET",
+      path: /^\/r2\/objects\//,
+      reply: { status: 200, body: Buffer.from("wrong") },
+    });
+
+    const result = await pullGit(artifact.id, out, "--json");
+
+    expect(json(result).error.code).toBe("download_failed");
+    expect(refs(out)).toBe(before);
+    expect((await readdir(join(out, ".git"))).sort()).toEqual(inGit);
+    expect(git(out, "status", "--porcelain")).toBe("");
+  });
+
+  it("follows the repository's settings and moves its refs only in the last transaction", async () => {
+    const artifact = seedMany(1, 2);
+    h.signIn();
+    const out = join(h.workspace, "history");
+    expect((await pullGit(artifact.id, out)).code).toBe(0);
+    git(out, "config", "i18n.commitEncoding", "ISO-8859-1");
+    git(out, "config", "core.autocrlf", "true");
+    git(out, "config", "core.logAllRefUpdates", "always");
+    // Git tells this hook about every ref it is about to change, whoever asks.
+    const hook = join(out, ".git", "hooks", "reference-transaction");
+    await mkdir(join(out, ".git", "hooks"), { recursive: true });
+    await writeFile(hook, `#!/bin/sh\ncut -d" " -f3 >> .git/seen\n`);
+    await chmod(hook, 0o755);
+    h.advance(HOUR);
+    server.api.seedVersion(artifact, {
+      published: { "index.md": "# Two" },
+      source: { "crlf.txt": "a\r\nb\n" },
+    });
+
+    expect((await pullGit(artifact.id, out)).code).toBe(0);
+
+    expect(git(out, "cat-file", "commit", "HEAD")).toContain("\nencoding ISO-8859-1\n");
+    expect(git(out, "cat-file", "-s", "HEAD:crlf.txt")).toBe("5");
+    const seen = await readFile(join(out, ".git", "seen"), "utf8");
+    // Newer versions of git also name HEAD, which follows the branch.
+    const moved = new Set(
+      seen
+        .trim()
+        .split("\n")
+        .filter((ref) => ref !== "HEAD"),
+    );
+    expect([...moved].sort()).toEqual(["refs/heads/main", "refs/tags/v2"]);
+  });
+
+  it("refuses a path git considers unsafe although Portifact's rules allow it", async () => {
+    h.signIn();
+    const artifact = server.api.seed({ type: "markdown", currentVersionId: null, versions: 0 });
+    // Only in the first version: the last commit, the one checked out, would not show it.
+    server.api.seedVersion(artifact, {
+      published: { "index.md": "# One" },
+      source: { "a.txt": "a", "x/.git::$INDEX_ALLOCATION/config": "evil" },
+    });
+    server.api.seedVersion(artifact, {
+      published: { "index.md": "# Two" },
+      source: { "a.txt": "a" },
+    });
+    const out = join(h.workspace, "history");
+
+    const result = await pullGit(artifact.id, out, "--json");
+
+    expect(result.code).toBe(1);
+    expect(json(result).error.message).toContain("refused by git");
+    expect(json(result).error.message).toContain("INDEX_ALLOCATION");
+    expect(server.api.gets).toHaveLength(0);
+    await expect(lstat(out)).rejects.toThrow();
   });
 });
 

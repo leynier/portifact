@@ -271,6 +271,20 @@ describe("serving on a custom host", () => {
     }
   });
 
+  it("asks again for hashed files, which only the artifact's `.dev` host lets be used again", async () => {
+    const hostname = host();
+    await attach(hostname);
+    await run("UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'");
+    for (const [name, policy] of [
+      [hostname, "no-cache"],
+      [DEV, "private, max-age=60"],
+    ]) {
+      const file = await send(`https://${name}/app-a1b2c3d4.js`, { headers: SUBRESOURCE });
+      expect(file.status).toBe(200);
+      expect(file.headers.get("cache-control")).toBe(policy);
+    }
+  });
+
   it("follows a host that moved to another artifact on the first request after the move", async () => {
     const hostname = host();
     await attach(hostname);

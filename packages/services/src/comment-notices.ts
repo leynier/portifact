@@ -21,12 +21,20 @@ import {
   type UnsubscribeResult,
 } from "@portifact/contracts";
 import type { LocaleCode } from "@portifact/contracts/locales";
-import { bothSides, type Db, type GlobalDb, type RegionalDb, schema } from "@portifact/db";
+import {
+  bothSides,
+  type Db,
+  type GlobalDb,
+  type Region,
+  type RegionalDb,
+  schema,
+} from "@portifact/db";
 import {
   type ArtifactActivity,
   COMMENT_NOTICE,
   COMMENT_NOTICE_FEATURE,
   checkCommentNoticeCapacity,
+  commentNoticeHeldFrom,
   commentNoticeMuteOnlyNarrows,
   commentNoticeSettledBefore,
   fail,
@@ -37,7 +45,7 @@ import {
   type Result,
   unsubscribeUsable,
 } from "@portifact/domain";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, lte, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { loadSettings, noticeOptOutMarker } from "./account-settings.ts";
 import { annotationReader, type NoticeView, noticeView } from "./annotations.ts";
@@ -55,6 +63,7 @@ const cn = schema.commentNotices;
 const o = schema.outbox;
 /** D1 binds at most 100 parameters per statement. */
 const IN_CHUNK = 80;
+const DAY_MS = 24 * 60 * 60_000;
 
 /** One artifact as the digest shows it. */
 export interface NoticeArtifact extends ArtifactActivity {
@@ -101,39 +110,107 @@ export interface CommentNoticeScheduleResult {
   optedOut: number;
 }
 
+/** The `rate_limits` key that keeps when a person's last digest was scheduled in a region. */
+const lastDigestKey = (region: Region, userId: string) =>
+  `comment-notices:last:${region}:${userId}`;
+/** The `rate_limits` key that counts what the every-minute runs scheduled in a region in a day. */
+const aheadKey = (region: Region) => `comment-notices:ahead:${region}`;
+
+/** Remembers the digests just scheduled, and counts them when a run ahead of maintenance did it. */
+async function recordDigests(
+  global: GlobalDb,
+  region: Region,
+  recipients: readonly string[],
+  now: number,
+  ahead: boolean,
+): Promise<void> {
+  const rl = schema.rateLimits;
+  const last = global
+    .insert(rl)
+    .values(
+      recipients.map((id) => ({ key: lastDigestKey(region, id), windowStart: now, count: 1 })),
+    )
+    .onConflictDoUpdate({
+      target: rl.key,
+      set: { windowStart: sql`max(${rl.windowStart}, excluded."window_start")` },
+    });
+  if (!ahead) {
+    await last;
+    return;
+  }
+  const over = sql`${rl.windowStart} <= ${now - DAY_MS}`;
+  await global.batch([
+    last,
+    global
+      .insert(rl)
+      .values({ key: aheadKey(region), windowStart: now, count: recipients.length })
+      .onConflictDoUpdate({
+        target: rl.key,
+        set: {
+          count: sql`case when ${over} then excluded."count" else ${rl.count} + excluded."count" end`,
+          windowStart: sql`case when ${over} then excluded."window_start" else ${rl.windowStart} end`,
+        },
+      }),
+  ]);
+}
+
 /**
  * Schedules this run's comment notices: one job per recipient whose oldest pending activity has
  * settled and who has no job waiting, for up to `recipientsPerRun` recipients. Rows of recipients
- * who turned the notices off are deleted instead.
+ * who turned the notices off are deleted instead, and those of someone whose last digest is too
+ * recent wait until `recipientGapMs` passed. Runs every minute (`ahead`, within `aheadPerDay`) and
+ * with the maintenance scans. With nothing settled it is one read of the settled rows' index.
  */
 export async function scheduleCommentNotices(
   db: RegionalDb,
   now: number,
+  { region = "default", ahead = false }: { region?: Region; ahead?: boolean } = {},
 ): Promise<CommentNoticeScheduleResult> {
   const settled = commentNoticeSettledBefore(now);
   const due = (
     await db
       .select({ recipientId: cn.recipientId })
       .from(cn)
-      .where(noPendingJob(sql`${cn.recipientId}`))
-      .groupBy(cn.recipientId)
-      .having(sql`min(${cn.firstAt}) <= ${settled}`)
+      .where(and(lte(cn.firstAt, settled), noPendingJob(sql`${cn.recipientId}`)))
+      // `+` keeps the read on the settled rows instead of every recipient's.
+      .groupBy(sql`+${cn.recipientId}`)
       .limit(COMMENT_NOTICE.recipientsPerRun)
   ).map((row) => row.recipientId);
   if (due.length === 0) return { recipients: 0, optedOut: 0 };
 
   const s = schema.accountSettings;
-  const optedOut = new Set(
-    (
-      await db.global
-        .select({ userId: s.userId })
-        .from(s)
-        .where(and(inArray(s.userId, due), eq(s.commentNotices, false)))
-    ).map((row) => row.userId),
-  );
+  const rl = schema.rateLimits;
+  const [off, marks] = await db.global.batch([
+    db.global
+      .select({ userId: s.userId })
+      .from(s)
+      .where(and(inArray(s.userId, due), eq(s.commentNotices, false))),
+    db.global
+      .select({ key: rl.key, at: rl.windowStart, count: rl.count })
+      .from(rl)
+      .where(inArray(rl.key, [aheadKey(region), ...due.map((id) => lastDigestKey(region, id))])),
+  ]);
+  const markOf = new Map(marks.map((mark) => [mark.key, mark]));
+  const spent = markOf.get(aheadKey(region));
+  if (ahead && spent && spent.at > now - DAY_MS && spent.count >= COMMENT_NOTICE.aheadPerDay) {
+    return { recipients: 0, optedOut: 0 };
+  }
+  const optedOut = new Set(off.map((row) => row.userId));
+  const scheduledFor: string[] = [];
 
   const statements = due.flatMap((recipient) => {
     if (optedOut.has(recipient)) return [db.delete(cn).where(eq(cn.recipientId, recipient))];
+    const heldFrom = commentNoticeHeldFrom(markOf.get(lastDigestKey(region, recipient))?.at, now);
+    if (heldFrom !== null) {
+      // Too soon after their last digest: everything waits together until the next may go.
+      return [
+        db
+          .update(cn)
+          .set({ firstAt: heldFrom })
+          .where(and(eq(cn.recipientId, recipient), lt(cn.firstAt, heldFrom))),
+      ];
+    }
+    scheduledFor.push(recipient);
     const claim = crypto.randomUUID();
     const ready = sql`(select min("first_at") from "comment_notices" where "recipient_id" = ${recipient}) <= ${settled} and ${noPendingJob(recipient)}`;
     const mine = scheduled(recipient, claim);
@@ -160,7 +237,10 @@ export async function scheduleCommentNotices(
   });
   const [first, ...rest] = statements;
   if (first) await db.batch([first, ...rest]);
-  return { recipients: due.length - optedOut.size, optedOut: optedOut.size };
+  // After the jobs: a run that dies in between leaves digests ten minutes apart at the least, and
+  // never a person held back for a digest that was not scheduled.
+  if (scheduledFor.length > 0) await recordDigests(db.global, region, scheduledFor, now, ahead);
+  return { recipients: scheduledFor.length, optedOut: optedOut.size };
 }
 
 type Skip = "no_account" | "opted_out" | "nothing_visible" | "suppressed" | "capacity";

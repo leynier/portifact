@@ -884,13 +884,18 @@ describe("caching and injected cookies", () => {
 
   const ETAG = `"${"a".repeat(64)}"`;
 
-  it("reauthorizes every revalidation: an ETag a reader got earns nobody else a 304", async () => {
+  // `W/"…"` is what a browser holds once the edge compressed the page; `*` names no version.
+  it.each([
+    ["strong", ETAG],
+    ["weak", `W/${ETAG}`],
+    ["any", "*"],
+  ])("reauthorizes every revalidation, so a tag earns nobody else a 304: %s", async (_, tag) => {
     const cookie = await signIn(READER);
     const warm = await send("/", { cookie });
     expect(warm.status).toBe(200);
     expect(warm.headers.get("etag")).toBe(ETAG);
     expect(warm.headers.get("cache-control")).toBe("private, no-cache");
-    const revalidate = { "If-None-Match": ETAG };
+    const revalidate = { "If-None-Match": tag };
     expect((await send("/", { cookie, headers: { ...NAVIGATE, ...revalidate } })).status).toBe(304);
     const anonymous = await send("/", { headers: { ...NAVIGATE, ...revalidate } });
     expect(anonymous.status).toBe(303);
@@ -905,6 +910,22 @@ describe("caching and injected cookies", () => {
       now: NOW + 1,
     });
     expect(revoked.status).toBe(303);
+  });
+
+  it("asks again for a protected artifact's hashed files, in every mode", async () => {
+    await sql("UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'");
+    for (const mode of ["restricted", "authenticated"]) {
+      await sql("UPDATE artifacts SET access_mode = ?", mode);
+      const cookie = await signIn(READER);
+      const get = (headers = {}) =>
+        send("/app-a1b2c3d4.js", { cookie, headers: { ...SAME_ORIGIN, ...headers } });
+      const file = await get();
+      expect(file.status).toBe(200);
+      expect(file.headers.get("cache-control")).toBe("private, no-cache");
+      const again = await get({ "If-None-Match": ETAG });
+      expect(again.status).toBe(304);
+      expect(again.headers.get("cache-control")).toBe("private, no-cache");
+    }
   });
 
   it("keeps protected responses private, unembeddable and noindex even when embedding and indexing are on", async () => {

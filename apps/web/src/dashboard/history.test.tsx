@@ -233,7 +233,9 @@ describe("conversations on earlier versions", () => {
       "Versions no longer listed: 1 thread, 1 open",
     ]);
     expect(
-      server.requests.some((r) => r.path === `/api/v1/artifacts/${ID}/annotations?version=all`),
+      server.requests.some(
+        (r) => r.path === `/api/v1/artifacts/${ID}/annotations?limit=50&version=all`,
+      ),
     ).toBe(true);
 
     expect(section.queryByText("On the current one")).toBeNull();

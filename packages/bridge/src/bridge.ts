@@ -11,16 +11,26 @@ import {
   type AnchorNode,
   contentHash,
   type DomRange,
+  elementText,
   IGNORE_ATTRIBUTE,
   imagePath,
   regionBox,
+  SKIP_ATTRIBUTES,
+  type TargetResolution,
 } from "@portifact/anchors";
-import { ANCHOR_SCHEMA_VERSION, type Anchor, AnnotationTarget } from "@portifact/contracts";
+import {
+  ANCHOR_LIMITS,
+  ANCHOR_SCHEMA_VERSION,
+  type Anchor,
+  AnnotationTarget,
+  STABLE_SELECTOR_ATTRIBUTES,
+} from "@portifact/contracts";
 import { bridgeEnvelope, readViewerMessage } from "./channel.ts";
 import { frameRect } from "./geometry.ts";
 import {
   type Box,
   createOverlay,
+  type DrawnHighlight,
   type HighlightState,
   type HitArea,
   threadsAt,
@@ -78,6 +88,12 @@ export const ROUTE_POLL_MS = 500;
 export const REDRAW_SETTLE_MS = 300;
 /** How often, at most, the bridge reports that the offered selection moved. */
 export const RECT_THROTTLE_MS = 50;
+/** After how many draws in a row that moved no highlight an element's next changes may wait. */
+export const QUIET_DRAWS = 10;
+/** How long such a change waits at most, counted from the last draw. */
+export const QUIET_WAIT_MS = 250;
+/** Every attribute that can change where a target is found: a selector names it or it hides text. */
+export const PLACE_ATTRIBUTES = ["id", "class", ...STABLE_SELECTOR_ATTRIBUTES, ...SKIP_ATTRIBUTES];
 
 /** The page's SPA route, when it is a route the contracts accept. */
 export function currentRoute(location: Pick<Location, "pathname" | "hash">): string | undefined {
@@ -113,6 +129,9 @@ export function startBridge(
   let areas: HitArea[] = [];
   let picking: { hint: string } | null = null;
   let snapshot: AnchorDocument | null = null;
+  /** Where each highlight was found and what it read there, until the page's content changes. */
+  const found = new Map<Highlight, { resolution: TargetResolution; read: string | null }>();
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
   let route = currentRoute(window.location);
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let redrawTimer: ReturnType<typeof setTimeout> | undefined;
@@ -138,7 +157,10 @@ export function startBridge(
 
   /** The text model of the page now; rebuilt after the page changes. */
   const anchors = (): AnchorDocument => {
-    snapshot ??= new AnchorDocument(document.body as unknown as AnchorElement);
+    if (!snapshot) {
+      snapshot = new AnchorDocument(document.body as unknown as AnchorElement);
+      found.clear();
+    }
     return snapshot;
   };
 
@@ -151,6 +173,7 @@ export function startBridge(
     const next = currentRoute(window.location);
     if (next === route) return false;
     route = next;
+    found.clear();
     send({ type: "location", page: page() });
     return true;
   };
@@ -354,18 +377,68 @@ export function startBridge(
     return selected.includes(id) ? "selected" : null;
   };
 
-  const draw = (layoutOnly = false) => {
-    syncRoute();
-    overlay.clearHighlights();
-    drawn.clear();
-    areas = [];
-    const doc = anchors();
+  const find = (highlight: Highlight): TargetResolution => {
+    const { target } = highlight;
+    const resolution = anchors().resolve(target, route === undefined ? {} : { route });
+    found.set(highlight, { resolution, read: readAt(window, target.anchor, resolution) });
+    return resolution;
+  };
+
+  // Once the layout rests, every kept place is found again, so none outlives a change the bridge
+  // missed. One thread per task: a page that moves again draws first and starts this over.
+  const recheck = (left: Highlight[]) => {
+    const highlight = left.pop();
+    if (!highlight) return draw(true, true);
+    find(highlight);
+    recheckTimer = setTimeout(recheck, 0, left);
+  };
+
+  // A page may never stop moving (a carousel, a ticker). An element that keeps changing without
+  // moving any highlight waits a little for its next draw; anything else is drawn on the next frame.
+  /** The elements changed since the last draw. */
+  const changed = new Set<Node>();
+  /** For each, how many draws in a row moved no highlight, and when the last one was. */
+  const quiet = new WeakMap<Node, { draws: number; at: number }>();
+  let shape = "";
+  let held = false;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  /** An element that rested starts over: its next change may be of another kind. */
+  const quietDraws = (node: Node): number => {
+    const last = quiet.get(node);
+    return last && performance.now() - last.at <= QUIET_WAIT_MS * 2 ? last.draws : 0;
+  };
+  const settleQuiet = (drawnNow: string, layoutOnly: boolean) => {
+    const at = performance.now();
+    // A new selection or thread list draws other boxes though nothing moved: it counts for nobody.
+    for (const node of layoutOnly ? changed : [])
+      quiet.set(node, { draws: drawnNow === shape ? quietDraws(node) + 1 : 0, at });
+    changed.clear();
+    shape = drawnNow;
+    held = false;
+    clearTimeout(waiting);
+    waiting = setTimeout(() => {
+      waiting = undefined;
+      if (held) layout();
+    }, QUIET_WAIT_MS);
+  };
+
+  /** Where every highlight is now; it only reads the page. */
+  const measure = () => {
+    // A kept place that no longer reads the same is never drawn, whatever changed it.
+    for (const [{ target }, { resolution, read }] of found)
+      if (readAt(window, target.anchor, resolution) !== read) {
+        snapshot = null;
+        break;
+      }
+    anchors();
+    const kept = [...found.keys()];
+    const next: DrawnHighlight[] = [];
     const results: HighlightResolution[] = [];
     const clips = new Set<Element>();
     const visible = visibleBoxes(window, clips);
     for (const highlight of highlights) {
       if (highlight.target.path !== config.path) continue;
-      const resolution = doc.resolve(highlight.target, route === undefined ? {} : { route });
+      const resolution = found.get(highlight)?.resolution ?? find(highlight);
       if (resolution.confidence === "orphaned") {
         results.push({ id: highlight.id, confidence: "orphaned", reason: resolution.reason });
         continue;
@@ -389,18 +462,41 @@ export function startBridge(
               elementBox(window, resolution.element as unknown as Element, region),
             ]);
       if (!boxes.length) continue;
-      const first = overlay.highlight({
-        id: highlight.id,
-        kind,
-        boxes,
-        state: stateOf(highlight.id),
-      });
-      areas.push({ id: highlight.id, boxes });
-      if (first) drawn.set(highlight.id, first);
+      next.push({ id: highlight.id, kind, boxes, state: stateOf(highlight.id) });
     }
+    return { next, results, clips, kept };
+  };
+
+  const draw = (layoutOnly = false, rechecked = false) => {
+    syncRoute();
+    // After changes that moved nothing last time, look before drawing: when every box is where it
+    // is drawn already, the overlay stays as it is.
+    const calm = layoutOnly && changed.size > 0 && [...changed].every(quietDraws);
+    let measured = calm ? measure() : null;
+    const same = measured !== null && JSON.stringify(measured.next) === shape;
+    if (!measured || !same) {
+      // One write, then every measurement, then every other write: a write between two
+      // measurements makes the browser lay the whole page out again for each highlight. The old
+      // highlights go first because they can hold open a scrollbar the page no longer needs.
+      overlay.clearHighlights();
+      drawn.clear();
+      areas = [];
+      measured = measure();
+      for (const highlight of measured.next) {
+        const first = overlay.highlight(highlight);
+        if (first) drawn.set(highlight.id, first);
+      }
+      areas = measured.next;
+    }
+    const { next, results, clips, kept } = measured;
+    settleQuiet(JSON.stringify(next), layoutOnly);
     for (const el of watched) if (!clips.has(el)) resize.unobserve(el);
     for (const el of clips) if (!watched.has(el)) resize.observe(el);
     watched = clips;
+    // On a page that never rests, the check comes once no highlight has moved for a while.
+    if (same) return;
+    clearTimeout(recheckTimer);
+    if (kept.length && !rechecked) recheckTimer = setTimeout(recheck, REDRAW_SETTLE_MS, kept);
     if (!layoutOnly) send({ type: "resolved", results });
   };
 
@@ -439,6 +535,7 @@ export function startBridge(
         return;
       case "highlights":
         highlights = message.highlights;
+        found.clear();
         selected = message.selected;
         draw();
         return;
@@ -504,9 +601,16 @@ export function startBridge(
     if (event.target instanceof window.Element && watched.has(event.target)) layout();
   };
   const observer = new window.MutationObserver((records) => {
-    if (records.some((r) => r.type !== "attributes" || r.attributeName === "hidden"))
-      scheduleRedraw();
-    if (records.some((r) => r.type === "attributes")) layout();
+    const content = records.some(
+      (r) => r.type !== "attributes" || SKIP_ATTRIBUTES.includes(r.attributeName ?? ""),
+    );
+    if (content) scheduleRedraw();
+    const moved = records.filter((r) => r.type === "attributes").map((r) => r.target);
+    if (!moved.length || !highlights.length) return;
+    for (const node of moved) changed.add(node);
+    const still = !content && moved.every((node) => quietDraws(node) >= QUIET_DRAWS);
+    if (still && waiting !== undefined) held = true;
+    else layout();
   });
   observer.observe(document.body, {
     childList: true,
@@ -514,13 +618,24 @@ export function startBridge(
     characterData: true,
     attributeFilter: [
       "open",
-      "hidden",
+      ...SKIP_ATTRIBUTES,
       "class",
       "style",
       "aria-expanded",
       "aria-hidden",
       "data-state",
     ],
+  });
+  // Records arrive before the next frame's draw, so no draw uses a place found before a change.
+  const contentObserver = new window.MutationObserver((records) => {
+    if (records.some((r) => r.type !== "attributes" || findsBy(highlights, r.attributeName ?? "")))
+      found.clear();
+  });
+  contentObserver.observe(document, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributeFilter: PLACE_ATTRIBUTES,
   });
   document.addEventListener("transitionend", layout, true);
   document.addEventListener("animationend", layout, true);
@@ -563,9 +678,12 @@ export function startBridge(
       generation += 1;
       clearTimeout(selectionTimer);
       clearTimeout(redrawTimer);
+      clearTimeout(recheckTimer);
+      clearTimeout(waiting);
       clearTimeout(rectTimer);
       clearInterval(routeTimer);
       observer.disconnect();
+      contentObserver.disconnect();
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       resize.disconnect();
       document.removeEventListener("transitionend", layout, true);
@@ -591,6 +709,38 @@ function domRange(range: Range): DomRange {
     start: { node: range.startContainer as unknown as AnchorNode, offset: range.startOffset },
     end: { node: range.endContainer as unknown as AnchorNode, offset: range.endOffset },
   };
+}
+
+/** Whether where these threads are found may depend on an attribute. */
+export function findsBy(highlights: readonly Highlight[], attribute: string): boolean {
+  if (SKIP_ATTRIBUTES.includes(attribute)) return true;
+  const mark = { class: ".", id: "#" }[attribute] ?? `[${attribute}=`;
+  return highlights.some(({ target: { anchor } }) => {
+    if (anchor.kind === "document") return false;
+    const selectors = anchor.kind === "element" ? anchor.selectors : [anchor.domHint ?? ""];
+    return selectors.some((selector) => selector.includes(mark));
+  });
+}
+
+/** What the page reads now where a target was found; null when the place is gone. */
+function readAt(window: Window, anchor: Anchor, found: TargetResolution): string | null {
+  if (found.confidence === "orphaned" || found.kind === "document") return "";
+  const { body } = window.document;
+  try {
+    if (found.kind === "element") {
+      const element = found.element as unknown as Element;
+      const matched = anchor.kind === "element" && anchor.selectors.map((s) => element.matches(s));
+      const text = elementText(found.element, ANCHOR_LIMITS.fingerprintMaxCodePoints);
+      return body.contains(element) ? `${matched} ${text}` : null;
+    }
+    const range = window.document.createRange();
+    range.setStart(found.range.start.node as unknown as Node, found.range.start.offset);
+    range.setEnd(found.range.end.node as unknown as Node, found.range.end.offset);
+    return body.contains(range.commonAncestorContainer) ? range.toString() : null;
+  } catch {
+    // The text got shorter than the offset.
+    return null;
+  }
 }
 
 /** A viewport rectangle in page coordinates, rounded to whole pixels. */

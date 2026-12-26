@@ -109,6 +109,40 @@ test.beforeEach(async ({ page }) => {
   await routeStorage(page);
 });
 
+test("a press on Comment on page opens the composer when the page connects before the release", async ({
+  page,
+  context,
+  engine,
+}) => {
+  test.skip(!engine.reviewWorks, "without a review session the page never connects");
+  const owner = await createUser("Owner");
+  const { artifactId } = await publish({
+    ownerId: owner.userId,
+    files: SITE,
+    name: "Launch plan",
+    annotations: "open",
+  });
+  await signIn(context, owner);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/__portifact/bridge.js*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  // The page's load event waits for the frame, and the frame for its bridge.
+  await page.goto(`${APP_ORIGIN}/view/${artifactId}`, { waitUntil: "commit" });
+  const sidebar = page.getByRole("complementary", { name: "Comments" });
+  await sidebar.getByRole("button", { name: "Comment on page" }).hover();
+  await expect(page.getByText("Connecting to the page")).toBeVisible();
+  await page.mouse.down();
+  answer();
+  await expect(page.getByText("Connecting to the page")).toBeHidden();
+  await page.mouse.up();
+  await expect(sidebar.getByRole("textbox", { name: "Comment" })).toBeVisible();
+});
+
 test("a file attached to a comment shows as a checked image and downloads under a safe name", async ({
   page,
   context,

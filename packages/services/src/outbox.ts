@@ -1,6 +1,7 @@
 // Transactional outbox (plan section 10). A state change that needs follow-up work writes an
 // `outbox` row in the same D1 batch, so the job exists exactly when the change does. The
-// scheduled run relays pending rows to the `portifact-jobs` queue and the consumer runs them.
+// scheduled run relays pending rows to the `portifact-jobs` queue and the consumer runs them; a
+// job a person waits for gets a head start right after its batch (`relayNow`).
 // Queues deliver at least once, so every job is idempotent: the row is the job's source of
 // truth, a job whose row is gone is already done, and a purge carries the lifecycle generation
 // it was claimed with, so it never acts on an artifact that changed since. The scheduled scans
@@ -10,6 +11,7 @@ import {
   DeleteObjectsPayload,
   EraseAccessEventsPayload,
   type JobMessage,
+  ReleaseObjectsPayload,
 } from "@portifact/contracts";
 import { type AccessDb, type Db, type Region, type RegionalDb, schema } from "@portifact/db";
 import { isAttachmentKey } from "@portifact/domain";
@@ -43,7 +45,7 @@ import { type DirectoryNotifier, sendDirectoryNotice } from "./directory-notices
 import { type DomainNotifier, sendDomainNotice } from "./domain-notices.ts";
 import { type ExpiryNotifier, sendExpiryNotice } from "./expiry-notices.ts";
 import { heldArtifactIds, runHoldRelease } from "./legal-holds.ts";
-import { deleteArtifactData } from "./maintenance.ts";
+import { deleteArtifactData, releaseOrphans } from "./maintenance.ts";
 import {
   type ModerationNotifier,
   type ReportOutcomeNotifier,
@@ -73,6 +75,11 @@ export const OUTBOX_REDELIVER_MS = 60 * 60_000;
  * the queue gets them only when that inline work did not finish.
  */
 export const OUTBOX_INLINE_GRACE_MS = 5 * 60_000;
+/**
+ * How long a head start (`relayNow`) keeps the scheduled relay away from the rows it is sending.
+ * When it dies before marking them sent, the relay sends them once this passed.
+ */
+export const OUTBOX_LEASE_MS = 2 * 60_000;
 
 const IN_CHUNK = 80;
 
@@ -143,11 +150,7 @@ export async function relayOutbox(
       .orderBy(asc(o.id))
       .limit(IN_CHUNK);
     if (due.length === 0) break;
-    await queue.sendBatch(
-      due.map((row) => ({
-        body: region === "default" ? { id: row.id, topic: row.topic } : { ...row, region },
-      })),
-    );
+    await queue.sendBatch(due.map((row) => ({ body: messageOf(row, region) })));
     await db
       .update(o)
       .set({ dispatchedAt: now, attempts: sql`${o.attempts} + 1` })
@@ -162,6 +165,115 @@ export async function relayOutbox(
   }
   return { relayed };
 }
+
+/**
+ * A head start: sends the due rows `which` selects that were never sent, at most `IN_CHUNK`, right
+ * after the write that made them, instead of at the scheduled relay's next minute. The rows stay the
+ * source of truth and `relayOutbox` the safety net, so a caller runs this in `waitUntil` and may
+ * lose it. The claim is one conditional update that dates `dispatched_at` so that `relayOutbox`
+ * takes the row again after `OUTBOX_LEASE_MS`: two head starts never send the same row, a crash
+ * before the mark delays it by minutes, never by `OUTBOX_REDELIVER_MS`, and a refused send gives it
+ * back at once. The mark holds only while the claim does, so it never touches a row whose job
+ * already ran and moved it. `which` must select through an index.
+ */
+export async function relayNow(
+  db: Db,
+  queue: Queue<JobMessage>,
+  which: SQL,
+  now: number,
+  region: Region = "default",
+): Promise<RelayResult> {
+  const o = schema.outbox;
+  const lease = now - OUTBOX_REDELIVER_MS + OUTBOX_LEASE_MS;
+  const neverSent = and(which, lte(o.availableAt, now), isNull(o.dispatchedAt));
+  const claimed = await db
+    .update(o)
+    .set({ dispatchedAt: lease })
+    .where(
+      sql`${o.id} in (select ${o.id} from ${o} where ${neverSent} order by ${o.id} limit ${IN_CHUNK})`,
+    )
+    .returning({ id: o.id, topic: o.topic });
+  if (claimed.length === 0) return { relayed: 0 };
+  const held = and(
+    inArray(
+      o.id,
+      claimed.map((row) => row.id),
+    ),
+    eq(o.dispatchedAt, lease),
+  );
+  try {
+    await queue.sendBatch(claimed.map((row) => ({ body: messageOf(row, region) })));
+  } catch (error) {
+    await db.update(o).set({ dispatchedAt: null }).where(held);
+    throw error;
+  }
+  await db
+    .update(o)
+    .set({ dispatchedAt: now, attempts: sql`${o.attempts} + 1` })
+    .where(held);
+  return { relayed: claimed.length };
+}
+
+/**
+ * The jobs a finished job may hand on at once (`relayFollowUps`): each step does part of the work
+ * and names what is left, so a chain always ends. Every other topic waits for the scheduled relay;
+ * `packages/services/test/outbox-follow-ups.test.ts` says why for each, and a new topic must be
+ * classified there. A topic that can write itself again as due without progress never goes here.
+ */
+export const FOLLOW_UP_TOPICS = [
+  "review_notice",
+  "search_index",
+  "suggestion_carry",
+  "change_list_check",
+] as const satisfies readonly JobMessage["topic"][];
+
+/** Whether a job of `topic` may have written one of `FOLLOW_UP_TOPICS` for this moment. */
+export const writesFollowUps = (topic: JobMessage["topic"]): boolean =>
+  topic === "suggestion_accept" ||
+  topic === "draft_publish" ||
+  (FOLLOW_UP_TOPICS as readonly string[]).includes(topic);
+
+/**
+ * Sends on the follow-up jobs the jobs of one run wrote at `now`, the run's own time, with the
+ * guarantees of `relayNow`. Only rows both written and due at that moment count: a row with a
+ * deliberate delay keeps it, and one put back after a failure (it keeps when it was first written)
+ * waits for the scheduled relay, so a failing job never loops faster than it did.
+ */
+export async function relayFollowUps(
+  db: Db,
+  queue: Queue<JobMessage>,
+  now: number,
+  region: Region = "default",
+): Promise<RelayResult> {
+  const o = schema.outbox;
+  const topics = sql.join(
+    FOLLOW_UP_TOPICS.map((topic) => sql`${topic}`),
+    sql`, `,
+  );
+  // `+` keeps the read on the pending index, at this one moment, whatever backlog a topic has.
+  const written = sql`+${o.topic} in (${topics}) and ${o.availableAt} = ${now} and ${o.createdAt} = ${now}`;
+  return relayNow(db, queue, written, now, region);
+}
+
+/** The job of one acceptance attempt (`suggestion_accept`, `draft_publish`), for `relayNow`. */
+export function acceptanceJobOf(
+  topic: "suggestion_accept" | "draft_publish",
+  artifactId: string,
+  attemptId: string,
+): SQL {
+  const o = schema.outbox;
+  return sql`${o.topic} = ${topic} and ${o.subject} = ${artifactId} and json_extract(${o.payload}, '$.attemptId') = ${attemptId}`;
+}
+
+/** The job that emails the reviewers a new review request named, for `relayNow`. */
+export function reviewRequestJobOf(requestId: string): SQL {
+  const o = schema.outbox;
+  return sql`${o.topic} = 'review_notice' and ${o.subject} = ${requestId}`;
+}
+
+/** A row's message, which names its region unless it is the default one. */
+const messageOf = (row: Pick<JobMessage, "id" | "topic">, region: Region): JobMessage =>
+  region === "default" ? { id: row.id, topic: row.topic } : { ...row, region };
 
 /**
  * - `done`: the job did its work, or found it already done.
@@ -273,6 +385,14 @@ async function runRow(
     case "delete_objects":
       await deleteUnreferencedKeys(db, bucket, DeleteObjectsPayload.parse(row.payload).keys);
       return "done";
+    case "release_objects": {
+      const ownerId = row.subject ?? "";
+      const { hashes } = ReleaseObjectsPayload.parse(row.payload);
+      // Candidates only: what another upload or version uses by now is kept.
+      const candidates = hashes.map((sha256) => ({ ownerId, sha256 }));
+      await releaseOrphans(db, bucket, candidates, now);
+      return "done";
+    }
     case "abort_multipart":
       return abortSessionMultipart(db, bucket, row.subject ?? "");
     case "erase_access_events": {

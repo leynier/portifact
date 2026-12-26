@@ -6,6 +6,7 @@ import {
   COMMENT_NOTICE,
   COMMENT_NOTICE_FEATURE,
   commentNoticeDue,
+  commentNoticeHeldFrom,
   commentNoticeRecipients,
   commentNoticeSettledBefore,
   groupActivity,
@@ -32,6 +33,8 @@ describe("COMMENT_NOTICE", () => {
   it("settles ten minutes, lists twenty artifacts and keeps links for sixty days", () => {
     expect(COMMENT_NOTICE.windowMs).toBe(10 * MINUTE);
     expect(COMMENT_NOTICE.recipientsPerRun).toBe(25);
+    expect(COMMENT_NOTICE.recipientGapMs).toBe(15 * MINUTE);
+    expect(COMMENT_NOTICE.aheadPerDay).toBe(500);
     expect(COMMENT_NOTICE.artifactsListed).toBe(20);
     expect(COMMENT_NOTICE.unsubscribeTtlMs).toBe(60 * DAY);
   });
@@ -40,6 +43,18 @@ describe("COMMENT_NOTICE", () => {
     expect(COMMENT_NOTICE_FEATURE).toBe("commentNotices");
     expect(PLANS.free.features).not.toContain(COMMENT_NOTICE_FEATURE);
     expect(lowestPlanWith(COMMENT_NOTICE_FEATURE)).toBe("pro");
+  });
+});
+
+describe("commentNoticeHeldFrom", () => {
+  it("holds activity until exactly fifteen minutes after the last digest", () => {
+    expect(commentNoticeHeldFrom(undefined, NOW)).toBeNull();
+    expect(commentNoticeHeldFrom(NOW - 15 * MINUTE, NOW)).toBeNull();
+    const last = NOW - 15 * MINUTE + 1;
+    const heldFrom = commentNoticeHeldFrom(last, NOW);
+    expect(heldFrom).toBe(last + 5 * MINUTE);
+    expect(commentNoticeDue(heldFrom ?? 0, last + 15 * MINUTE - 1)).toBe(false);
+    expect(commentNoticeDue(heldFrom ?? 0, last + 15 * MINUTE)).toBe(true);
   });
 });
 

@@ -2,7 +2,6 @@
 // workerd through wrangler, an HTTPS front end that gives browsers the production-like hosts,
 // the CONNECT proxy that maps those hosts for every engine, and a local control endpoint for
 // the test runner. Started once per run by global-setup.ts.
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import {
   createServer as createHttpServer,
@@ -25,6 +24,7 @@ import {
   REVIEW_COOKIE,
 } from "./hosts.ts";
 import { startProxy } from "./proxy.ts";
+import { migratedState } from "./state.ts";
 import { selfSignedCertificate } from "./tls.ts";
 import { FAKE_TURNSTILE_SCRIPT, TURNSTILE_HOST, TURNSTILE_SCRIPT_PATH } from "./turnstile-fake.ts";
 
@@ -96,20 +96,7 @@ function send(target: ServerResponse, raw: Raw, extraCookies: string[] = []) {
 
 export async function startStack(): Promise<Stack> {
   const persist = mkdtempSync(join(tmpdir(), "pf-e2e-state-"));
-  // The control and access log databases of both regions (decision 0005), each with its
-  // migrations; every control database gets the same history.
-  for (const database of [
-    "portifact-e2e",
-    "portifact-e2e-access",
-    "portifact-e2e-eu",
-    "portifact-e2e-access-eu",
-  ]) {
-    execFileSync(
-      "npx",
-      ["wrangler", "d1", "migrations", "apply", database, "--local", "--persist-to", persist],
-      { cwd: E2E_DIR, stdio: "ignore", env: { ...process.env, CI: "1" } },
-    );
-  }
+  await migratedState(persist);
   const worker = await unstable_startWorker({
     config: join(E2E_DIR, "wrangler.jsonc"),
     dev: {

@@ -541,6 +541,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "pruneArtifactGroups",
   "pruneGroupTombstones",
   "relayOutbox",
+  "relayNow",
+  "relayFollowUps",
   "runJob",
   "maintainWebhooks",
   "stopWebhooksWhileOff",
@@ -564,6 +566,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   // Grace emails (decision 0022, third delivery): the hold's start and end are already events, and
   // scheduling or sending an email changes nothing an owner has.
   "scheduleGraceNotices",
+  // While the emails cannot be scheduled it only puts off what the system would let go.
+  "scheduleGraceNoticesOrHold",
   "sendGraceNotice",
   // The regional half of a plan change (decision 0005): the change's `plan.granted` or
   // `plan.removed` was recorded with its global half.
@@ -589,6 +593,8 @@ reason("scheduled jobs and their consequences of changes already recorded", [
   "releaseOwnerDomains",
   "reconcileStorage",
   "recordBudgetMeasurement",
+  "recordScanAlerts",
+  "recordHoldAlerts",
   "markBudgetAlertsNotified",
   "measurePlatformUsage",
   "recordEmailEvent",
@@ -635,6 +641,8 @@ const READ_NAMES = new Set([
   "browseGallery",
   "reviewMembership",
   "semanticSearch",
+  // The re-render scan's selection: `rerenderDocuments` is what writes.
+  "outdatedDocuments",
   // What the admin panel's notice preview reads (decision 0030): reads.
   "adminArtifactNoticeFacts",
   "decisionNamesAuthors",

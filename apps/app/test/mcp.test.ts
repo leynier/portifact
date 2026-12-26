@@ -679,6 +679,7 @@ describe("publishing inline", () => {
         return env.ARTIFACTS.put(key, value, options);
       },
       get: (key: string) => env.ARTIFACTS.get(key),
+      head: (key: string) => env.ARTIFACTS.head(key),
     } as unknown as R2Bucket;
 
     const lost = await publishInline(db, racing, {

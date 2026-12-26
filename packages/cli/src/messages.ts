@@ -89,6 +89,8 @@ export const messages = {
     count === 0
       ? `Prepared version ${version}. Every file is already stored, so nothing needs uploading.`
       : `Prepared version ${version}. Uploading ${count} of ${total} ${plural(total, "file", "files")} (${formatBytes(bytes)}).`,
+  waitingForUploads: (minutes: number) =>
+    `Other uploads to this space are still running. Waiting up to ${minutes} minutes for one to finish.`,
   uploaded: (done: number, total: number, bytes: number, totalBytes: number) =>
     `Uploaded ${done} of ${total} (${formatBytes(bytes)} of ${formatBytes(totalBytes)}).`,
   uploadedPart: (path: string, part: number, parts: number, bytes: number, totalBytes: number) =>
@@ -381,6 +383,8 @@ export const messages = {
     denied: "The login request was denied. Run `portifact login` to try again.",
     expired: "The login code expired before it was approved. Run `portifact login` to try again.",
     network: (origin: string) => `Could not reach ${origin}. Check your connection and try again.`,
+    fewConnections:
+      "If this network keeps failing (a proxy, a VPN or a router may take only a few connections), set PORTIFACT_FEW_CONNECTIONS=1 and run the command again: it is slower and opens fewer.",
     rateLimited: "Too many requests. Wait a minute and try again.",
     server: (origin: string) =>
       `${origin} sent a response the CLI did not expect. Try again. If it keeps happening, update the Portifact CLI, or open the Portifact dashboard in case something waits for you there, such as new terms to accept.`,
@@ -565,8 +569,15 @@ export const messages = {
       `The server sent a file path that cannot be written safely here (${JSON.stringify(oneLine(path))}: ${oneLine(reason)}). The export stopped before writing it; what was verified is kept.`,
     mismatch: (path: string) =>
       `${oneLine(path)} did not match its size or SHA-256 on disk after downloading, so the export stopped and removed it. Run the same command again to resume.`,
-    skipped: (id: string, reason: string) =>
-      `Skipped ${id}: ${EXPORT_SKIP_LABELS[reason] ?? reason}.`,
+    /** `refusal`: the server's own words, when it gave them. */
+    skipped: (id: string, reason: string, refusal?: string) =>
+      `Skipped ${id}: ${refusal === undefined ? `${EXPORT_SKIP_LABELS[reason] ?? reason}.` : oneLine(refusal)}`,
+    skippedVersion: (id: string, version: number) =>
+      `Skipped version ${version} of ${id}: it stopped being kept while the export ran.`,
+    leftOut: (count: number, what: string, reason: string) =>
+      `Left out ${count} ${plural(count, what, `${what}s`)}: ${EXPORT_SKIP_LABELS[reason] ?? reason}.`,
+    missing: (what: string) => `Missing: ${oneLine(what)}.`,
+    missingMore: (count: number) => `Missing: ${count} more, all of them listed with --json.`,
     stopped: (out: string) =>
       `The export was stopped. What was verified is kept in ${out}; run the same command again to resume.`,
     tooLarge: (path: string, size: number) =>

@@ -17,3 +17,17 @@ export const refreshOptions = {
   refetchInterval: (query: { state: { fetchFailureCount: number } }) =>
     refreshInterval(query.state.fetchFailureCount),
 } as const;
+
+/** How long after an attempt started it is asked for every second, then every five. */
+const ATTEMPT_FAST_MS = 15_000;
+const ATTEMPT_SLOW_MS = 2 * 60_000;
+
+/**
+ * Milliseconds until a running attempt (an accepted suggestion, a draft being published) is asked
+ * for again: it usually ends in seconds, and one that does not falls back to the normal policy.
+ */
+export function attemptInterval(elapsed: number, failures: number): number {
+  if (elapsed >= ATTEMPT_SLOW_MS) return refreshInterval(failures);
+  const wait = (elapsed < ATTEMPT_FAST_MS ? 1_000 : 5_000) * 2 ** Math.max(0, failures);
+  return Math.min(wait, MAX_REFRESH_INTERVAL_MS);
+}

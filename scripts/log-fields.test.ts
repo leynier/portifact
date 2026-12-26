@@ -63,6 +63,10 @@ export const ALLOWED_FIELDS: Record<string, { holds: string; value: RegExp }> = 
     value: re(`errorLabel\\(${IDENT}\\)`),
   },
   region: { holds: "a region name", value: re(`region|${PATH}\\.region`) },
+  scan: {
+    holds: "a maintenance scan's name, a key of the code (scan-runner.ts)",
+    value: re("scan"),
+  },
   messageId: { holds: "a queue message's ID", value: re(`${PATH}\\.id`) },
   eventId: { holds: "Email Service's event ID", value: re(`${PATH}\\.eventId \\?\\? null`) },
   id: { holds: "an outbox row's ID", value: re(`${PATH}\\.id`) },
@@ -74,6 +78,7 @@ export const ALLOWED_FIELDS: Record<string, { holds: string; value: RegExp }> = 
     holds: "an owner's opaque ID (an account or a workspace)",
     value: re(`ownerId|${PATH}\\.ownerId`),
   },
+  versionId: { holds: "a version's opaque ID", value: re(`versionId|${PATH}\\.versionId`) },
   connectionId: {
     holds: "an integration connection's opaque ID (`ic_`), or null when the path named none",
     value: re(`connectionId|${PATH}\\.id`),

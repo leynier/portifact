@@ -276,5 +276,9 @@ describe("multipart uploads through the API", () => {
       versionNumber: 1,
     });
     expect((await env.ARTIFACTS.head(`objects/${c.userId}/${large.sha256}`))?.size).toBe(SIZE);
+    // The same call sent again after a lost answer, parts included, gets the same one.
+    const again = await tool("commit_upload", { uploadId: body.uploadId, parts: sent });
+    expect(again.isError).toBeUndefined();
+    expect(again.structuredContent).toEqual(committed.structuredContent);
   });
 });

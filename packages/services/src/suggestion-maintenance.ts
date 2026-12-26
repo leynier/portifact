@@ -26,6 +26,7 @@ import { bothSides, type Db, type RegionalDb, schema } from "@portifact/db";
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { notHeldSql } from "./legal-holds.ts";
 import { type ScanCaps, saveCursor } from "./maintenance-cursors.ts";
+import { jsonValues } from "./shapes.ts";
 import { endAttempt } from "./suggestion-accept.ts";
 import { draftMarker } from "./suggestion-markers.ts";
 
@@ -183,15 +184,8 @@ export async function pruneSuggestionRecords(
   const x: Db = shared ?? db;
   const conditions = list.map((sweep, index) => {
     const free = (pages[index] ?? []).filter((row) => Number(row.free) === 1);
-    const rowids =
-      free.length === 0
-        ? sql`(null)`
-        : sql`(${sql.join(
-            free.map((row) => sql`${row.rowid}`),
-            sql`, `,
-          )})`;
     // Deleted only while still due and not held, by the rows the page read.
-    return sql`rowid in ${rowids} and ${sweep.due} and ${notHeldSql(sweep.artifactId)}`;
+    return sql`rowid in ${jsonValues(free.map((row) => row.rowid))} and ${sweep.due} and ${notHeldSql(sweep.artifactId)}`;
   });
   const deletes = list.map((sweep, index) =>
     x

@@ -8,6 +8,7 @@ import {
   authorize,
   type Block,
   type Entitlements,
+  entitlements,
   nextMonthStart,
   ok,
   protectionBlock,
@@ -20,9 +21,9 @@ import {
   windowTotal,
 } from "@portifact/domain";
 import { and, asc, eq, gt, gte, inArray, sql } from "drizzle-orm";
-import { platformProtection } from "./budget.ts";
-import { ownerEntitlements } from "./plans.ts";
-import { getTraffic } from "./traffic.ts";
+import { budgetQuery, protectionOf } from "./budget.ts";
+import { ownerPlanQuery } from "./plans.ts";
+import { trafficQuery } from "./traffic.ts";
 
 export interface Meter {
   used: number;
@@ -53,8 +54,8 @@ export const OPEN_UPLOAD_STATES: ("uploading" | "verifying" | "ready")[] = [
   "ready",
 ];
 
-async function windowEvents(db: Db, ownerId: string, since: number) {
-  const rows = await db
+function windowQuery(db: Db, ownerId: string, since: number) {
+  return db
     .select({
       kind: schema.usageEvents.kind,
       at: schema.usageEvents.at,
@@ -71,6 +72,9 @@ async function windowEvents(db: Db, ownerId: string, since: number) {
       ),
     )
     .orderBy(asc(schema.usageEvents.at), asc(schema.usageEvents.id));
+}
+
+function byKind(rows: { kind: WindowKind; at: number; amount: number }[]) {
   const events: Record<WindowKind, WindowEvent[]> = { publish: [], new_files: [], new_bytes: [] };
   for (const row of rows) events[row.kind].push({ at: row.at, amount: row.amount });
   return events;
@@ -88,34 +92,50 @@ export async function getAccountUsage(
   const allowed = authorize(input.actor, "usage");
   if (!allowed.ok) return allowed;
   const ownerId = input.actor.ownerId;
-  const [usage] = await db
-    .select()
-    .from(schema.accountUsage)
-    .where(eq(schema.accountUsage.ownerId, ownerId))
-    .limit(1);
-  // A service token has no account: its own creation time is its age (decision 0011).
-  const [user] = input.actor.token
-    ? [{ createdAt: new Date(input.actor.token.createdAt) }]
-    : await db.global
-        .select({ createdAt: schema.users.createdAt })
-        .from(schema.users)
-        .where(eq(schema.users.id, input.actor.userId))
-        .limit(1);
-  const [uploads] = await db
-    .select({ first: sql<number | null>`min(${schema.uploadSessions.expiresAt})` })
-    .from(schema.uploadSessions)
-    .where(
-      and(
-        eq(schema.uploadSessions.ownerId, ownerId),
-        // An expired upload still holds its slot until the maintenance job releases it.
-        inArray(schema.uploadSessions.state, OPEN_UPLOAD_STATES),
-      ),
-    );
-  const events = await windowEvents(db, ownerId, input.now - USAGE_WINDOW_MS);
-  const traffic = await getTraffic(db, ownerId, input.now);
-  const owner = await ownerEntitlements(db.global, ownerId, input.now);
+  const { token, userId } = input.actor;
+  // Two batches side by side, one per database (they may be separate, decision 0005), so the
+  // report waits for one trip.
+  const [[[usage], [uploads], eventRows, [served]], [[plan], [budget], users]] = await Promise.all([
+    db.batch([
+      db
+        .select()
+        .from(schema.accountUsage)
+        .where(eq(schema.accountUsage.ownerId, ownerId))
+        .limit(1),
+      db
+        .select({ first: sql<number | null>`min(${schema.uploadSessions.expiresAt})` })
+        .from(schema.uploadSessions)
+        .where(
+          and(
+            eq(schema.uploadSessions.ownerId, ownerId),
+            // An expired upload still holds its slot until the maintenance job releases it.
+            inArray(schema.uploadSessions.state, OPEN_UPLOAD_STATES),
+          ),
+        ),
+      windowQuery(db, ownerId, input.now - USAGE_WINDOW_MS),
+      trafficQuery(db, ownerId, input.now),
+    ]),
+    db.global.batch([
+      ownerPlanQuery(db.global, ownerId),
+      budgetQuery(db.global),
+      // A service token has no account: its own creation time is its age (decision 0011).
+      ...(token
+        ? []
+        : [
+            db.global
+              .select({ createdAt: schema.users.createdAt })
+              .from(schema.users)
+              .where(eq(schema.users.id, userId))
+              .limit(1),
+          ]),
+    ]),
+  ]);
+  const accountCreatedAt = token ? token.createdAt : users?.[0]?.createdAt.getTime();
+  const events = byKind(eventRows);
+  const traffic = { requests: served?.requests ?? 0, bytes: served?.bytes ?? 0 };
+  const owner = entitlements(plan ?? null, input.now);
   const { limits } = owner;
-  const capacity = protectionBlock((await platformProtection(db.global, input.now)).actions);
+  const capacity = protectionBlock(protectionOf(budget, input.now).actions);
 
   // The monthly counter belongs to the month it was last written in, as preparePublish reads it.
   const resetsAt = nextMonthStart(input.now);
@@ -123,7 +143,7 @@ export async function getAccountUsage(
   const snapshot = {
     now: input.now,
     // An account without a user row cannot sign in; treat it as new, which only hides public.
-    accountCreatedAt: user ? user.createdAt.getTime() : input.now,
+    accountCreatedAt: accountCreatedAt ?? input.now,
     activeArtifacts: usage?.activeArtifacts ?? 0,
     storedBytes: usage?.storedBytes ?? 0,
     reservedBytes: usage?.reservedBytes ?? 0,

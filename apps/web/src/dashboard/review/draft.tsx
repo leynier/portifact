@@ -26,9 +26,11 @@ import { Send, Trash2, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiFailure } from "../api.ts";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
+import { useAttemptInterval } from "./attempt.ts";
 import { addToDraft, removeFromDraft } from "./draft-edit.ts";
 import {
   attemptMessage,
+  changesQuery,
   OperationSummary,
   PlanSummary,
   PreviewPanel,
@@ -36,6 +38,7 @@ import {
   useDiffLabels,
 } from "./suggestions.tsx";
 import { ActionError } from "./thread-card.tsx";
+import { refreshThreads } from "./use-threads.ts";
 
 /** Why a change could not be moved: a refusal of the planners, or the relocation's own reason. */
 function conflictMessage(t: ReturnType<typeof useT>, reason: string): string {
@@ -80,11 +83,19 @@ export function useDraft(
   const query = useQuery({
     queryKey: key,
     enabled,
-    queryFn: () =>
-      api.suggestions.draft(start.artifactId).catch((error: unknown) => {
+    refetchInterval: useAttemptInterval<DraftView | null>((held) => held?.publishing === true),
+    queryFn: async () => {
+      const next = await api.suggestions.draft(start.artifactId).catch((error: unknown) => {
         if (error instanceof ApiFailure && error.code === "not_found") return null;
         throw error;
-      }),
+      });
+      // Publishing ended: the lists say which version is current and what was left to apply.
+      if (queryClient.getQueryData<DraftView | null>(key)?.publishing && !next?.publishing) {
+        void refreshThreads(queryClient, start.artifactId);
+        void queryClient.invalidateQueries({ queryKey: changesQuery(start.artifactId) });
+      }
+      return next;
+    },
   });
   const draft = query.data ?? null;
   const mutation = useMutation({
@@ -202,6 +213,9 @@ export function DraftPanel({
       setConfirming(null);
       plan.reset();
       announce(t("draft.publishing"));
+      queryClient.setQueryData<DraftView | null>(draftQuery(start.artifactId), (held) =>
+        held ? { ...held, publishing: true } : held,
+      );
       await queryClient.invalidateQueries({ queryKey: draftQuery(start.artifactId) });
     },
     onError: () => setConfirming(null),

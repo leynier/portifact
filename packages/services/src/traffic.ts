@@ -43,13 +43,9 @@ export async function recordTraffic(
   await db.batch([first, ...rest] as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
 }
 
-/** What the account's artifacts served in the cycle that contains `now`. */
-export async function getTraffic(
-  db: Db,
-  ownerId: string,
-  now: number,
-): Promise<{ requests: number; bytes: number }> {
-  const [row] = await db
+/** The query for what the owner's artifacts served in the cycle that contains `now`. */
+export function trafficQuery(db: Db, ownerId: string, now: number) {
+  return db
     .select({
       requests: schema.trafficCounters.requests,
       bytes: schema.trafficCounters.bytes,
@@ -62,6 +58,15 @@ export async function getTraffic(
       ),
     )
     .limit(1);
+}
+
+/** What the account's artifacts served in the cycle that contains `now`. */
+export async function getTraffic(
+  db: Db,
+  ownerId: string,
+  now: number,
+): Promise<{ requests: number; bytes: number }> {
+  const [row] = await trafficQuery(db, ownerId, now);
   return { requests: row?.requests ?? 0, bytes: row?.bytes ?? 0 };
 }
 

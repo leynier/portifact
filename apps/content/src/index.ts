@@ -58,12 +58,14 @@ import {
   reportUnreadablePolicy,
 } from "@portifact/services";
 import { type LogOpening, OpeningLog } from "./access-log.ts";
+import { ASSET_REUSE, reusableAsset } from "./asset-reuse.ts";
 import { type BudgetEnv, overTrafficLimit } from "./budget.ts";
 import { hintAgrees, isolateHosts, resolveCustomHost } from "./custom-hosts.ts";
 import { type DataContext, handleData, isDataPath, sessionRequest } from "./data.ts";
 import { StorageReports } from "./data-storage.ts";
 import { DIAGRAM_VERSION, diagramScript, isDiagramPath } from "./diagrams.ts";
 import { deliveryRegion, lookupDelivery } from "./directory.ts";
+import { matchesIfNoneMatch } from "./etag.ts";
 import {
   BRIDGE_PATH,
   bannerLocale,
@@ -75,6 +77,7 @@ import {
 } from "./inject.ts";
 import { injectedCookieCleanup } from "./injected.ts";
 import { handlePreview, isPreviewHost } from "./preview.ts";
+import { requestedRange } from "./ranges.ts";
 import {
   authorizeRead,
   CALLBACK_PATH,
@@ -331,6 +334,10 @@ export async function handle(
   const clearing = stray ? [stray, ...injected] : injected;
   const answered = new Response(response.body, response);
   for (const cookie of clearing) answered.headers.append("Set-Cookie", cookie);
+  // An answer that sets a cookie is never one to use again.
+  if (answered.headers.has("Set-Cookie") && answered.headers.get("Cache-Control") === ASSET_REUSE) {
+    answered.headers.set("Cache-Control", "no-cache");
+  }
   // Whether a request opens the viewer, is served in review mode or may use a session depends
   // on its fetch metadata, so no cache may reuse one answer for another kind of request.
   answered.headers.append("Vary", FETCH_METADATA_VARY);
@@ -898,6 +905,11 @@ async function serveFile(
   const headers = contentHeaders(artifact, env, review, link);
   for (const cookie of setCookies) headers.append("Set-Cookie", cookie);
   headers.set("Content-Type", file.contentType);
+  // Not on a custom host: a proxy the customer puts in front may lengthen what a browser keeps.
+  const open = artifact.accessMode === "public" && !review && !link && onDevHost;
+  if (open && role === "file" && !page && reusableAsset(request, file.path)) {
+    headers.set("Cache-Control", ASSET_REUSE);
+  }
   const inject = review && role !== "original" && file.contentType.startsWith("text/html");
   // Only the bridge is a script; the review tab's banner is markup and keeps the page's policy.
   const nonce =
@@ -921,10 +933,11 @@ async function serveFile(
     const response = await serveWithBridge(request, env, file, headers, nonce, reviewSession);
     return sent(response, file.size);
   }
-  headers.set("ETag", `"${file.sha256}"`);
+  const etag = `"${file.sha256}"`;
+  headers.set("ETag", etag);
   headers.set("Accept-Ranges", "bytes");
 
-  if (request.headers.get("If-None-Match") === `"${file.sha256}"`) {
+  if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
     return sent(new Response(null, { status: 304, headers }));
   }
   if (request.method === "HEAD") {
@@ -932,12 +945,16 @@ async function serveFile(
     return sent(new Response(null, { status: 200, headers }));
   }
 
-  const object = await env.ARTIFACTS.get(file.r2Key, { range: request.headers });
+  const range = requestedRange(request.headers, etag, file.size);
+  if (range === "unsatisfiable") {
+    headers.set("Content-Range", `bytes */${file.size}`);
+    return sent(new Response(null, { status: 416, headers }));
+  }
+  const object = await env.ARTIFACTS.get(file.r2Key, range === "whole" ? {} : { range });
   if (!object) return sent(withCookies(message(503, PAGES.fileUnavailable), setCookies));
-  // R2 reports a range even for whole-object reads; only answer 206 when the client asked for one.
-  if (request.headers.has("Range") && object.range) {
-    const { start, length } = byteSpan(object.range, file.size);
-    headers.set("Content-Range", `bytes ${start}-${start + length - 1}/${file.size}`);
+  if (range !== "whole") {
+    const { offset, length } = range;
+    headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${file.size}`);
     headers.set("Content-Length", String(length));
     return sent(new Response(object.body, { status: 206, headers }), length);
   }
@@ -1083,15 +1100,6 @@ function isServable(artifact: DeliveryArtifact, now: number): artifact is Servab
     new Date(now),
   );
   return state === "active";
-}
-
-/** Resolves an R2 range (offset/length or suffix) to the served byte span of a file. */
-export function byteSpan(range: R2Range, size: number): { start: number; length: number } {
-  // The runtime fills unused R2Range fields with undefined, so read them as optional values.
-  const r = range as { offset?: number; length?: number; suffix?: number };
-  if (r.suffix !== undefined) return { start: size - r.suffix, length: r.suffix };
-  const start = r.offset ?? 0;
-  return { start, length: r.length ?? size - start };
 }
 
 function hasExtension(path: string): boolean {

@@ -81,7 +81,7 @@ import {
   threadVisible,
 } from "@portifact/domain";
 import { checkSuggestionThreadState, firstMessageDeletion } from "@portifact/domain/suggestions";
-import { and, asc, eq, gt, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { actorAndPlanOn, actorOn, ownerSide } from "./actors.ts";
 import {
@@ -1674,6 +1674,24 @@ function threadFilter(
 }
 
 /**
+ * The threads a page after a cursor reads: those that match and those the client may hold and must
+ * drop. Of a version named by its ID, only a carried suggestion can leave (`runSuggestionCarry`, the
+ * one write that moves a thread, always sets `origin_version_id`), so other versions' threads are
+ * not walked. `current` names another version after a publish or rollback, and a state changes on
+ * any thread and leaves no mark on it, so neither narrows the read.
+ */
+function refreshFilter(loaded: Authorized, version: AnnotationVersionFilter): SQL | undefined {
+  const th = schema.annotationThreads;
+  return and(
+    eq(th.artifactId, loaded.artifact.id),
+    scopeFilter(loaded),
+    version === "current" || version === "all"
+      ? undefined
+      : or(eq(th.versionId, version), isNotNull(th.originVersionId)),
+  );
+}
+
+/**
  * With the `own` scope, the events of threads the caller or the owner started, found by the
  * `thread_created` event that outlives a deleted thread; with `all`, every event.
  */
@@ -1713,7 +1731,7 @@ export async function listAnnotations(
       and(
         since === 0
           ? threadFilter(loaded, scope.value, input.state)
-          : and(eq(th.artifactId, loaded.artifact.id), scopeFilter(loaded)),
+          : refreshFilter(loaded, input.version),
         gt(th.changeSeq, since),
       ),
     )

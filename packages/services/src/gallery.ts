@@ -64,8 +64,10 @@ async function visible(
       opens: g.opens,
     })
     .from(g)
-    .innerJoin(a, current(now))
-    .where(condition)
+    // A cross join keeps SQLite from starting at every active artifact of the platform: the
+    // listings come first, in an index's order, and each one probes its artifact by ID.
+    .crossJoin(a)
+    .where(and(current(now), condition))
     .orderBy(...(order === "newest" ? [] : [desc(g.opens)]), desc(g.listedAt), desc(g.artifactId))
     .limit(limit)
     .offset(offset);

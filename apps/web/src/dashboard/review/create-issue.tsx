@@ -30,6 +30,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useAnnounce, useDashboard, useT } from "../context.tsx";
 import { errorMessage } from "../screens/artifact-list.tsx";
 import { integrationChoicesQuery, serviceLabel } from "../screens/integrations.tsx";
+import type { ThreadNumber } from "./thread-card.tsx";
 import { threadsQuery } from "./use-threads.ts";
 
 const DEFAULT_PARTS: IssueParts = { link: true, artifactName: true, quote: false, message: false };
@@ -80,7 +81,7 @@ export interface CreateIssueDialogProps {
   artifactId: string;
   artifactName: string;
   thread: AnnotationThreadView;
-  number: number;
+  number: ThreadNumber;
   choices: IntegrationChoiceList;
 }
 

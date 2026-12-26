@@ -537,6 +537,17 @@ export const GraceNoticeMark = z.strictObject({
    * stores that many; any change to the holds makes it decide again.
    */
   covered: z.number().int().min(1).max(PLAN_GRACE_MAX_SLOTS).optional(),
+  /**
+   * When the last warning was scheduled, until the email provider accepts it: a warning counts as
+   * given only without it. A release before this field, or `original`, reads the owner's marks as
+   * none, which costs at most one more email a hold.
+   */
+  pending: moment.optional(),
+  /**
+   * The date a hold was to end, while it waits past it for a last warning that was not given:
+   * what bounds the wait. It goes once the provider accepts the warning.
+   */
+  original: moment.optional(),
 });
 export type GraceNoticeMark = z.infer<typeof GraceNoticeMark>;
 

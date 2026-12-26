@@ -2,13 +2,13 @@
 // and content Workers over one local D1 and R2, in workerd through wrangler. Requests reach it with
 // MF-Original-URL, so each Worker sees its production-like host, and presigned uploads go to the
 // control host's storage stand-in, which streams them into the local R2 bucket.
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unstable_startWorker } from "wrangler";
 import { send } from "../../scripts/load/http.ts";
 import { type Target, treeRss } from "../../scripts/load/target.ts";
+import { migratedState } from "../src/state.ts";
 
 const E2E_DIR = new URL("..", import.meta.url).pathname;
 const APP_ORIGIN = "https://app.portifact.test";
@@ -18,14 +18,7 @@ const BUCKET = "portifact-e2e";
 
 export async function startLocalTarget(): Promise<Target> {
   const persist = mkdtempSync(join(tmpdir(), "pf-load-state-"));
-  // The control database and the access log database, each with its own migrations.
-  for (const database of ["portifact-e2e", "portifact-e2e-access"]) {
-    execFileSync(
-      "npx",
-      ["wrangler", "d1", "migrations", "apply", database, "--local", "--persist-to", persist],
-      { cwd: E2E_DIR, stdio: "ignore", env: { ...process.env, CI: "1" } },
-    );
-  }
+  await migratedState(persist);
   const worker = await unstable_startWorker({
     config: join(E2E_DIR, "wrangler.jsonc"),
     dev: {

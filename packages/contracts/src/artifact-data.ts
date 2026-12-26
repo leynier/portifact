@@ -363,6 +363,13 @@ export const ARTIFACT_DATA = {
     messagesInPerMinute: 4,
     bytesOutPerMinute: 256 * 1024,
     subscriptions: 20,
+    /**
+     * What a connection reserves first, then each time it runs out, before whole chunks: most page
+     * loads send only a hello and an acknowledgement, and what a connection does not send is lost.
+     * They add up to one `reserveChunk`, so a connection never reserves more for the messages it
+     * sends than whole chunks would.
+     */
+    reserveSteps: [5, 10, 20, 65],
     reserveChunk: 100,
     /** The longest deadline a connection may hold. */
     deadlineMs: 60_000,

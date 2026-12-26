@@ -29,6 +29,7 @@ import { auditEvent } from "./audit.ts";
 import { activeCustomHost } from "./custom-domains.ts";
 import { ownerPlanRecord, requireOwnerFeature } from "./plans.ts";
 import { hashSecret, randomToken } from "./read-access.ts";
+import { jsonValues } from "./shapes.ts";
 import { ownerEntitlementsAndPolicy } from "./workspace-policies.ts";
 
 const SECOND_MS = 1000;
@@ -760,12 +761,7 @@ export async function pruneShareLinks(
       ? []
       : await db
           .delete(l)
-          .where(
-            inArray(
-              l.id,
-              old.map((row) => row.id),
-            ),
-          )
+          .where(sql`${l.id} in ${jsonValues(old.map((row) => row.id))}`)
           .returning({ id: l.id });
   return { processed: handoffs.length + sessions.length + links.length };
 }

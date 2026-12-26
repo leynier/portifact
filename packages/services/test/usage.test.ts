@@ -1,8 +1,8 @@
 // Account usage: the counters and windows the publish admission reads, and the blocks they cause.
 import { env } from "cloudflare:test";
 import { LIMITS, PLANS } from "@portifact/contracts";
-import { regionsFromEnv, schema } from "@portifact/db";
-import { personalActor } from "@portifact/domain";
+import { aliasBinding, regionsFromEnv, schema } from "@portifact/db";
+import { type Actor, personalActor } from "@portifact/domain";
 import { beforeEach, describe, expect, it } from "vitest";
 import { commitPublish, preparePublish } from "../src/publish.ts";
 import { recordTraffic } from "../src/traffic.ts";
@@ -236,5 +236,76 @@ describe("getAccountUsage", () => {
     );
     expect(december.trafficThisMonth.requests.used).toBe(0);
     expect(december.blocks).toEqual([]);
+  });
+});
+
+/** `binding`, remembering each call's statements and the trip it left on: see `trips`. */
+function recorded(binding: D1Database, log: { calls: number[]; trips: number }): D1Database {
+  const sent = async <T>(statements: number, call: () => Promise<T>): Promise<T> => {
+    const trip = log.trips + 1;
+    log.calls.push(statements);
+    try {
+      return await call();
+    } finally {
+      log.trips = Math.max(log.trips, trip);
+    }
+  };
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const wrapped = new Proxy(statement, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target);
+        if (typeof value !== "function") return value;
+        if (property === "bind") return (...args: unknown[]) => wrap(value.apply(target, args));
+        if (!["all", "raw", "run", "first"].includes(String(property))) return value.bind(target);
+        return (...args: unknown[]) => sent(1, () => value.apply(target, args));
+      },
+    });
+    real.set(wrapped, statement);
+    return wrapped;
+  };
+  const proxy = new Proxy(binding, {
+    get(target, property) {
+      if (property === "prepare") return (sql: string) => wrap(target.prepare(sql));
+      if (property === "batch") {
+        return (list: D1PreparedStatement[]) =>
+          sent(list.length, () => target.batch(list.map((s) => real.get(s) ?? s)));
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return aliasBinding(proxy, binding);
+}
+
+describe("what the usage report waits for", () => {
+  /** The report's D1 calls (statements of each) and the trips one after another. */
+  async function cost(region: "default" | "eu", actor: Actor) {
+    const log = { calls: [] as number[], trips: 0 };
+    const DB_EU = env.DB_EU && recorded(env.DB_EU, log);
+    const regions = regionsFromEnv({ ...env, DB: recorded(env.DB, log), DB_EU });
+    const report = await getAccountUsage(regions.get(region).db, { actor, now: NOW });
+    return { ok: report.ok, calls: log.calls.sort(), trips: log.trips };
+  }
+
+  it("is one trip, with the seven statements in a batch per database", async () => {
+    const seven = { ok: true, calls: [3, 4], trips: 1 };
+    expect(await cost("default", personalActor(OWNER))).toEqual(seven);
+    // A workspace whose region has its own database: each batch reaches only its own tables.
+    const admin = { ...personalActor(OWNER), ownerId: "ws_eu", region: "eu" as const };
+    expect(await cost("eu", admin)).toEqual(seven);
+  });
+
+  it("reads no account for a service token, and nothing at all without the role", async () => {
+    const createdAt = NOW - DAY;
+    const editor = { ...personalActor("st_ci"), ownerId: "ws_a", role: "editor" as const };
+    const token = { restriction: { kind: "none" as const }, scopes: [], label: "CI", createdAt };
+    expect(await cost("default", { ...editor, token })).toEqual({
+      ok: true,
+      calls: [2, 4],
+      trips: 1,
+    });
+    const member = { ...personalActor(OWNER), ownerId: "ws_a", role: "member" as const };
+    expect(await cost("default", member)).toEqual({ ok: false, calls: [], trips: 0 });
   });
 });

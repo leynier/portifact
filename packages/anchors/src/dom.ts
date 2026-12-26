@@ -106,11 +106,13 @@ const BLOCK_TAGS = new Set([
 /** Marks the review UI's own elements, and anything a page wants left out of anchors. */
 export const IGNORE_ATTRIBUTE = "data-portifact-ignore";
 
+/** Attributes that leave an element out of the text. */
+export const SKIP_ATTRIBUTES: readonly string[] = ["hidden", IGNORE_ATTRIBUTE];
+
 export function isSkipped(element: AnchorElement): boolean {
   return (
     SKIPPED_TAGS.has(tagOf(element)) ||
-    element.getAttribute("hidden") !== null ||
-    element.getAttribute(IGNORE_ATTRIBUTE) !== null
+    SKIP_ATTRIBUTES.some((name) => element.getAttribute(name) !== null)
   );
 }
 
@@ -148,8 +150,10 @@ export class RawText {
     this.expanded.add(root);
     const stack: Array<{ node: AnchorNode; exit: boolean }> = [];
     const pushChildren = (node: AnchorNode) => {
-      for (let i = node.childNodes.length - 1; i >= 0; i--) {
-        stack.push({ node: node.childNodes[i] as AnchorNode, exit: false });
+      // Read once: an adapter may build the whole list on every read.
+      const children = node.childNodes;
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push({ node: children[i] as AnchorNode, exit: false });
       }
     };
     pushChildren(root);

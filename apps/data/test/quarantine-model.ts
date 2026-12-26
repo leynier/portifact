@@ -721,13 +721,44 @@ async function check(family: Family, order: readonly Message[]): Promise<void> {
   ).toBe(true);
 }
 
-for (const family of FAMILIES) {
-  const all = orders(family.messages, family.before);
-  describe(`every order of ${family.name} (${all.length} orders)`, () => {
-    const slice = family.slice;
-    for (let start = 0; start < all.length; start += slice) {
-      it(`orders ${start + 1} to ${Math.min(start + slice, all.length)}`, async () => {
-        for (const order of all.slice(start, start + slice)) {
+/** One test: a few orders of one family. */
+interface OrderTest {
+  family: Family;
+  group: string;
+  name: string;
+  orders: Message[][];
+}
+
+/** Every test of every family, in a fixed order. */
+export function modelTests(): OrderTest[] {
+  return FAMILIES.flatMap((family) => {
+    const all = orders(family.messages, family.before);
+    const group = `every order of ${family.name} (${all.length} orders)`;
+    const tests: OrderTest[] = [];
+    for (let start = 0; start < all.length; start += family.slice) {
+      const end = Math.min(start + family.slice, all.length);
+      const name = `orders ${start + 1} to ${end}`;
+      tests.push({ family, group, name, orders: all.slice(start, end) });
+    }
+    return tests;
+  });
+}
+
+/** The tests of shard `shard` of `of` (from 1): every `of`th one, so the shards cost the same. */
+export function shardTests(shard: number, of: number): OrderTest[] {
+  return modelTests().filter((_, index) => index % of === shard - 1);
+}
+
+/**
+ * Declares one shard's tests. Vitest runs files in parallel and the tests of one file in
+ * sequence, so the model check is split into files (`quarantine-model-check.<n>.test.ts`);
+ * `quarantine-model-shards.test.ts` checks that together they run every order.
+ */
+export function runShard(shard: number, of: number): void {
+  for (const { family, group, name, orders: slice } of shardTests(shard, of)) {
+    describe(group, () => {
+      it(name, async () => {
+        for (const order of slice) {
           try {
             await check(family, order);
           } catch (error) {
@@ -735,6 +766,6 @@ for (const family of FAMILIES) {
           }
         }
       });
-    }
-  });
+    });
+  }
 }

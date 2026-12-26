@@ -11,7 +11,7 @@ import {
   preparePublish,
   type StoredResponse,
 } from "@portifact/services";
-import { failure, iso } from "./http.ts";
+import { failure, iso, refusalDetails } from "./http.ts";
 import type { Presigner } from "./presign.ts";
 
 export interface UploadDeps {
@@ -51,7 +51,7 @@ export async function prepareUpload(
     },
     multipart,
   );
-  if (!result.ok) return failure(result.code, result.message);
+  if (!result.ok) return failure(result.code, result.message, refusalDetails(result));
   return { status: 201, body: await preparedPublish(deps.presigner, result.value, now) };
 }
 

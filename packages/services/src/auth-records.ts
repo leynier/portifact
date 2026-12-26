@@ -111,10 +111,12 @@ export async function pruneAuthRecords(
         sql`${ca.id} in (select ${ca.id} from ${ca} where ${ca.expiresAt} < ${expired} limit ${limit})`,
       )
       .returning({ id: ca.id }),
+    // The index is named because the planner prefers the one on `user_id`, which reads every
+    // registration without an account; migration 0069 creates it.
     global
       .delete(c)
       .where(
-        sql`${c.id} in (select ${c.id} from ${c} where ${c.userId} is null and ${c.clientId} not in (${seeded}) and ${c.createdAt} is not null and ${c.createdAt} < ${daysBefore(now, UNUSED_APP_REGISTRATION_DAYS)}
+        sql`${c.id} in (select ${c.id} from ${c} indexed by oauth_clients_unowned_created_idx where ${c.userId} is null and ${c.clientId} not in (${seeded}) and ${c.createdAt} is not null and ${c.createdAt} < ${daysBefore(now, UNUSED_APP_REGISTRATION_DAYS)}
           and not exists (select 1 from ${co} where ${co.clientId} = ${c.clientId})
           and not exists (select 1 from ${at} where ${at.clientId} = ${c.clientId})
           and not exists (select 1 from ${rt} where ${rt.clientId} = ${c.clientId})

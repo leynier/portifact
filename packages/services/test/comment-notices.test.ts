@@ -729,9 +729,11 @@ describe("sendCommentNotice", () => {
       }),
     );
     await thread(a, reader.id);
-    await scheduleCommentNotices(db(), LATER);
+    // One person's digests are at least fifteen minutes apart.
+    const next = LATER + 15 * MINUTE;
+    await scheduleCommentNotices(db(), next);
     await grantPlan(owner.id, "free");
-    await runJob(db(), env.ARTIFACTS, message(await onlyJob(owner.id)), LATER, {
+    await runJob(db(), env.ARTIFACTS, message(await onlyJob(owner.id)), next, {
       commentNotifier: notifier,
     });
     expect(sent).toEqual([]);

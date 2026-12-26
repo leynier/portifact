@@ -109,7 +109,9 @@ jobs:
       # The system libraries come from Ubuntu's package hosts, which the runner's resolver sometimes
       # cannot resolve ("Temporary failure resolving"), and apt then hangs until the job's timeout.
       # Each try is bounded (it normally takes 15 to 80 seconds), and after a failed one the next
-      # tries use public resolvers, since the hosts themselves answer.
+      # tries use public resolvers, since the hosts themselves answer. The bound cannot stop the
+      # apt-get Playwright started with sudo: left alive, it holds dpkg's lock and every later try
+      # fails at once. So a failed try ends it, and the next one resumes the packages it downloaded.
       - name: Install the browser and its system libraries
         working-directory: e2e
         env:
@@ -120,12 +122,21 @@ jobs:
               exit 0
             fi
             echo "Installing $BROWSER failed (attempt $attempt of 3)."
+            sudo pkill -x apt-get || true
+            sudo dpkg --configure -a || true
             link="$(ip route show default | awk '{ print $5; exit }')"
             sudo resolvectl dns "$link" 1.1.1.1 8.8.8.8 || true
             sudo resolvectl flush-caches || true
             sleep 15
           done
           exit 1
+      # The stack's migrated databases (e2e/src/state.ts). The suite looks its entry up by its own
+      # hash of the migrations, so an older restored folder can only miss, never serve a stale one.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/portifact-e2e
+          key: e2e-state-${{ hashFiles('packages/db/migrations/*.sql', 'packages/db/access-migrations/*.sql', 'e2e/wrangler.jsonc', 'e2e/src/state.ts', 'bun.lock') }}
+          restore-keys: e2e-state-
       # Chromium's network logs (e2e/src/fixtures.ts) land next to the traces, kept only on failure.
       - run: bun run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
         env:

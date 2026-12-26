@@ -17,6 +17,7 @@ import {
   LegalHoldLine,
   LIMITS,
   OutboxTopic,
+  ReleaseObjectsPayload,
   ReviewNoticePayload,
   TombstoneMarker,
   VersionJobPayload,
@@ -46,6 +47,14 @@ describe("job contracts", () => {
     expect(DeleteObjectsPayload.safeParse({ keys: ["objects/u/a"] }).success).toBe(true);
     expect(DeleteObjectsPayload.safeParse({ keys: [""] }).success).toBe(false);
     expect(DeleteObjectsPayload.safeParse({ keys: Array(101).fill("k") }).success).toBe(false);
+  });
+
+  it("takes only hashes in a release_objects payload, up to its bound", () => {
+    const hash = "a".repeat(64);
+    expect(ReleaseObjectsPayload.parse({ hashes: [hash] })).toEqual({ hashes: [hash] });
+    for (const hashes of [[], ["a"], [hash.toUpperCase()], Array(2_001).fill(hash)]) {
+      expect(ReleaseObjectsPayload.safeParse({ hashes }).success).toBe(false);
+    }
   });
 
   it("bounds the artifacts of an expiry_notice payload by its safety cap, above the free plan", () => {
@@ -146,6 +155,7 @@ describe("job contracts", () => {
       "data_rights_request",
       "data_reset",
       "data_own_erasure",
+      "release_objects",
     ]);
     for (const kind of [
       "artifact",

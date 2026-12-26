@@ -12,6 +12,7 @@ import {
   AccountUsageView,
   ActivityPage,
   ANNOTATION_HISTORY_PAGE,
+  ANNOTATION_LIMITS,
   AnnotationDeleteResult,
   AnnotationEditResult,
   AnnotationExport,
@@ -1470,11 +1471,10 @@ export function dashboardApi({ fetch, onUnauthenticated }: DashboardApiOptions):
       return call(`${artifactPath(artifactId)}/review/tab`, ReviewTabStart, "POST");
     },
     listAnnotations(artifactId, cursor, version = "current") {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ limit: String(ANNOTATION_LIMITS.pageMax) });
       if (cursor) params.set("cursor", cursor);
       if (version !== "current") params.set("version", version);
-      const query = params.size > 0 ? `?${params}` : "";
-      return call(`${annotationsPath(artifactId)}${query}`, AnnotationPage);
+      return call(`${annotationsPath(artifactId)}?${params}`, AnnotationPage);
     },
     annotationExport(artifactId, version) {
       const params = new URLSearchParams({ format: "json", version });

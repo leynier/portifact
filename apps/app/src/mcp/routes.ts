@@ -75,6 +75,7 @@ export function mcpRoutes(deps: McpDeps) {
       domains: deps.domains(c.env),
       humanCheck: humanCheck(c.env, deps.siteverify(c.env), c.req.raw, undefined),
       termsAccepted: decision.termsAccepted,
+      defer: (task) => c.executionCtx.waitUntil(task),
     };
     const handler = createMcpHandler(
       () =>

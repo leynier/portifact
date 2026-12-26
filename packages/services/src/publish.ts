@@ -1,7 +1,14 @@
 // Publishing use cases: prepare an upload (validate, deduplicate, admit and reserve) and commit
 // it (verify the uploaded bytes, then switch the current version atomically). Adapters (API,
 // MCP, CLI flows) call these; they never reimplement the rules.
-import { type AccessMode, type ArtifactType, LIMITS, PublishKey } from "@portifact/contracts";
+import {
+  type AccessMode,
+  type ArtifactType,
+  LIMITS,
+  PublishKey,
+  RELEASE_OBJECTS_DELAY_MS,
+  RELEASE_OBJECTS_MAX,
+} from "@portifact/contracts";
 import { bothSides, type Db, type RegionalDb, schema } from "@portifact/db";
 import {
   type Actor,
@@ -27,7 +34,7 @@ import {
   uncappedExpiry,
   validateManifestPaths,
 } from "@portifact/domain";
-import { and, eq, gte, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { newArtifactDefaults } from "./account-settings.ts";
 import { actorOn, authorizeOn, authorizeUploadOn } from "./actors.ts";
@@ -53,7 +60,9 @@ import {
 } from "./multipart.ts";
 import { hex, objectKey } from "./objects.ts";
 import { ownerEntitlements, ownerPlanRecord } from "./plans.ts";
+import { jsonColumn, jsonRows, jsonValues } from "./shapes.ts";
 import { suggestionVersionJobs } from "./suggestion-versions.ts";
+import { OPEN_UPLOAD_STATES } from "./usage.ts";
 import { markWebhookEvent } from "./webhook-activity.ts";
 
 export { objectKey } from "./objects.ts";
@@ -278,12 +287,7 @@ export async function preparePublish(
   const name = input.name.trim();
   if (name.length === 0 || name.length > 200)
     return fail("invalid_input", "Name must be 1 to 200 characters.");
-  if (await accountSuspension(db, input.userId)) {
-    return fail(
-      "forbidden",
-      "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
-    );
-  }
+  if (await accountSuspension(db, input.userId)) return suspendedAccount();
 
   let artifactId = input.artifactId;
   let versionNumber = 1;
@@ -401,7 +405,11 @@ export async function preparePublish(
     },
     owner.limits,
   );
-  if (!admission.ok) return admission;
+  if (!admission.ok) {
+    return admission.detail === "open_uploads"
+      ? openUploadsRefusal(db, ownerId, input.now, admission.message)
+      : admission;
+  }
 
   // A new artifact starts with the owner's defaults (access, comments, the bar); updates keep
   // the artifact's own policy.
@@ -485,16 +493,22 @@ export async function preparePublish(
           .reduce((sum, file) => sum + file.size, 0),
         createdAt: input.now,
       }),
-      db.insert(schema.versionFiles).values(
-        manifest.value.map((file) => ({
-          versionId,
-          kind: file.kind,
-          path: file.path,
-          ownerId,
-          sha256: file.sha256,
-          size: file.size,
-          contentType: file.contentType,
-        })),
+      // Files, objects and multipart uploads go as JSON: a version may hold far more of them than
+      // D1 binds parameters. Every select lists the table's columns in schema order.
+      ...jsonRows(
+        manifest.value.map((file) => [
+          file.kind,
+          file.path,
+          file.sha256,
+          file.size,
+          file.contentType,
+        ]),
+      ).map((rows) =>
+        db
+          .insert(schema.versionFiles)
+          .select(
+            sql`select ${versionId}, ${jsonColumn(0)}, ${jsonColumn(1)}, ${ownerId}, ${jsonColumn(2)}, ${jsonColumn(3)}, ${jsonColumn(4)} from ${rows}`,
+          ),
       ),
       ...(input.sourceOrigin
         ? [
@@ -507,22 +521,15 @@ export async function preparePublish(
             }),
           ]
         : []),
-      ...(uploads.length > 0
-        ? [
-            db
-              .insert(schema.objects)
-              .values(
-                uploads.map((upload) => ({
-                  ownerId,
-                  sha256: upload.sha256,
-                  size: upload.size,
-                  r2Key: upload.r2Key,
-                  createdAt: input.now,
-                })),
-              )
-              .onConflictDoNothing(),
-          ]
-        : []),
+      ...jsonRows(uploads.map((upload) => [upload.sha256, upload.size, upload.r2Key])).map((rows) =>
+        db
+          .insert(schema.objects)
+          // `where true` keeps SQLite from reading the conflict clause as a join.
+          .select(
+            sql`select ${ownerId}, ${jsonColumn(0)}, ${jsonColumn(1)}, ${jsonColumn(2)}, 'pending', ${input.now} from ${rows} where true`,
+          )
+          .onConflictDoNothing(),
+      ),
       db.insert(schema.uploadSessions).values({
         id: sessionId,
         ownerId,
@@ -535,9 +542,21 @@ export async function preparePublish(
         expiresAt,
         createdAt: input.now,
       }),
-      ...(multipartRows.length > 0
-        ? [db.insert(schema.multipartUploads).values(multipartRows)]
-        : []),
+      ...jsonRows(
+        multipartRows.map((row) => [
+          row.sha256,
+          row.r2Key,
+          row.uploadId,
+          row.partSize,
+          row.partCount,
+        ]),
+      ).map((rows) =>
+        db
+          .insert(schema.multipartUploads)
+          .select(
+            sql`select ${sessionId}, ${jsonColumn(0)}, ${ownerId}, ${jsonColumn(1)}, ${jsonColumn(2)}, ${jsonColumn(3)}, ${jsonColumn(4)}, ${input.now} from ${rows}`,
+          ),
+      ),
     ]);
   } catch (error) {
     if (multipart) await abortOpened(multipart.bucket, multipartRows);
@@ -553,12 +572,11 @@ export async function preparePublish(
       return fail("version_conflict", "Try again.");
     }
     // CHECK constraints guard slots and bytes; a trigger guards the open uploads.
-    if (
-      constraintFailed(error, "CHECK") ||
-      causeIncludes(error, "account_usage_open_uploads_limit")
-    ) {
-      return fail("quota_exceeded", "Your account reached a limit while preparing this publish.");
+    const message = "Your account reached a limit while preparing this publish.";
+    if (causeIncludes(error, "account_usage_open_uploads_limit")) {
+      return openUploadsRefusal(db, ownerId, input.now, message);
     }
+    if (constraintFailed(error, "CHECK")) return fail("quota_exceeded", message);
     throw error;
   }
 
@@ -582,6 +600,30 @@ export async function preparePublish(
     expiresAt,
     uploads: withMultipart(uploads, planned),
   });
+}
+
+/** The refusal of a publish while the owner has as many uploads open as it may. */
+async function openUploadsRefusal(
+  db: Db,
+  ownerId: string,
+  now: number,
+  message: string,
+): Promise<Result<never>> {
+  const u = schema.uploadSessions;
+  const [open] = await db
+    .select({ count: sql<number>`count(*)`, newest: sql<number | null>`max(${u.createdAt})` })
+    .from(u)
+    .where(and(eq(u.ownerId, ownerId), inArray(u.state, OPEN_UPLOAD_STATES)));
+  // One may have closed since the refusal: a slot is free now, however old the others are.
+  const full = Number(open?.count ?? 0) >= LIMITS.concurrentUploads;
+  const newest = full ? Number(open?.newest ?? now) : now;
+  return {
+    ok: false,
+    code: "quota_exceeded",
+    message,
+    detail: "open_uploads",
+    newestUploadSeconds: Math.max(0, Math.floor((now - newest) / 1000)),
+  };
 }
 
 /** The owner's artifact holding a publish key: deleted and purging artifacts hold none. */
@@ -624,6 +666,11 @@ export interface CommitInput {
 
 const missingUpload = () => fail<never>("not_found", "Upload not found.");
 const missingArtifact = () => fail<never>("not_found", "Artifact not found.");
+const suspendedAccount = () =>
+  fail<never>(
+    "forbidden",
+    "Your account is suspended, so it cannot publish. Contact abuse@portifact.com.",
+  );
 
 /**
  * Whether the user may act on an upload of `ownerId`: an upload of an owner the user has no role
@@ -677,13 +724,184 @@ export interface CommittedPublish {
   created: boolean;
 }
 
-/** SHA-256 of an R2 object: the checksum R2 verified at upload, or a streamed recomputation. */
-async function objectSha256(object: R2ObjectBody): Promise<string> {
-  const stored = object.checksums.sha256;
-  if (stored) return hex(stored);
-  const digest = new crypto.DigestStream("SHA-256");
-  await object.body.pipeTo(digest);
-  return hex(await digest.digest);
+/** Workers run at most six R2 calls at once; more would only wait inside the runtime. */
+const VERIFY_AT_ONCE = 6;
+
+/**
+ * Why an uploaded object cannot be committed, or null when its size and SHA-256 are the declared
+ * ones. R2 stores the SHA-256 it verified at upload, so the metadata is enough; only an object
+ * without one is read, and hashed as a stream.
+ */
+async function objectProblem(bucket: R2Bucket, expected: PendingFile): Promise<string | null> {
+  const { sha256, size, r2Key } = expected;
+  const wrongSize = (actual: number) => `${sha256} has ${actual} bytes, expected ${size}`;
+  const head = await bucket.head(r2Key);
+  if (!head) return `${sha256} is missing`;
+  if (head.size !== size) return wrongSize(head.size);
+  let actual = head.checksums.sha256;
+  if (!actual) {
+    const object = await bucket.get(r2Key);
+    if (!object) return `${sha256} is missing`;
+    // The object may have been replaced since the head.
+    if (object.size !== size) {
+      await object.body.cancel();
+      return wrongSize(object.size);
+    }
+    const digest = new crypto.DigestStream("SHA-256");
+    await object.body.pipeTo(digest);
+    actual = await digest.digest;
+  }
+  return hex(actual) === sha256 ? null : `${sha256} does not match its hash`;
+}
+
+/**
+ * Files a page of a listing must settle to be worth asking for. R2 prices a listing like a write,
+ * 12.5 heads, so at twice that it is cheaper with the heads that run beside it.
+ */
+const LISTING_PAYS = 25;
+
+type PendingFile = { sha256: string; size: number; r2Key: string };
+
+/** Whether a listed object is the declared file: its size and the SHA-256 R2 verified, both there. */
+function isDeclared(object: R2Object | undefined, { sha256, size }: PendingFile): boolean {
+  const actual = object?.checksums.sha256;
+  return actual !== undefined && object?.size === size && hex(actual) === sha256;
+}
+
+/**
+ * Fills `found` with the problem of every file that has none yet. Many files are also looked up
+ * in a listing of the owner's objects, up to 1,000 a call, which only ever settles a file that is
+ * right: any other file, and every refusal, is left to `objectProblem`. Nobody knows how many
+ * other objects the owner has, so the listing takes one of the six calls, from the first key,
+ * while heads go on from the last: one that is slow, fails, carries no checksums or finds few of
+ * the files is given up after a page and holds nothing back.
+ */
+async function checkStored(
+  bucket: R2Bucket,
+  ownerId: string,
+  /** In the order of their hashes, as `unverifiedFiles` groups them. */
+  files: PendingFile[],
+  found: (string | null)[],
+): Promise<void> {
+  let waiting = [...files.entries()].filter(([index]) => found[index] === null);
+  const heads = async () => {
+    for (let next = waiting.pop(); next; next = waiting.pop()) {
+      const [index, file] = next;
+      found[index] = await objectProblem(bucket, file);
+    }
+  };
+  const listing = async () => {
+    let cursor: string | undefined;
+    while (waiting.length >= LISTING_PAYS) {
+      const page = await bucket.list({
+        prefix: objectKey(ownerId, ""),
+        ...(cursor ? { cursor } : {}),
+      });
+      const listed = new Map(page.objects.map((object) => [object.key, object]));
+      const before = waiting.length;
+      waiting = waiting.filter(([, file]) => !isDeclared(listed.get(file.r2Key), file));
+      if (!page.truncated || before - waiting.length < LISTING_PAYS) return;
+      cursor = page.cursor;
+    }
+  };
+  const others = Promise.all(Array.from({ length: VERIFY_AT_ONCE - 1 }, heads));
+  // The listing's call becomes one more for heads once it ends, or once they need no help.
+  const last = Promise.race([listing().catch(() => {}), others]).then(heads);
+  await Promise.all([others, last]);
+}
+
+/**
+ * How long a commit distrusts the bytes of a file whose key a storage delete still names. Every
+ * delete first reads that no row has the key (`releaseOrphans`, `deleteUnreferencedKeys`), so one
+ * decided before the file's row existed is over long before this, and a later one keeps the key.
+ * The job itself may stay for hours while storage fails; the wait must not.
+ */
+const LEAVING_MS = 5 * 60_000;
+
+interface UploadedFile {
+  sha256: string;
+  size: number;
+  /** Null when the owner has no row for the file: it was released before the prepare named it. */
+  r2Key: string | null;
+  /** 1 while a delete of these bytes from R2, decided before the row existed, may still land. */
+  leaving: number;
+}
+
+/**
+ * The files of an upload that are not stored and verified yet. A release writes its
+ * `delete_objects` job with the rows it deletes and closes it once the bytes are gone, so a file
+ * uploaded again meanwhile cannot be trusted while such a job names its key, for `LEAVING_MS` at
+ * most. Any owner's job counts: a transferred artifact's rows keep the key they were stored under.
+ */
+function unverifiedFiles(
+  db: Db,
+  session: { versionId: string; ownerId: string },
+  now: number,
+): Promise<UploadedFile[]> {
+  const [vf, o, job] = [schema.versionFiles, schema.objects, schema.outbox];
+  return db
+    .select({
+      sha256: vf.sha256,
+      size: sql<number>`coalesce(${o.size}, ${vf.size})`,
+      r2Key: o.r2Key,
+      leaving: sql<number>`coalesce(${o.createdAt} > ${now - LEAVING_MS} and ${o.r2Key} in (select "gone"."value" from ${job}, json_each(${job.payload}, '$.keys') as "gone" where ${job.topic} = 'delete_objects'), 0)`,
+    })
+    .from(vf)
+    .leftJoin(o, and(eq(o.ownerId, session.ownerId), eq(o.sha256, vf.sha256)))
+    .where(
+      and(
+        eq(vf.versionId, session.versionId),
+        inArray(vf.kind, UPLOADED_KINDS),
+        or(isNull(o.sha256), eq(o.state, "pending")),
+      ),
+    )
+    .groupBy(vf.sha256);
+}
+
+/**
+ * Asks for the files of an open upload that have no row any more: they become pending, reserved
+ * like the ones it was prepared with, so its status lists them and the client can send them.
+ * Counted only by the call that adds the rows.
+ */
+async function reclaimFiles(
+  db: Db,
+  session: { id: string; ownerId: string },
+  lost: { sha256: string; size: number }[],
+  now: number,
+): Promise<Result<never>> {
+  const [o, us, au] = [schema.objects, schema.uploadSessions, schema.accountUsage];
+  const { id, ownerId } = session;
+  const rows = JSON.stringify(
+    lost.map(({ sha256, size }) => [sha256, size, objectKey(ownerId, sha256)]),
+  );
+  const source = sql`from json_each(${rows}) where not exists (select 1 from ${o} where ${o.ownerId} = ${ownerId} and ${o.sha256} = ${jsonColumn(0)}) and exists (select 1 from ${us} where ${us.id} = ${id} and ${us.state} in ('uploading', 'ready'))`;
+  const bytes = sql`(select coalesce(sum(${jsonColumn(1)}), 0) ${source})`;
+  try {
+    await db.batch([
+      db
+        .update(au)
+        .set({ reservedBytes: sql`${au.reservedBytes} + ${bytes}`, updatedAt: now })
+        .where(eq(au.ownerId, ownerId)),
+      db
+        .update(us)
+        .set({
+          reservedBytes: sql`${us.reservedBytes} + ${bytes}`,
+          reservedFiles: sql`${us.reservedFiles} + (select count(*) ${source})`,
+        })
+        .where(eq(us.id, id)),
+      db
+        .insert(o)
+        .select(
+          sql`select ${ownerId}, ${jsonColumn(0)}, ${jsonColumn(1)}, ${jsonColumn(2)}, 'pending', ${now} ${source}`,
+        ),
+    ]);
+  } catch (error) {
+    if (!constraintFailed(error, "CHECK")) throw error;
+    await closeUploadSession(db, { ownerId, sessionId: id, now }, "failed");
+    return fail("quota_exceeded", "Your account reached a limit while preparing this publish.");
+  }
+  const names = lost.map(({ sha256 }) => `${sha256} is missing`);
+  return fail("upload_incomplete", `Some files are missing or invalid: ${names.join("; ")}.`);
 }
 
 /**
@@ -698,12 +916,15 @@ export async function commitPublish(
   /** Only for a server publish (`publishFromPlan`); a client commit never passes it. */
   server?: ServerCommit,
 ): Promise<Result<CommittedPublish>> {
-  const [session] = await db
-    .select()
+  const su = schema.suspensions;
+  const suspended = sql<number>`exists (select 1 from ${su} where ${su.kind} = 'account' and ${su.targetId} = ${input.userId} and ${su.liftedAt} is null)`;
+  const [loaded] = await db
+    .select({ session: schema.uploadSessions, suspended })
     .from(schema.uploadSessions)
     .where(eq(schema.uploadSessions.id, input.sessionId))
     .limit(1);
-  if (!session) return missingUpload();
+  if (!loaded) return missingUpload();
+  const session = loaded.session;
   const allowed = await authorizeUpload(db, input.userId, session);
   if (!allowed.ok) return allowed;
   const ownerId = session.ownerId;
@@ -733,62 +954,43 @@ export async function commitPublish(
   }
   if (input.now >= session.expiresAt)
     return fail("upload_incomplete", "This upload expired; start a new one.");
+  // The account may have been suspended since it prepared the upload, which stays open: a
+  // reinstated account can still finish it within its 24 hours.
+  if (Number(loaded.suspended) === 1) return suspendedAccount();
 
-  const pending = await db
-    .select({
-      sha256: schema.objects.sha256,
-      size: schema.objects.size,
-      r2Key: schema.objects.r2Key,
-    })
-    .from(schema.objects)
-    .innerJoin(
-      schema.versionFiles,
-      and(
-        eq(schema.versionFiles.ownerId, schema.objects.ownerId),
-        eq(schema.versionFiles.sha256, schema.objects.sha256),
-      ),
-    )
-    .where(
-      and(
-        eq(schema.versionFiles.versionId, session.versionId),
-        inArray(schema.versionFiles.kind, UPLOADED_KINDS),
-        eq(schema.objects.ownerId, ownerId),
-        eq(schema.objects.state, "pending"),
-      ),
-    )
-    .groupBy(schema.objects.sha256);
+  const pending: PendingFile[] = [];
+  const lost: UploadedFile[] = [];
+  let leaving = false;
+  for (const file of await unverifiedFiles(db, session, input.now)) {
+    if (file.r2Key === null) lost.push(file);
+    else pending.push({ ...file, r2Key: file.r2Key });
+    leaving ||= file.leaving === 1;
+  }
+  if (lost.length > 0) return reclaimFiles(db, session, lost, input.now);
+  // Asked before the bytes are checked: with no delete owed now, none can land after the check.
+  if (leaving) return bytesLeaving();
 
-  const problems: string[] = [];
   const multipart = await multipartStates(db, session.id);
-  for (const object of pending) {
+  // By position in `pending`, so the message lists the problems in the same order every time.
+  const found: (string | null)[] = pending.map(() => null);
+  // Assembling streams a whole large object several times: one at a time.
+  for (const [index, object] of pending.entries()) {
     const state = multipart.get(object.sha256);
     if (state) {
-      const problem = await assembleObject(db, bucket, {
+      found[index] = await assembleObject(db, bucket, {
         sessionId: session.id,
         sha256: object.sha256,
         size: object.size,
         r2Key: object.r2Key,
         state,
       });
-      if (problem) {
-        problems.push(problem);
-        continue;
-      }
     }
-    const body = await bucket.get(object.r2Key);
-    if (!body) {
-      problems.push(`${object.sha256} is missing`);
-      continue;
-    }
-    if (body.size !== object.size) {
-      await body.body.cancel();
-      problems.push(`${object.sha256} has ${body.size} bytes, expected ${object.size}`);
-      continue;
-    }
-    if ((await objectSha256(body)) !== object.sha256)
-      problems.push(`${object.sha256} does not match its hash`);
   }
+  await checkStored(bucket, ownerId, pending, found);
+  const problems = found.filter((problem) => problem !== null);
   if (problems.length > 0) {
+    const done = await alreadyCommitted(db, bucket, input);
+    if (done) return done;
     return fail("upload_incomplete", `Some files are missing or invalid: ${problems.join("; ")}.`);
   }
 
@@ -847,6 +1049,7 @@ export async function commitPublish(
       guard: sessionOpen,
       now: input.now,
     });
+    if (rendered === null) return bytesLeaving();
     if (!rendered.ok) {
       // The same bytes would fail again, so the upload cannot succeed; release it now.
       await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
@@ -880,6 +1083,11 @@ export async function commitPublish(
   // concurrent or repeated commit of the same session cannot apply the effects twice.
   const switched = sql`(exists (select 1 from ${schema.artifacts} where ${schema.artifacts.id} = ${session.artifactId} and ${schema.artifacts.currentVersionId} = ${session.versionId}) and ${sessionOpen})`;
   const verified = pending.map((object) => object.sha256);
+  // Every file of the version has its object, verified before or by this commit.
+  const [vf, o, us] = [schema.versionFiles, schema.objects, schema.uploadSessions];
+  const complete = sql`not exists (select 1 from ${vf} where ${vf.versionId} = ${session.versionId} and not exists (select 1 from ${o} where ${o.ownerId} = ${vf.ownerId} and ${o.sha256} = ${vf.sha256} and (${o.state} = 'verified' or ${o.sha256} in ${jsonValues([...verified, ...renderedHashes])})))`;
+  // And the upload is still open, with the reservation this commit is about to count.
+  const asRead = sql`exists (select 1 from ${us} where ${us.id} = ${session.id} and ${us.state} in ('uploading', 'ready') and ${us.reservedBytes} = ${session.reservedBytes})`;
 
   // A server publish runs its batch on the handle its claim was built on.
   const w: Db = server?.handle ?? db;
@@ -906,7 +1114,11 @@ export async function commitPublish(
           session.baseVersionId === null
             ? sql`${schema.artifacts.currentVersionId} is null`
             : eq(schema.artifacts.currentVersionId, session.baseVersionId),
+          // A suspension that lands after the check above: whichever batch is second sees the other.
+          sql`not ${suspended}`,
           server?.held ?? sql`1`,
+          complete,
+          asRead,
         ),
       )
       .returning({ pinned: schema.artifacts.pinned, accessMode: schema.artifacts.accessMode }),
@@ -935,7 +1147,7 @@ export async function commitPublish(
             .where(
               and(
                 eq(schema.objects.ownerId, ownerId),
-                inArray(schema.objects.sha256, verified),
+                sql`${schema.objects.sha256} in ${jsonValues(verified)}`,
                 switched,
               ),
             ),
@@ -973,6 +1185,21 @@ export async function commitPublish(
         updatedAt: input.now,
       })
       .where(and(eq(schema.accountUsage.ownerId, ownerId), switched)),
+    // The first version turns the reserved slot into the active artifact's, whichever upload
+    // reserved it: another one still open (a second publish with the same key) has none to give back.
+    ...(session.baseVersionId === null
+      ? [
+          w
+            .update(schema.uploadSessions)
+            .set({ reservedSlots: 0 })
+            .where(
+              and(
+                otherOpenUploads({ id: session.id, artifactId: session.artifactId, ownerId }),
+                switched,
+              ),
+            ),
+        ]
+      : []),
     w
       .insert(schema.usageEvents)
       .select(sql`select null, ${ownerId}, 'publish', 1, ${input.now} where ${switched}`),
@@ -1068,6 +1295,14 @@ export async function commitPublish(
   }[];
 
   if (switchResult.length === 0) {
+    // A server publish answers for its own claim, which its batch may have taken already.
+    const done = await alreadyCommitted(db, bucket, input, server ? undefined : session);
+    if (done) return done;
+    if (await accountSuspension(db, input.userId)) return suspendedAccount();
+    const gone = (await unverifiedFiles(db, session, input.now)).filter(
+      (file) => file.r2Key === null,
+    );
+    if (gone.length > 0) return reclaimFiles(db, session, gone, input.now);
     await closeUploadSession(db, { ownerId, sessionId: session.id, now: input.now }, "failed");
     return fail(
       "version_conflict",
@@ -1084,6 +1319,32 @@ export async function commitPublish(
   });
 }
 
+/**
+ * What a commit that could not finish answers when another commit of the same upload did
+ * meanwhile (a client that sent it again after losing the connection): exactly what repeating it
+ * afterwards answers, authorized again. With the session as this commit `read` it, one whose
+ * reservation grew since (another commit asked for a lost file, `reclaimFiles`) is committed again
+ * from the start: nothing conflicts. Null when neither is the case.
+ */
+async function alreadyCommitted(
+  db: RegionalDb,
+  bucket: R2Bucket,
+  input: CommitInput,
+  read?: { reservedBytes: number },
+): Promise<Result<CommittedPublish> | null> {
+  const [session] = await db
+    .select({
+      state: schema.uploadSessions.state,
+      reservedBytes: schema.uploadSessions.reservedBytes,
+    })
+    .from(schema.uploadSessions)
+    .where(eq(schema.uploadSessions.id, input.sessionId))
+    .limit(1);
+  const open = session?.state === "uploading" || session?.state === "ready";
+  const grew = open && read !== undefined && session.reservedBytes !== read.reservedBytes;
+  return session?.state === "committed" || grew ? commitPublish(db, bucket, input) : null;
+}
+
 interface RenderVersionInput {
   ownerId: string;
   versionId: string;
@@ -1097,15 +1358,24 @@ interface RenderVersionInput {
   now: number;
 }
 
+/** The upload stays open: the same commit works once the delete is done, or after `LEAVING_MS`. */
+function bytesLeaving(): Result<never> {
+  return fail(
+    "upload_incomplete",
+    "An earlier copy of these files is still being deleted from storage. Try again in a few minutes.",
+  );
+}
+
 /**
  * Renders the document of a version being committed and stores the rendering as pending
- * objects of that version. The commit batch verifies them and counts their bytes.
+ * objects of that version. The commit batch verifies them and counts their bytes. Null when an
+ * earlier copy of those bytes is still being deleted from storage.
  */
 async function renderVersion(
   db: Db,
   bucket: R2Bucket,
   input: RenderVersionInput,
-): Promise<Result<DocumentRendering>> {
+): Promise<Result<DocumentRendering> | null> {
   const [source] = await db
     .select({ sha256: schema.objects.sha256, r2Key: schema.objects.r2Key })
     .from(schema.versionFiles)
@@ -1147,8 +1417,29 @@ async function renderVersion(
     guard: input.guard,
     now: input.now,
   });
+  const keys = JSON.stringify(
+    rendered.value.files.map((file) => [file.sha256, objectKey(input.ownerId, file.sha256)]),
+  );
+  const [job, o] = [schema.outbox, schema.objects];
   // A rendering always has its page, so there is a first statement.
-  if (first) await db.batch([first, ...rest]);
+  if (first) {
+    // The same question as `unverifiedFiles`, asked before the bytes are written.
+    const [leaving] = await db.batch([
+      db
+        .select({ id: job.id })
+        .from(job)
+        .where(
+          and(
+            eq(job.topic, "delete_objects"),
+            sql`exists (select 1 from json_each(${job.payload}, '$.keys') as "gone", json_each(${keys}) as "file" where "gone"."value" = json_extract("file"."value", '$[1]') and not exists (select 1 from ${o} where ${o.ownerId} = ${input.ownerId} and ${o.sha256} = json_extract("file"."value", '$[0]') and ${o.createdAt} <= ${input.now - LEAVING_MS}))`,
+          ),
+        )
+        .limit(1),
+      first,
+      ...rest,
+    ]);
+    if (leaving.length > 0) return null;
+  }
   await storeRenderings(db, bucket, input.ownerId, rendered.value.files);
   return rendered;
 }
@@ -1193,7 +1484,8 @@ export async function uploadProgress(
     .innerJoin(
       schema.versionFiles,
       and(
-        eq(schema.versionFiles.ownerId, schema.objects.ownerId),
+        // `+` keeps SQLite on the version's files: by owner it would read every file they have.
+        sql`+${schema.versionFiles.ownerId} = ${schema.objects.ownerId}`,
         eq(schema.versionFiles.sha256, schema.objects.sha256),
       ),
     )
@@ -1236,9 +1528,16 @@ export async function abortPublish(db: RegionalDb, input: CommitInput): Promise<
   );
 }
 
+/** The other uploads of an upload's artifact that are still open, through the owner's index. */
+function otherOpenUploads(session: { id: string; ownerId: string; artifactId: string }): SQL {
+  const u = schema.uploadSessions;
+  return sql`${u.ownerId} = ${session.ownerId} and ${u.state} in ('uploading', 'ready') and ${u.artifactId} = ${session.artifactId} and ${u.id} <> ${session.id}`;
+}
+
 /**
  * Closes an open upload of `ownerId` and releases its reservations, with no role check: for the
- * services' own flows (a failed commit, an expired upload). Idempotent.
+ * services' own flows (a failed commit, an expired upload). A new artifact's slot goes to another
+ * upload of it that is still open, and is given back only with the last one. Idempotent.
  */
 export async function closeUploadSession(
   db: Db,
@@ -1256,16 +1555,33 @@ export async function closeUploadSession(
   // The release reads the reservation from the session only while it is still open, and the
   // session is closed in the same transaction, so concurrent aborts release it exactly once.
   const open = sql`${schema.uploadSessions.id} = ${session.id} and ${schema.uploadSessions.state} in ('uploading', 'ready')`;
+  const slots = sql`coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`;
+  const others = otherOpenUploads(session);
+  // A new artifact that never got a version disappears with its only upload.
+  const abandoned = and(
+    eq(schema.artifacts.id, session.artifactId),
+    eq(schema.artifacts.state, "draft"),
+    sql`${schema.artifacts.currentVersionId} is null`,
+    sql`not exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.artifactId} = ${session.artifactId} and ${schema.uploadSessions.state} in ('uploading', 'ready'))`,
+  );
+  const vf = schema.versionFiles;
   await db.batch([
     db
       .update(schema.accountUsage)
       .set({
-        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - coalesce((select ${schema.uploadSessions.reservedSlots} from ${schema.uploadSessions} where ${open}), 0)`,
+        activeArtifacts: sql`${schema.accountUsage.activeArtifacts} - case when exists (select 1 from ${schema.uploadSessions} where ${others}) then 0 else ${slots} end`,
         reservedBytes: sql`${schema.accountUsage.reservedBytes} - coalesce((select ${schema.uploadSessions.reservedBytes} from ${schema.uploadSessions} where ${open}), 0)`,
         openUploads: sql`${schema.accountUsage.openUploads} - (select count(*) from ${schema.uploadSessions} where ${open})`,
         updatedAt: input.now,
       })
       .where(eq(schema.accountUsage.ownerId, input.ownerId)),
+    // Before this upload closes, while its reservation still reads as open.
+    db
+      .update(schema.uploadSessions)
+      .set({ reservedSlots: sql`${schema.uploadSessions.reservedSlots} + ${slots}` })
+      .where(
+        sql`${schema.uploadSessions.id} = (select ${schema.uploadSessions.id} from ${schema.uploadSessions} where ${others} limit 1)`,
+      ),
     abortMultipartJob(
       db,
       session.id,
@@ -1273,17 +1589,14 @@ export async function closeUploadSession(
       input.now,
     ),
     db.update(schema.uploadSessions).set({ state: finalState }).where(open),
-    // A new artifact that never got a version disappears with its only upload.
+    // Its manifests go with it, so its files are named here for a job to release (`outbox.ts`).
+    // By version only: with the owner too, SQLite reads every file the owner has.
     db
-      .delete(schema.artifacts)
-      .where(
-        and(
-          eq(schema.artifacts.id, session.artifactId),
-          eq(schema.artifacts.state, "draft"),
-          sql`${schema.artifacts.currentVersionId} is null`,
-          sql`not exists (select 1 from ${schema.uploadSessions} where ${schema.uploadSessions.artifactId} = ${session.artifactId} and ${schema.uploadSessions.state} in ('uploading', 'ready'))`,
-        ),
+      .insert(schema.outbox)
+      .select(
+        sql`select null, 'release_objects', json_object('hashes', json_group_array(sha256)), ${input.now + RELEASE_OBJECTS_DELAY_MS}, null, 0, ${input.now}, ${session.ownerId}, null from (select distinct ${vf.sha256} as sha256 from ${vf} where ${vf.versionId} in (select ${schema.versions.id} from ${schema.versions} inner join ${schema.artifacts} on ${schema.artifacts.id} = ${schema.versions.artifactId} where ${abandoned}) limit ${RELEASE_OBJECTS_MAX}) having count(*) > 0`,
       ),
+    db.delete(schema.artifacts).where(abandoned),
   ]);
   return ok(true);
 }

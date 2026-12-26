@@ -1,10 +1,14 @@
 import { AnchorDocument, type AnchorElement } from "@portifact/anchors";
-import type { AnnotationTarget } from "@portifact/contracts";
+import { type AnnotationTarget, isSafeSelector } from "@portifact/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Bridge,
   type BridgeWindow,
   currentRoute,
+  findsBy,
+  PLACE_ATTRIBUTES,
+  QUIET_DRAWS,
+  QUIET_WAIT_MS,
   RECT_THROTTLE_MS,
   REDRAW_SETTLE_MS,
   ROUTE_POLL_MS,
@@ -137,6 +141,7 @@ afterEach(() => {
   bridge = undefined;
   window.getSelection()?.removeAllRanges();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   digestSpy.mockRestore();
 });
 
@@ -602,6 +607,327 @@ describe("highlights", () => {
     await settle(50);
     expect(highlightsOf()).toHaveLength(2);
     rect.mockRestore();
+  });
+
+  it("measures every highlight before drawing any, so a redraw lays the page out once", async () => {
+    const count = 20;
+    const lines = Array.from({ length: count }, (_, i) => `<p id="p${i}">Line ${i} of text</p>`);
+    start(`<main>${lines.join("")}</main>`);
+    fromViewer({ type: "init" });
+    const highlights = await Promise.all(
+      lines.map(async (_, i) => ({ id: `t${i}`, target: await textTarget(`Line ${i} of`) })),
+    );
+    // Each run of reads after a write is one layout of the page in a browser.
+    const steps: ("read" | "write")[] = [];
+    const layer = bridge?.overlay.firstElementChild as HTMLElement;
+    const spies = [
+      ...(["append", "replaceChildren"] as const).map((name) => {
+        const write = layer[name].bind(layer);
+        return vi.spyOn(layer, name).mockImplementation((...nodes) => {
+          steps.push("write");
+          write(...nodes);
+        });
+      }),
+      vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => {
+        steps.push("read");
+        return [new DOMRect(0, 0, 50, 20)] as unknown as DOMRectList;
+      }),
+    ];
+    const layouts = () => steps.filter((s, i) => s === "read" && steps[i - 1] !== "read").length;
+
+    fromViewer({ type: "highlights", selected: [], highlights });
+    expect(highlightsOf()).toHaveLength(count);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+
+    steps.length = 0;
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    await settle(50);
+    expect(steps.filter((step) => step === "read")).toHaveLength(count);
+    expect(layouts()).toBe(1);
+    // The old highlights go before measuring: they can hold open a scrollbar the page lost.
+    expect(steps[0]).toBe("write");
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  /** Four threads (two by text, two by element) and how often the page is searched for them. */
+  async function countedSearches(others: string[] = ["p.y", 'p[data-testid="y"]', 'p[name="y"]']) {
+    start('<main id="m"><p id="a" class="x">First text</p><p id="b">Second text</p></main>');
+    fromViewer({ type: "init" });
+    const byId = (id: string, fingerprint: string, more: string[] = []): AnnotationTarget => ({
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: [`#${id}`, ...more], tagName: "p", fingerprint },
+    });
+    const resolve = vi.spyOn(AnchorDocument.prototype, "resolve");
+    fromViewer({
+      type: "highlights",
+      selected: [],
+      highlights: [
+        { id: "t1", target: await textTarget("First text") },
+        { id: "t2", target: await textTarget("Second") },
+        { id: "e1", target: byId("a", "First text") },
+        { id: "e2", target: byId("b", "Second text", others) },
+      ],
+    });
+    expect(resolve).toHaveBeenCalledTimes(4);
+    resolve.mockClear();
+    return resolve;
+  }
+
+  it("finds the threads once while only the layout changes", async () => {
+    const resolve = await countedSearches();
+    const main = document.querySelector("main") as HTMLElement;
+    for (const width of ["300px", "200px", "100px"]) {
+      main.style.width = width;
+      await settle(50);
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    // Then once more when the layout rests, and never again on its own.
+    await settle(REDRAW_SETTLE_MS * 3);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    expect(sentOf("resolved")).toHaveLength(1);
+    resolve.mockRestore();
+  });
+
+  /** A page whose changes are never reported, as if the bridge had missed them. */
+  function missEveryChange() {
+    class Silent {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("MutationObserver", Silent);
+  }
+
+  it.each<[string, () => void]>([
+    ["other text", () => ((textOf("#a") as Text).data = "Wrong text here")],
+    ["shorter text", () => ((textOf("#a") as Text).data = "F")],
+    ["a removed element", () => document.querySelector("#a")?.remove()],
+  ])(
+    "never draws a kept place that now holds %s, even if the change was missed",
+    async (_, change) => {
+      missEveryChange();
+      const resolve = await countedSearches();
+      expect(new Set(bridge?.overlay.querySelectorAll(".highlight, .element")).size).toBe(4);
+      change();
+      document.dispatchEvent(new Event("transitionend"));
+      await settle(50);
+      expect(resolve).toHaveBeenCalledTimes(4);
+      // The text is gone; "#a" still finds the element while it is there.
+      const left = document.querySelector("#a") ? 3 : 2;
+      expect(bridge?.overlay.querySelectorAll(".highlight, .element")).toHaveLength(left);
+      resolve.mockRestore();
+    },
+  );
+
+  it("finds a thread whose text appeared unnoticed once the layout rests", async () => {
+    missEveryChange();
+    start('<p id="a">Early</p><p id="b"></p>');
+    fromViewer({ type: "init" });
+    const late: AnnotationTarget = {
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: ["#c"], tagName: "p", fingerprint: "Late" },
+    };
+    fromViewer({ type: "highlights", selected: [], highlights: [{ id: "t1", target: late }] });
+    document.body.insertAdjacentHTML("beforeend", '<p id="c">Late</p>');
+    document.dispatchEvent(new Event("transitionend"));
+    await settle(50);
+    expect(bridge?.overlay.querySelector(".element")).toBeNull();
+    await settle(REDRAW_SETTLE_MS * 2);
+    expect(bridge?.overlay.querySelector(".element")).not.toBeNull();
+  });
+
+  it("watches every attribute that resolution reads", () => {
+    // The text index: whatever it asks an element for.
+    document.body.innerHTML = "<main><p>One</p><input value='x'><img alt='y'></main>";
+    const read = vi.spyOn(Element.prototype, "getAttribute");
+    new AnchorDocument(document.body as unknown as AnchorElement);
+    const asked = new Set(read.mock.calls.map(([name]) => name));
+    read.mockRestore();
+    expect(asked.size).toBeGreaterThan(0);
+    // The selector grammar: whatever attribute it lets a selector name.
+    const names =
+      "abbr accept accesskey action align alt aria-controls aria-describedby aria-label aria-labelledby aria-level autocomplete charset checked cite cols colspan content contenteditable coords data data-component data-id data-key data-name data-role data-state data-testid data-value datetime dir disabled download draggable enctype for form headers height href hreflang item itemid itemprop itemref itemscope itemtype key kind label lang list loading media method name open part pattern placeholder rel role rows rowspan scope selected shape sizes slot span src srcset start style summary tabindex target title translate type usemap value width xml:lang";
+    for (const name of [...names.split(" "), ...PLACE_ATTRIBUTES]) {
+      if (isSafeSelector(`p[${name}="a"]`) || isSafeSelector(`p[${name}]`)) asked.add(name);
+    }
+    expect(asked).toContain("data-testid");
+    expect([...asked].filter((name) => !PLACE_ATTRIBUTES.includes(name))).toEqual([]);
+    expect(PLACE_ATTRIBUTES).toEqual(expect.arrayContaining(["id", "class"]));
+  });
+
+  it.each<[string, () => void]>([
+    ["text", () => ((textOf("#a") as Text).data = "Other")],
+    ["a removed element", () => document.querySelector("#a")?.remove()],
+    [
+      "a moved element",
+      () => document.querySelector("main")?.append(textOf("#a").parentNode as Node),
+    ],
+    ["an id", () => document.querySelector("#a")?.setAttribute("id", "z")],
+    ["a class", () => document.querySelector("#a")?.classList.add("y")],
+    ["a test attribute", () => document.querySelector("#a")?.setAttribute("data-testid", "y")],
+    ["a name", () => document.querySelector("#a")?.setAttribute("name", "y")],
+    ["a hidden part", () => document.querySelector("#a")?.setAttribute("hidden", "")],
+    [
+      "an ignored part",
+      () => document.querySelector("#a")?.setAttribute("data-portifact-ignore", ""),
+    ],
+    ["a class outside the body", () => document.documentElement.classList.toggle("theme")],
+    ["the route", () => window.history.pushState(null, "", "/next")],
+  ])("finds the threads again on the very next draw after a change to %s", async (_, change) => {
+    const resolve = await countedSearches();
+    change();
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    // Well before the settled redraw: this draw must not use a place found before the change.
+    await settle(50);
+    expect(resolve).toHaveBeenCalledTimes(4);
+    resolve.mockRestore();
+    document.documentElement.removeAttribute("class");
+  });
+
+  it("keeps the places when an attribute no thread is found by changes", async () => {
+    const resolve = await countedSearches([]);
+    document.querySelector("#a")?.classList.add("y");
+    document.querySelector("#a")?.setAttribute("name", "y");
+    (document.querySelector("main") as HTMLElement).style.width = "300px";
+    await settle(50);
+    expect(resolve).not.toHaveBeenCalled();
+    resolve.mockRestore();
+  });
+
+  it("knows every attribute a thread may be found by", () => {
+    const element = (selector: string): AnnotationTarget => ({
+      schema: 1,
+      path: "index.html",
+      anchor: { kind: "element", selectors: ["main > p", selector], tagName: "p", fingerprint: "" },
+    });
+    const by = (target: AnnotationTarget, name: string) => findsBy([{ id: "t", target }], name);
+    const plain = element("p:nth-of-type(2)");
+    for (const name of PLACE_ATTRIBUTES) {
+      const selector = { id: "p#y", class: "p.y" }[name] ?? `p[${name}="y"]`;
+      // What hides text matters to every thread; the rest only to a thread that names it.
+      const hides = !isSafeSelector(selector);
+      expect(by(plain, name), name).toBe(hides);
+      if (!hides) expect(by(element(selector), name), name).toBe(true);
+    }
+    const text = {
+      kind: "text" as const,
+      quote: { exact: "a", prefix: "", suffix: "" },
+      position: { start: 0, end: 1 },
+    };
+    const hinted: AnnotationTarget = {
+      schema: 1,
+      path: "index.html",
+      anchor: { ...text, domHint: "#a" },
+    };
+    expect([by(hinted, "id"), by(hinted, "class")]).toEqual([true, false]);
+    expect(by({ ...hinted, anchor: text }, "id")).toBe(false);
+    expect(by({ ...hinted, anchor: { kind: "document" } }, "id")).toBe(false);
+  });
+
+  /** A page with a ticker that never stops beside a panel, and how many draws there were. */
+  async function movingPage() {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"],
+    });
+    start('<i id="ticker"></i><section id="panel"><p id="a">First text</p></section>');
+    fromViewer({ type: "init" });
+    const highlights = [{ id: "t1", target: await textTarget("First text") }];
+    const layer = bridge?.overlay.firstElementChild as HTMLElement;
+    const clear = vi.spyOn(layer, "replaceChildren");
+    fromViewer({ type: "highlights", selected: [], highlights });
+    const move = (selector: string) => {
+      const { style } = document.querySelector(selector) as HTMLElement;
+      style.marginLeft = `${Number.parseInt(style.marginLeft || "0", 10) + 1}px`;
+    };
+    // A redraw reads every highlight whether or not it then has to draw it.
+    const rects = vi.spyOn(Range.prototype, "getClientRects");
+    /** Redraws caused by one change, by the next frame. */
+    const redrawsAfter = async (change: () => void) => {
+      rects.mockClear();
+      change();
+      await settle(20);
+      return Math.min(rects.mock.calls.length, 1);
+    };
+    return { move, redrawsAfter, rects, clear, highlights };
+  }
+
+  it("lets an element that keeps moving no highlight wait, and nothing else", async () => {
+    const { move, redrawsAfter, rects, clear, highlights } = await movingPage();
+    const ticker = document.querySelector("#ticker") as HTMLElement;
+    for (let i = 0; i < QUIET_DRAWS; i++) expect(await redrawsAfter(() => move("#ticker"))).toBe(1);
+    // Now known not to matter: many changes, one look at the end of the wait, and nothing drawn.
+    clear.mockClear();
+    for (let i = 0; i < 5; i++) expect(await redrawsAfter(() => move("#ticker"))).toBe(0);
+    await settle(QUIET_WAIT_MS);
+    expect(rects).toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    // Anything else is drawn on the next frame, while the ticker goes on.
+    const both = (other: () => void) => () => {
+      move("#ticker");
+      other();
+    };
+    const now: [string, () => void][] = [
+      ["another element", () => move("#panel")],
+      ["a hidden part", () => ticker.toggleAttribute("hidden")],
+      ["the end of a transition", () => document.dispatchEvent(new Event("transitionend"))],
+      ["a selection", () => fromViewer({ type: "highlights", selected: ["t1"], highlights })],
+    ];
+    for (const [name, other] of now) {
+      expect(await redrawsAfter(both(other)), name).toBe(1);
+      expect(await redrawsAfter(both(() => {})), `after ${name}`).toBe(0);
+    }
+  });
+
+  it("starts over with an element that rested, even while another keeps moving", async () => {
+    const { move, redrawsAfter } = await movingPage();
+    const both = () => {
+      move("#ticker");
+      move("#panel");
+    };
+    for (let i = 0; i < QUIET_DRAWS; i++) await redrawsAfter(both);
+    expect(await redrawsAfter(both)).toBe(0);
+    for (let i = 0; i < (QUIET_WAIT_MS * 3) / 20; i++) await redrawsAfter(() => move("#ticker"));
+    expect(await redrawsAfter(() => move("#ticker"))).toBe(0);
+    expect(await redrawsAfter(both)).toBe(1);
+  });
+
+  it("follows on every frame an element that starts to move a highlight", async () => {
+    const { move, redrawsAfter, rects } = await movingPage();
+    let y = 0;
+    rects.mockImplementation(() => [new DOMRect(0, y, 50, 20)] as unknown as DOMRectList);
+    for (let i = 0; i < QUIET_DRAWS + 2; i++) await redrawsAfter(() => move("#panel"));
+    y = 40;
+    move("#panel");
+    await settle(QUIET_WAIT_MS);
+    expect(highlightsOf()[0]?.style.top).toBe("40px");
+    for (let i = 0; i < QUIET_DRAWS * 2; i++) {
+      y += 1;
+      await redrawsAfter(() => move("#panel"));
+      expect(highlightsOf()[0]?.style.top).toBe(`${y}px`);
+    }
+  });
+
+  it("finds the threads once more on a page that never rests", async () => {
+    const { move, redrawsAfter } = await movingPage();
+    for (let i = 0; i < QUIET_DRAWS; i++) await redrawsAfter(() => move("#ticker"));
+    const resolve = vi.spyOn(AnchorDocument.prototype, "resolve");
+    for (let i = 0; i < (REDRAW_SETTLE_MS * 4) / 20; i++) await redrawsAfter(() => move("#ticker"));
+    expect(resolve).toHaveBeenCalledTimes(1);
+    resolve.mockRestore();
+  });
+
+  it("draws nothing once stopped, even with a change waiting", async () => {
+    const { move, redrawsAfter, rects } = await movingPage();
+    for (let i = 0; i < QUIET_DRAWS + 1; i++) await redrawsAfter(() => move("#ticker"));
+    expect(rects).not.toHaveBeenCalled();
+    bridge?.stop();
+    await settle(QUIET_WAIT_MS * 4);
+    expect(rects).not.toHaveBeenCalled();
   });
 
   it("highlights each thread from the viewer, without markers, and reports where each was found", async () => {

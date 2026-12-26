@@ -5,6 +5,7 @@
   "description": "Shared schemas, limits and error codes.",
   "license": "AGPL-3.0-only",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./terms-version": "./src/terms-version.ts",

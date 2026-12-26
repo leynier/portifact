@@ -2,9 +2,9 @@
 // no response body, token or code is ever included in an error message.
 import { TokenPrincipal } from "@portifact/contracts";
 import { z } from "zod";
-import { CliError } from "./errors.ts";
+import { CliError, Unanswered } from "./errors.ts";
 import { messages } from "./messages.ts";
-import type { Runtime } from "./runtime.ts";
+import type { Runtime, WhenUnanswered } from "./runtime.ts";
 import type { Server } from "./server.ts";
 
 /** The first-party CLI client, seeded by packages/db/migrations/0003_seed_oauth_clients.sql. */
@@ -99,11 +99,17 @@ export async function refreshTokens(
   server: Server,
   refreshToken: string,
 ): Promise<RefreshResult> {
-  const response = await postForm(runtime, server, "/oauth2/token", {
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: CLI_CLIENT_ID,
-  });
+  const response = await postForm(
+    runtime,
+    server,
+    "/oauth2/token",
+    {
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      client_id: CLI_CLIENT_ID,
+    },
+    "fail",
+  );
   if (response.ok) {
     return { kind: "tokens", tokens: parse(server, TokenSet, await readJson(response)) };
   }
@@ -158,15 +164,22 @@ function postForm(
   server: Server,
   path: string,
   values: Record<string, string>,
+  rule?: WhenUnanswered,
 ): Promise<Response> {
-  return send(runtime, server, `${server.authBase}${path}`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      accept: "application/json",
+  return send(
+    runtime,
+    server,
+    `${server.authBase}${path}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json",
+      },
+      body: new URLSearchParams(values).toString(),
     },
-    body: new URLSearchParams(values).toString(),
-  });
+    rule,
+  );
 }
 
 export async function send(
@@ -174,12 +187,16 @@ export async function send(
   server: Server,
   url: string,
   init: RequestInit,
+  rule: WhenUnanswered = "wait",
 ): Promise<Response> {
+  // Redirects are not followed: a redirect would carry the tokens to another URL.
+  const ask = (signal?: AbortSignal) =>
+    runtime.fetch(url, { ...init, redirect: "manual", ...(signal ? { signal } : {}) });
   try {
-    // Redirects are not followed: a redirect would carry the tokens to another URL.
-    return await runtime.fetch(url, { ...init, redirect: "manual" });
-  } catch {
-    throw new CliError("network_error", messages.errors.network(server.origin));
+    return await (runtime.api ? runtime.api(rule, ask) : ask());
+  } catch (error) {
+    const Failure = error instanceof Unanswered ? Unanswered : CliError;
+    throw new Failure("network_error", messages.errors.network(server.origin));
   }
 }
 
