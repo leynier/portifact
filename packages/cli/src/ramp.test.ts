@@ -433,6 +433,29 @@ describe("Ramp", () => {
     expect(timers).toBe(0);
   });
 
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["  ", false],
+    ["0", false],
+    [" 0 ", false],
+    ["false", false],
+    ["FALSE", false],
+    [" False\n", false],
+    ["1", true],
+    ["true", true],
+    ["yes", true],
+    ["no", true],
+    ["00", true],
+  ])(`reads ${FEW_CONNECTIONS_ENV} %j as %s`, (set, off) => {
+    const env = set === undefined ? {} : { [FEW_CONNECTIONS_ENV]: set };
+    const runtime = rampRuntime({ now: () => now, env });
+    const read = new Ramp(runtime);
+    expect(read.off).toBe(off);
+    // On, everything goes straight to the network, as before there were extras.
+    expect(read.runtime === runtime).toBe(off);
+  });
+
   it("names the way to do without extras only when they may be why the network failed", () => {
     const failure = new CliError("download_failed", "Could not download a.txt.", { reason: "x" });
     expect(ramp.explained(failure)).toBe(failure);

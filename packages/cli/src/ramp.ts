@@ -15,6 +15,11 @@ import type { Runtime, WhenUnanswered } from "./runtime.ts";
  */
 export const FEW_CONNECTIONS_ENV = "PORTIFACT_FEW_CONNECTIONS";
 
+/** Unset, empty, `0` and `false` leave the mode off: a CI job may have to set it either way. */
+function fewConnections(set = ""): boolean {
+  return !["", "0", "false"].includes(set.trim().toLowerCase());
+}
+
 /** What a network that takes few connections may end in. */
 const NETWORK_FAILURES: ReadonlySet<string> = new Set([
   "network_error",
@@ -94,7 +99,7 @@ export class Ramp {
   /** Tells how many extras are in flight. */
   extras: () => number = () => 0;
 
-  /** `FEW_CONNECTIONS_ENV` is set: no extras, no timer, and API calls go straight to the network. */
+  /** `FEW_CONNECTIONS_ENV` is on: no extras, no timer, and API calls go straight to the network. */
   readonly off: boolean;
   /** There were extras, so a failure may be theirs. */
   widened = false;
@@ -119,7 +124,7 @@ export class Ramp {
   #since: number | undefined;
 
   constructor(runtime: Runtime) {
-    this.off = Boolean(runtime.env[FEW_CONNECTIONS_ENV]);
+    this.off = fewConnections(runtime.env[FEW_CONNECTIONS_ENV]);
     this.narrowed = this.off;
     this.runtime = this.off ? runtime : { ...runtime, api: (rule, ask) => this.#api(rule, ask) };
   }

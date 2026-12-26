@@ -1222,12 +1222,82 @@ async function rerenderVersion(
       .update(schema.versions)
       .set({ rendererVersion: rendered.value.rendererVersion })
       .where(and(eq(schema.versions.id, version.versionId), unchanged)),
+    // Where the version's page is now, to look for its bytes.
+    db
+      .selectDistinct({ key: o.r2Key })
+      .from(schema.versionFiles)
+      .innerJoin(
+        o,
+        and(eq(o.ownerId, schema.versionFiles.ownerId), eq(o.sha256, schema.versionFiles.sha256)),
+      )
+      .where(
+        and(
+          eq(schema.versionFiles.versionId, version.versionId),
+          inArray(schema.versionFiles.kind, ["rendered", "block_map"]),
+        ),
+      ),
   ];
-  const [refused] = await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  const results = await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
   // The version stays due, with its old page: the next pass finds the delete done.
-  if ((refused as unknown[]).length > 0) throw new CodedError("RENDERING_LEAVING");
+  if ((results[0] as unknown[]).length > 0) throw new CodedError("RENDERING_LEAVING");
+  // An identical document published and deleted, whole, since the first read took the bytes and
+  // left nothing the batch could see. From the batch on no delete takes them, so one look is enough.
+  const lost = await lostRenderings(db, bucket, version, results.at(-1) as { key: string }[]);
+  if (lost.length > 0) await renderAgain(db, lost, now);
   await releaseOrphans(db, bucket, previous, now);
+  if (lost.length > 0) throw new CodedError("RENDERING_LEAVING");
   return true;
+}
+
+/** The keys without bytes in storage. When it does not answer, the version is due again. */
+async function lostRenderings(
+  db: Db,
+  bucket: R2Bucket,
+  version: { versionId: string; rendererVersion: string | null },
+  files: { key: string }[],
+): Promise<string[]> {
+  try {
+    const heads = await Promise.all(files.map(({ key }) => bucket.head(key)));
+    return files.filter((_, i) => heads[i] === null).map(({ key }) => key);
+  } catch (error) {
+    const v = schema.versions;
+    await db
+      .update(v)
+      .set({ rendererVersion: version.rendererVersion })
+      .where(eq(v.id, version.versionId));
+    throw error;
+  }
+}
+
+/**
+ * Has renderings whose bytes are gone written again: their rows stop counting as stored, and every
+ * version that names them is due. Only rows still `verified`, so a repeated call changes nothing.
+ * docs/operations.md has the same statements for an operator.
+ */
+async function renderAgain(db: Db, keys: string[], now: number): Promise<void> {
+  const [o, vf, v, au] = [
+    schema.objects,
+    schema.versionFiles,
+    schema.versions,
+    schema.accountUsage,
+  ];
+  const gone = sql`${o.r2Key} in ${jsonValues(keys)} and ${o.state} = 'verified'`;
+  await db.batch([
+    db
+      .update(au)
+      .set({
+        storedBytes: sql`max(0, ${au.storedBytes} - (select coalesce(sum(${o.size}), 0) from ${o} where ${gone} and ${o.ownerId} = ${au.ownerId}))`,
+        updatedAt: now,
+      })
+      .where(sql`${au.ownerId} in (select ${o.ownerId} from ${o} where ${gone})`),
+    db
+      .update(v)
+      .set({ rendererVersion: "0" })
+      .where(
+        sql`${v.state} = 'committed' and ${v.id} in (select ${vf.versionId} from ${o} inner join ${vf} on ${vf.ownerId} = ${o.ownerId} and ${vf.sha256} = ${o.sha256} where ${gone} and ${vf.kind} in ('rendered', 'block_map'))`,
+      ),
+    db.update(o).set({ state: "pending" }).where(gone),
+  ]);
 }
 
 /** Runs every job once. Called from the scheduled handler. */
