@@ -151,7 +151,7 @@ An owner-side mutation and every author-erasure chunk write their audit obligati
 | Export        | rows read and written, per artifact                                                                                | owner export pages                                                                                                                                                        | `rate_limited`; operator never |
 | Rights        | rows read and written, per visitor                                                                                 | that visitor deleting a document they created, and exporting their own documents                                                                                          | `rate_limited`                 |
 | Protected     | rows read and written, per artifact                                                                                | fences, erase prepare, commit and cancel, settlement, acknowledgement, pruning, quarantine cleanup, live reservations                                                     | never                          |
-| Live messages | messages, reserved 100 at a time                                                                                   | every message sent, acknowledgements and errors included                                                                                                                  | connection closed `4029`       |
+| Live messages | messages, reserved in steps of 5, 10, 20 and 65, then 100 at a time (2026-12-25 addendum)                          | every message sent, acknowledgements and errors included                                                                                                                  | connection closed `4029`       |
 | Rates         | durable rows per author and minute                                                                                 | writes, deletes, connects (attempts admitted; refusals at the limit write nothing)                                                                                        | `rate_limited`                 |
 
 The rights class is a small allowance of each visitor's own, kept in a row per visitor and day (pruned with the day counters), so neither the owner nor other visitors can spend it and block a person deleting or exporting what they created; it needs neither write permission nor the current terms. A spent growth day never stops reading, deleting, shrinking or exporting. Erasure is counted but never refused. The protected class records lifecycle and legally required work with its measured rows; it draws on no visitor's or owner's allowance and is never refused.
@@ -196,9 +196,9 @@ Describe (collections with mode, unique key, indexed fields and their build stat
 | Owner bulk delete of 10                        | 55        | 47           |
 | Owner export page of 100                       | 106       | 2            |
 | Author erasure chunk of 20 documents           | 279       | 89           |
-| One live reservation (100 messages)            |           | 2            |
+| One live reservation, any size                 |           | 2            |
 
-Each mutation is charged these plus 2 and 2 (since the 2026-12-10 addendum, the written part to its class and the read part to the read class). A write costs 13 rows because it also writes its rate row, its operation record (with its index entries), its sequence, its author count, the control record and the day's counter.
+A live reservation bills one row more than the table shows, its own charge's write of the day's counter: 3 in all (2026-12-25 addendum). Each mutation is charged these plus 2 and 2 (since the 2026-12-10 addendum, the written part to its class and the read part to the read class). A write costs 13 rows because it also writes its rate row, its operation record (with its index entries), its sequence, its author count, the control record and the day's counter.
 
 **Billed on the scratch deployment** (run `9bed1a8b`, 2026-11-12, 50 commands of a kind in one minute each): rows written match this table and rows read are higher, and every difference is accounted for. `billing.test.ts` replays the deployed workload in workerd, counts every SQL cursor and reproduces each deployed minute's billed rows exactly (replace 773 read and 451 written, get 274 and 0, page 1,324 and 0, owner create 624 and 700, count 224 and 0, export 5,324 and 100, delete 773 and 501). What billing counts beyond this table:
 
@@ -303,7 +303,7 @@ The file the CLI and the dashboard write is JSON Lines: a header `{ format: "por
 
 ## Live updates (decisions 5, 29)
 
-A connection is accepted only on an object with data; it holds in its attachment the author, the principal that opened it, the generation, an absolute deadline, its per-minute counters, its reserved messages and the plan's daily message limit. Every message it receives and every message sent to it first re-admits it against the control record (a hold, quarantine, prepared erase or new generation closes it `4003`) and checks the deadline (`4001`). `renew(envelope, socketId, principal, deadline, limits)` requires the same principal, may shorten the deadline and updates the daily limit to the current plan's. Every message sent, acknowledgements and errors included, spends a message reserved against the artifact's day 100 at a time (two rows written per reservation: the day's counter and the control record's sequence); a refused reservation closes the connection `4029`, more than 256 KiB in a minute `4009`, more than 4 messages in or 1 KiB a message `4008`. Every document mutation, bulk deletes and author erasure chunks included, goes through the sequence and fan-out; a replay never notifies. Prepared erases, holds, transfers, quarantine and author erasure close connections at their barrier.
+A connection is accepted only on an object with data; it holds in its attachment the author, the principal that opened it, the generation, an absolute deadline, its per-minute counters, its reserved messages and the plan's daily message limit. Every message it receives and every message sent to it first re-admits it against the control record (a hold, quarantine, prepared erase or new generation closes it `4003`) and checks the deadline (`4001`). `renew(envelope, socketId, principal, deadline, limits)` requires the same principal, may shorten the deadline and updates the daily limit to the current plan's. Every message sent, acknowledgements and errors included, spends a message reserved against the artifact's day, in steps of 5, 10, 20 and 65 and then 100 at a time since the 2026-12-25 addendum (100 at a time before; three rows written per reservation: the day's counter, the control record's sequence and the charge); a refused reservation closes the connection `4029`, more than 256 KiB in a minute `4009`, more than 4 messages in or 1 KiB a message `4008`. Every document mutation, bulk deletes and author erasure chunks included, goes through the sequence and fan-out; a replay never notifies. Prepared erases, holds, transfers, quarantine and author erasure close connections at their barrier.
 
 ## Storage accounting
 
@@ -442,7 +442,7 @@ Delivery 3 builds the record's protocols as pure code, and these notes record wh
 10. **A replay is a read attempt**: it passes the caller's minute (visitors and readers) and the read class like any read and is counted as reads; it never repeats the original operation's effect or its charge. The erasure job's replays are charged to `protected` (`replayCharge`), with no repeated effect, cleanup charge or notification.
 11. **Reads and the day boundary**: an earlier day's pending reads are written into that day before today's are counted (into today when that day's row may already be pruned); the first pending read arms an alarm 30 seconds later, except on a held or quarantined object; the command reaching 10,000 rows or 1,000 refusals flushes synchronously.
 12. **Rights are per visitor**: a row per visitor and UTC day, pruned with the day counters; the day row's `rights` is their sum, for accounting only. Author erasure deletes the author's rights rows in bounded steps, counted in `more` and in the completion check (`completes`); the day rows' aggregate stays.
-13. **Live credits belong to their UTC day**: on a day change they expire and the connection reserves again against the new day's limit; a renewal with a lower daily limit drops the credits held. A reservation takes `min(100, limit - used)` and a refused one writes nothing. Deadlines are at most 60 seconds ahead.
+13. **Live credits belong to their UTC day**: on a day change they expire and the connection reserves again against the new day's limit; a renewal with a lower daily limit drops the credits held. A reservation takes `min(size, limit - used)`, where `size` is the connection's next step (`reserveSize`: 5, 10, 20, 65, then 100, starting over whenever its credits expire or are dropped; 100 always before the 2026-12-25 addendum), and a refused one writes nothing. Credits not sent are lost, never given back. Deadlines are at most 60 seconds ahead.
 14. **The payload revision** rises only when a document changes or a declaration creates a collection or adds an indexed field (a declaration is part of what an export contains); index steps, deletes that found nothing and erasure chunks that changed nothing leave it alone. The one exception is a generation boundary: a whole erase's commit and a quarantine's erase start a new generation and raise the revision even when the payload was empty.
 15. **Audit obligations** are decided by `auditObligation`: every owner-side mutation, index steps included, and every erasure chunk, counts only.
 16. **Alarms are batched** to the hour for retention: 120 writes spread over an hour wake the object once for retention the next day and once more when the day counters expire, two wake-ups in all (`review-254.test.ts`). That fixture has visitor writes and no pending owner audit obligations; it is an example, not a bound on the alarms of every workload.
@@ -662,6 +662,51 @@ For comparison, delivery 8's values under the old charging were US$0.62 (Free), 
 **The admission limit stays at 100 million.** One Team workspace spending every data limit writes about 63 million rows a month (`31 × 50 × 40,700`), under the 100 million rows-written admission limit, so it cannot pause every owner's data writes by itself (`budget.test.ts` sweeps every hour of a month at that pace and finds no protection at all). Raising the limit was considered and rejected. The limit's purpose is to pause data writes before the spend ladder brakes publishing, and the projection is the rows so far times the cycle over the time elapsed, so reaching any value `A` projects `A × cycle / elapsed`: early in a cycle every value of a few million rows or more projects beyond the US$75 brake, and the spend ladder stops new artifacts first whatever `A` is. At 100 million, reaching it pauses only data writes in about the last four days of a cycle (projected US$75 at a factor of 1.16), and `budget.test.ts` sweeps every hour of a leap February, a 30-day and a 31-day month to show that data writes always pause on reaching it and that only data writes pause whenever the projection is under the brake. Any higher value shrinks that window: at 110 million, 00:00 UTC on November 28 already projects US$81.22 and brakes publishing. Total spend stays bounded by the ladder's steps, unchanged: alerts at US$25 and US$50, the brake at US$75, uploads blocked at US$100, data writes paused at US$105, annotation writes at US$110 and traffic limited from US$125.
 
 **What did not change.** No number the legal pages state (they state each plan's data artifacts and megabytes, not daily rows or rates), so `TERMS_VERSION` and the pages stay; the pricing section and the Plan page show only artifacts and megabytes (`formatPlanData`). The refusal messages and codes are unchanged.
+
+## Addendum 2026-12-25: live messages reserved in steps
+
+**Trigger.** Every live connection reserved 100 of the artifact's daily live messages at its first message and lost what it did not send. A page load that receives its hello and one acknowledgement sends 2, so 20 loads spent Free's 2,000 messages with 40 sent, and every later visitor of the day was closed with `4029`.
+
+**The change.** A connection reserves 5 messages first, then 10, 20 and 65 as it runs out, then 100 at a time (`ARTIFACT_DATA.live.reserveSteps` and `reserveChunk`, chosen by `reserveSize`). The steps add up to 100, so for any number of messages a connection has never reserved more than whole chunks would (`rules.test.ts` checks every count from 0 to 500, and random sequences of messages, midnights, renewals and lowered limits). The steps start over whenever the credits held expire with their UTC day or are dropped by a lowered limit: carrying the step over would break that rule. The daily limits, what counts as a message, renewal, expiry with the day and the rule that nothing is sent without a durable reservation are unchanged.
+
+| Plan | Live messages a day | Page loads of 2 to 5 messages before | After |
+| ---- | ------------------- | ------------------------------------ | ----- |
+| Free | 2,000               | 20                                   | 400   |
+| Pro  | 5,000               | 50                                   | 1,000 |
+| Team | 10,000              | 100                                  | 2,000 |
+
+**Deploy and rollback.** The attachment gains an optional `reservations` count. A connection opened before the deploy has none and keeps whole chunks until its credits expire or are dropped. The version before ignores the field, keeps it and reserves 100, so a rollback needs nothing; a connection open across a rollback can reserve at most 35 messages more than whole chunks would (its steps so far).
+
+**Why unused credits are not given back.** Giving them back on a clean close was considered, instead of the steps or as well, and not built:
+
+- It covers only clean closes. A crash, a lost network or an eviction gives nothing back, and while connections are open each still holds 100: Free's 10 connections would hold half its day.
+- A close would have to wake a hibernated object to write, and add a second counter write of 3 rows to every page load.
+- The day's counter would no longer only grow. A refund would have to be tied to its day, applied once across a close the object and the browser both start, and refused after a lowered limit. The fourth review's finding 5 (refunds from an old day funding a new one) is why this record has no refunds.
+
+The steps need none of that: they change only the size of a reservation, in the same transaction. As an addition, giving back would recover at most 3 messages of a 2-message load for those costs.
+
+**Rows written, measured** (local workerd, every cursor counted, the charge's own writes included). A reservation writes 3 rows whatever its size, one more than this record counted: the charge writes the day's counter a second time.
+
+| Work                                                       | Before      | After       |
+| ---------------------------------------------------------- | ----------- | ----------- |
+| A connect with its hello and one subscription              | 7           | 7           |
+| An owner create, no listeners                              | 14.0        | 14.0        |
+| The same with 1 listener, average of its first 20 / 198    | 14.1 / 14.0 | 14.4 / 14.1 |
+| With 10 listeners                                          | 14.1 / 14.2 | 17.1 / 14.6 |
+| With 25 listeners                                          | 14.1 / 14.4 | 21.6 / 15.5 |
+| The most one create writes with 25 listeners (all reserve) | 89          | 89          |
+
+**The worst day and month** (computed). The most reservations a day is now one per 5 messages, every one a new connection's first: `3 × L / 5` rows instead of `3 × L / 100`. With every other limit spent too, on every data artifact, every day of a 31-day month:
+
+| Plan           | Reservation rows a day, per artifact | All rows a day, per artifact | Rows written a month   | Worst month in total   |
+| -------------- | ------------------------------------ | ---------------------------- | ---------------------- | ---------------------- |
+| Free           | 60, now 1,200                        | 100,560, now 101,700         | US$3.12, now US$3.15   | US$3.74, now US$3.77   |
+| Pro            | 150, now 3,000                       | 30,650, now 33,500           | US$9.49, now US$10.39  | US$10.99, now US$11.89 |
+| Team, one seat | 300, now 6,000                       | 40,800, now 46,500           | US$63.09, now US$72.08 | US$67.62, now US$76.61 |
+
+The "before" dollars are the 2026-12-10 addendum's, which counted 2 rows a reservation. **Team's worst month rises by about US$9 (13%) over the figure accepted on 2026-12-10**, and with owner reads US$5 a seat covers it from about 25 seats instead of 22. That month needs 3.1 million connects, more than one seat's whole traffic quota of 3 million requests. The hard bound that addendum set still holds: one Team workspace spending every limit writes 72.1 million rows a month, under the 100 million admission limit, and `budget.test.ts` still finds no hour of any month at that pace where protection acts. In typical use the added cost is 3 rows for each page load that used to be refused, and at most 9 for a connection that stays and hears more than 35 messages.
+
+**What a visitor sees when the day is spent** is unchanged: the connection opens, closes with `4029`, and the page's script stops without telling the page, until a reload. The owner sees the day's count reach its limit in the describe view and the Data section.
 
 ## Claims and evidence
 

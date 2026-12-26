@@ -1,3 +1,4 @@
+import { ARTIFACT_DATA } from "@portifact/contracts/artifact-data";
 import { PLANS } from "@portifact/contracts/plans";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -233,15 +234,16 @@ describe("budget levels and protection", () => {
   it("lets one Team workspace spend every data limit for a month without pausing data writes", () => {
     const team = PLANS.team.data;
     const day = team.perArtifact;
-    // Decision 0026, addendum of 2026-12-10: growth, cleanup, rights and live reservations.
+    // Decision 0026, addenda of 2026-12-10 and 2026-12-25: growth, cleanup, rights and live
+    // reservations, three rows each and every one a connection's first (the smallest).
     const month =
       31 *
       team.artifacts *
       (day.rowsWrittenPerDay +
         day.cleanupRowsPerDay +
         day.rightsRowsPerDay +
-        (2 * day.liveMessagesPerDay) / 100);
-    expect(month).toBe(63_085_000);
+        (3 * day.liveMessagesPerDay) / ARTIFACT_DATA.live.reserveSteps[0]);
+    expect(month).toBe(72_075_000);
     for (const start of [Date.UTC(2026, 1, 1), Date.UTC(2026, 10, 1), Date.UTC(2026, 11, 1)]) {
       const { end } = budgetCycle(start);
       for (let now = start; now < end; now += 3_600_000) {

@@ -119,6 +119,7 @@ import {
   refuse,
   renewDecision,
   requestHash,
+  reserveSize,
   resolveQuarantine,
   resolveReviewed,
   rollPending,
@@ -2858,7 +2859,11 @@ export class DocumentsStore {
       let granted = 0;
       this.#transaction(() => {
         const day = this.#dayRow(dayOf(now));
-        granted = liveReservation(day.live, attachment.liveMessagesPerDay);
+        granted = liveReservation(
+          day.live,
+          attachment.liveMessagesPerDay,
+          reserveSize(attachment, now),
+        );
         if (granted > 0) {
           this.#writeDay({ ...day, live: day.live + granted });
           this.#setControl(touched(this.#readControl() as DataControl, false));
