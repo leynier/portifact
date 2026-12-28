@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { parseJsonc } from "./jsonc.ts";
 
 const ROOT = join(import.meta.dirname, "..");
-const PLACEMENT = { region: "aws:us-west-2" };
+/** Google's region in Dallas, where production's default databases answer from. */
+const PLACEMENT = { region: "gcp:us-south1" };
 const PLACED = ["apps/app/src", "apps/content/src"];
 
 /**

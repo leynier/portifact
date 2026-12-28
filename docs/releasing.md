@@ -308,39 +308,25 @@ Rolling back past the release that added the allowlists: a workspace's row store
 
 ### Worker placement
 
-`portifact-app` and `portifact-content` set `"placement": { "region": "aws:us-west-2" }` (set on 2026-12-25), so their requests run beside the default databases instead of near the visitor. [Cloudflare moves only the `fetch` of the default entrypoint](https://developers.cloudflare.com/workers/configuration/placement/); `/assets/*` stays near the visitor. **The change that sets it is merged into `develop` only after the release before it is live and its baseline is taken**, so it is the only change in its release and its effect can be told apart. It must not be released before the Privacy Policy and the Data Processing Addendum say where the code runs ([legal.md](legal.md), "What the pages state, and where it comes from"). There is no staging environment (deferred, [acceptance.md](acceptance.md)), so only the maintainer, who holds the Cloudflare account, can run the checks below.
+`portifact-app` and `portifact-content` set `"placement": { "region": "gcp:us-south1" }`, so their requests run beside the default databases instead of near the visitor. Production's default databases answer from Dallas (`DFW`), and `us-south1` is Google's region in [Dallas, Texas](https://docs.cloud.google.com/compute/docs/regions-zones); the nearest AWS region, `aws:us-east-2`, is in Ohio. `region` takes `aws:`, `gcp:` or `azure:` and the provider's own region name, and Cloudflare [runs the Worker in its data center with the lowest latency to it](https://developers.cloudflare.com/workers/configuration/placement/). It moves only the `fetch` of the default entrypoint; `/assets/*` stays near the visitor. **The change that sets it is merged into `develop` only after the release before it is live and its baseline is taken**, so it is the only change in its release and its effect can be told apart. It must not be released before the Privacy Policy and the Data Processing Addendum say where the code runs ([legal.md](legal.md), "Operating decisions"). There is no staging environment (deferred, [acceptance.md](acceptance.md)), so only someone with the Cloudflare credentials can run the checks below.
 
 **Before the release**
 
-1. **Region.** `npx wrangler d1 execute portifact-control --remote --json --command "select 1"` from `apps/app` answers `meta.served_by_colo`, the data center of the database. `aws:us-west-2` fits SEA and PDX, `aws:us-west-1` SJC and LAX, `gcp:us-south1` DFW (`WNAM` databases have been seen there). Change both configurations and `scripts/worker-placement.test.ts` if it says another place.
-2. **Probe.** From a folder outside the repository, deploy the Worker below as `pf-exp-placement` with `workers_dev: true`, the `DB` binding of `apps/app/wrangler.jsonc` and the `placement` under test, once per candidate region. It only runs `select 1`. Ask it from a far place with `curl -4 -si`: `cf-placement` must be `remote-<colo>`, `ip` must be the address `curl -4 -s https://app.portifact.com/cdn-cgi/trace` shows as `ip=`, and the region with the lowest `median` wins. Then hold a WebSocket to it for ten minutes (`npx wscat -c wss://...`, a message a minute). If `ip` is any other address, do not release. Remove it with `npx wrangler delete --name pf-exp-placement`.
-3. **Baseline.** With the release before it live, run the measurements below from both places on two days, and save them with the metrics of the last 7 days.
+1. **Region.** From `apps/content`, ask both default databases where they answer from, a few times:
+
+   ```bash
+   for db in portifact-control portifact-access; do for _ in 1 2 3; do
+     npx wrangler d1 execute "$db" --remote --json --command "select 1" \
+       | jq -c --arg db "$db" '.[0].meta | {$db, served_by_region, served_by_colo, served_by_primary}'
+   done; done
+   ```
+
+   `portifact-control` decides, because almost every trip goes to it. `served_by_colo` must be `DFW` every time. If it is not, change both configurations and `scripts/worker-placement.test.ts`: `gcp:us-west2` is Los Angeles, `aws:us-west-1` Northern California, `aws:us-west-2` Oregon, `gcp:us-central1` Iowa. The legal pages name Dallas, so they change too.
+2. **Probe.** `node scripts/placement-probe/probe.mjs` takes about 5 minutes. It deploys the throwaway Worker `pf-exp-placement`, which has no data and no binding to anything of Portifact, and always deletes it (`--delete` does only that). It runs it in Dallas and in Frankfurt, because from a place near Dallas only the far region shows a request that really moved (`remote-<colo>`; `local-<colo>` did not move). It checks that `CF-Connecting-IP` is still the visitor's address, that 50 MiB stream through, that WebSockets to the Worker and to a Durable Object stay open (`--hold 600` for ten minutes), that a secret set later keeps the placement, and that a deployment without `placement` ends it. **If any line says `FAIL`, do not release.**
+3. **Baseline.** With the release before it live, run the measurements below from both places on two days, and save them with the metrics of those two days.
 4. **Versions to go back to.** Right before the release, run `npx wrangler deployments status --name portifact-content --json` and the same for `portifact-app`, and write down each `version_id`. The way back needs them.
 
-```js
-export default {
-  async fetch(request, env) {
-    if (request.headers.get("Upgrade") === "websocket") {
-      const [client, server] = Object.values(new WebSocketPair());
-      server.accept();
-      server.addEventListener("message", (event) => server.send(event.data));
-      return new Response(null, { status: 101, webSocket: client });
-    }
-    const times = [];
-    let d1;
-    for (let i = 0; i < 20; i++) {
-      const start = Date.now();
-      ({ meta: d1 } = await env.DB.prepare("select 1").run());
-      times.push(Date.now() - start);
-    }
-    times.sort((a, b) => a - b);
-    const ip = request.headers.get("cf-connecting-ip");
-    return Response.json({ ip, entered: request.cf?.colo, d1, median: times[10], max: times[19] });
-  },
-};
-```
-
-**Measurements.** From at least one place near the database (western North America) and one far from it (Europe, South America or Asia), with curl 7.84 or later. Use only the maintainer's own artifacts: one public, and one restricted that lists a test account as its reader. The three header files hold credentials of that test account (`Cookie: __Host-pf_read=...` of the restricted artifact; `Cookie: __Host-pf.session_token=...` and `Sec-Fetch-Site: same-origin`; `Authorization: Bearer ...` of an MCP client): `chmod 600` them, and delete them and end the session when done. Each measurement prints the median and the 18th of 20 samples, ordered by first byte: status, connect, first byte, total, `cf-placement`. An expired credential answers quickly with a `401` or a `303` and looks like a speed-up, so **discard and repeat any round with a warning**.
+**Measurements.** From at least one place near Dallas and one far from it (Europe, South America or Asia), with curl 7.84 or later. Use only the maintainer's own artifacts: one public, and one restricted that lists a test account as its reader. The three header files hold credentials of that test account (`Cookie: __Host-pf_read=...` of the restricted artifact; `Cookie: __Host-pf.session_token=...` and `Sec-Fetch-Site: same-origin`; `Authorization: Bearer ...` of an MCP client): `chmod 600` them, and delete them and end the session when done. Each measurement prints the median and the 18th of 20 samples, ordered by first byte: status, connect, first byte, total, `cf-placement`. An expired credential answers quickly with a `401` or a `303` and looks like a speed-up, so **discard and repeat any round with a warning**.
 
 | Credential               | Lasts                                                                                                                                                 |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -372,7 +358,25 @@ time portifact publish ./placement-test --key placement-test
 
 Only the last line changes content: it updates one small private artifact of the maintainer; run it three times per place and round. The others change nothing anyone sees, but they are real visits: page requests count as traffic of the artifact's owner, and those of the restricted page can appear in its access log.
 
-**Metrics**, for the two Workers, in the dashboard's Metrics tab: requests, error rate, errors by outcome, request duration, wall time, subrequests, memory usage, and requests by location, which must shrink to one or two western places. Wall time of the content Worker includes its 5-second deferred writes, so judge it by request duration. [`workerPlacementAdaptiveGroups`](https://developers.cloudflare.com/workers/configuration/placement/#review-request-duration-analytics) gives `requestDurationP90` by `clientColoCode` and `placementUsed`. For `portifact-control`, `queryBatchTimeMsP90` of [`d1AnalyticsAdaptiveGroups`](https://developers.cloudflare.com/d1/observability/metrics-analytics/) counts SQL time only, so it should not change: placement shortens the way to the database, not the query.
+**Metrics.** With `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that may read account analytics, for the same number of hours before and after:
+
+```bash
+metrics() { # metrics <from> <to>, such as 2026-12-26T20:00:00Z 2026-12-28T20:00:00Z
+  jq -n --arg account "$CLOUDFLARE_ACCOUNT_ID" --arg from "$1" --arg to "$2" '{
+    variables: { $account, $from, $to, day: $from[:10], last: $to[:10] },
+    query: "query($account: String!, $from: Time!, $to: Time!, $day: Date!, $last: Date!) { viewer { accounts(filter: { accountTag: $account }) {
+      workers: workersInvocationsAdaptive(limit: 10000, filter: { scriptName_in: [\"portifact-app\", \"portifact-content\"], datetime_geq: $from, datetime_leq: $to }) { sum { requests errors subrequests } quantiles { cpuTimeP50 cpuTimeP99 } dimensions { scriptName status } }
+      placement: workerPlacementAdaptiveGroups(limit: 10000, filter: { scriptName_in: [\"portifact-app\", \"portifact-content\"], datetime_geq: $from, datetime_leq: $to }) { quantiles { requestDurationP90 } dimensions { scriptName placementUsed clientColoCode } }
+      d1: d1AnalyticsAdaptiveGroups(limit: 10000, filter: { databaseId_in: [\"6cf93803-aa3c-4859-9f58-e36e2fd784e3\", \"b5285aa9-aa8d-4c2c-9828-22e31c1aec9e\"], date_geq: $day, date_leq: $last }) { sum { readQueries writeQueries } quantiles { queryBatchTimeMsP90 } dimensions { databaseId date } }
+    } } }"
+  }' | curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' -d @- | jq .
+}
+```
+
+- `workers` gives requests and errors by outcome (`status`): the error rate is errors over requests.
+- `placement` has data only once a placement is set, so there is none before the release; afterwards it gives the duration by the visitor's data center.
+- `d1` counts SQL time only, so it should not change: placement shortens the way to the database, not the query.
+- Request duration, memory and requests by location are in each Worker's Metrics tab. Requests by location must shrink to Dallas or a place beside it. Wall time of the content Worker includes its 5-second deferred writes, so judge it by request duration.
 
 **When to look**
 
@@ -398,11 +402,11 @@ for family in -4 -6; do
 done
 ```
 
-**EU workspaces.** Each trip to their database or bucket crosses the Atlantic from the placed Worker. Computed for a visitor in Europe from the trips the code makes (20 ms to the edge and to the EU databases, 150 ms to western North America): a public page goes from 1.30 to 2.20 s, a restricted page from 5.00 to 5.41 s, a CLI publish from 3.69 to 3.61 s and the dashboard from 1.34 to 0.61 s. If an EU workspace exists before the release, take its baseline too, with `measure` on a public artifact of it from Europe. If none does, creating the first one repeats this measurement before the customer gets it. Limit: a median first byte over 1 second for that page from Europe (about 0.6 s is expected, against 0.1 s before) means giving EU workspaces Workers of their own, or going back.
+**EU workspaces.** Each trip to their database or bucket crosses the Atlantic from the placed Worker. Computed for a visitor in Europe from the trips the code makes (20 ms to the edge and to the EU databases, 120 ms to Dallas): a public page goes from 1.12 to 1.81 s, a restricted page from 4.16 to 4.42 s, a CLI publish stays at about 3 s and the dashboard goes from 1.10 to 0.52 s. If an EU workspace exists before the release, take its baseline too, with `measure` on a public artifact of it from Europe. If none does, creating the first one repeats this measurement before the customer gets it. Limit: a median first byte over 1 second for that page from Europe (about 0.5 s is expected, against 0.1 s before) means giving EU workspaces Workers of their own, or going back.
 
 **Go back at once** if the address check prints `false` (the network allowlists then refuse their members, and everyone shares one sign-in limit of 20 codes an hour), if sign-in or live connections fail, if 10 minutes hold at least 10 `5xx` answers or failed invocations and their rate is twice the baseline (with fewer, look at each one instead), or if `exceededResources` appears 3 times in an hour. **Go back after day 1** if the far place's median first byte is not lower for the restricted page, `artifacts` and `usage`, if the near place's is more than 50 ms higher, or if the landing or `/login` takes over 250 ms more from the far place.
 
-**The way back:** revert the pull request and release it. In a hurry, first run `npx wrangler rollback <version_id> --name portifact-content` and `npx wrangler rollback <version_id> --name portifact-app` with the IDs written down before the release. Never run it without an ID: it takes the previous deployment, which is a placed one too after any `wrangler secret put`. A secret set since then has its old value again in the older version, so set it once more. It worked when `curl -s -o /dev/null -w '%header{cf-placement}\n' https://app.portifact.com/login` prints an empty line from the far place, and requests by location spreads out again. A later `wrangler secret put` or `wrangler versions secret` makes a new version: check that `cf-placement` is still there after one.
+**The way back:** in a hurry, run `npx wrangler rollback <version_id> --name portifact-content` and `npx wrangler rollback <version_id> --name portifact-app` with the IDs written down before the release; it takes a minute or two. Never run it without an ID: it takes the previous deployment, which is a placed one too after any `wrangler secret put`. A secret set since then has its old value again in the older version, so set it once more. Then, or directly when there is no hurry, remove `placement` from both configurations in a pull request and release it. Leave the legal pages as they are: they say what happens without the setting too. The rolled back app Worker serves the earlier pages and `TERMS_VERSION`, so whoever accepted the new version is asked for the earlier one until that release is live. It worked when `curl -s -o /dev/null -w '%header{cf-placement}\n' https://app.portifact.com/login` prints an empty line from the far place, and requests by location spreads out again. A later `wrangler secret put` or `wrangler versions secret` makes a new version: check that `cf-placement` is still there after one.
 
 ### Sign-in policies (session age and allowed clients)
 
