@@ -306,6 +306,108 @@ Workspace network allowlists ([decision 0020](decisions/0020-workspace-request-p
 
 Rolling back past the release that added the allowlists: a workspace's row stores a network list only while one is set (`storedPolicy`), so the earlier release, whose policy schema is strict and does not know those fields, still reads every policy that sets none. A workspace that did set a list is not readable by it: every request of its members would fail, including their workspace list. Before such a rollback, clear the lists with `clear-request-policies <slug> --confirm <slug>` for each workspace that has one (`export-policies` first, to set them again afterwards with `apply-policies`).
 
+### Worker placement
+
+`portifact-app` and `portifact-content` set `"placement": { "region": "gcp:us-south1" }`, so their requests run beside the default databases instead of near the visitor. Production's default databases answer from Dallas (`DFW`), and `us-south1` is Google's region in [Dallas, Texas](https://docs.cloud.google.com/compute/docs/regions-zones); the nearest AWS region, `aws:us-east-2`, is in Ohio. `region` takes `aws:`, `gcp:` or `azure:` and the provider's own region name, and Cloudflare [runs the Worker in its data center with the lowest latency to it](https://developers.cloudflare.com/workers/configuration/placement/). It moves only the `fetch` of the default entrypoint; `/assets/*` stays near the visitor. **The change that sets it is merged into `develop` only after the release before it is live and its baseline is taken**, so it is the only change in its release and its effect can be told apart. It must not be released before the Privacy Policy and the Data Processing Addendum say where the code runs ([legal.md](legal.md), "Operating decisions"). There is no staging environment (deferred, [acceptance.md](acceptance.md)), so only someone with the Cloudflare credentials can run the checks below.
+
+**Before the release**
+
+1. **Region.** From `apps/content`, ask both default databases where they answer from, a few times:
+
+   ```bash
+   for db in portifact-control portifact-access; do for _ in 1 2 3; do
+     npx wrangler d1 execute "$db" --remote --json --command "select 1" \
+       | jq -c --arg db "$db" '.[0].meta | {$db, served_by_region, served_by_colo, served_by_primary}'
+   done; done
+   ```
+
+   `portifact-control` decides, because almost every trip goes to it. `served_by_colo` must be `DFW` every time. If it is not, change both configurations and `scripts/worker-placement.test.ts`: `gcp:us-west2` is Los Angeles, `aws:us-west-1` Northern California, `aws:us-west-2` Oregon, `gcp:us-central1` Iowa. The legal pages name Dallas, so they change too.
+2. **Probe.** `node scripts/placement-probe/probe.mjs` takes about 5 minutes. It deploys the throwaway Worker `pf-exp-placement`, which has no data and no binding to anything of Portifact, and always deletes it (`--delete` does only that). It runs it in Dallas and in Frankfurt, because from a place near Dallas only the far region shows a request that really moved (`remote-<colo>`; `local-<colo>` did not move). It checks that `CF-Connecting-IP` is still the visitor's address, that 50 MiB stream through, that WebSockets to the Worker and to a Durable Object stay open (`--hold 600` for ten minutes), that a secret set later keeps the placement, and that a deployment without `placement` ends it. **If any line says `FAIL`, do not release.**
+3. **Baseline.** With the release before it live, run the measurements below from both places on two days, and save them with the metrics of those two days.
+4. **Versions to go back to.** Right before the release, run `npx wrangler deployments status --name portifact-content --json` and the same for `portifact-app`, and write down each `version_id`. The way back needs them.
+
+**Measurements.** From at least one place near Dallas and one far from it (Europe, South America or Asia), with curl 7.84 or later. Use only the maintainer's own artifacts: one public, and one restricted that lists a test account as its reader. The three header files hold credentials of that test account (`Cookie: __Host-pf_read=...` of the restricted artifact; `Cookie: __Host-pf.session_token=...` and `Sec-Fetch-Site: same-origin`; `Authorization: Bearer ...` of an MCP client): `chmod 600` them, and delete them and end the session when done. Each measurement prints the median and the 18th of 20 samples, ordered by first byte: status, connect, first byte, total, `cf-placement`. An expired credential answers quickly with a `401` or a `303` and looks like a speed-up, so **discard and repeat any round with a warning**.
+
+| Credential               | Lasts                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP access token         | 1 hour: take a new one for each round                                                                                                                 |
+| `__Host-pf_read` cookie  | 12 hours, less if the session ends; its claims are 60 seconds old at most, so every later sample also renews them, before and after the release alike |
+| Dashboard session cookie | 7 days                                                                                                                                                |
+
+```bash
+measure() {
+  echo "$1"; shift
+  samples=$(for _ in $(seq 20); do
+    curl -s -o /dev/null -w '%{http_code} %{time_connect} %{time_starttransfer} %{time_total} %header{cf-placement}\n' "$@"
+    sleep 1
+  done)
+  echo "$samples" | sort -n -k3,3 | sed -n '10p;18p'
+  bad=$(echo "$samples" | grep -vc '^200 ')
+  [ "$bad" -eq 0 ] || echo "WARNING: $bad of 20 were not 200, discard this round and repeat it"
+}
+measure landing https://portifact.com/
+measure login https://app.portifact.com/login
+measure public "https://$PUBLIC_ID.portifact.dev/"
+measure restricted "https://$RESTRICTED_ID.portifact.dev/" -H @restricted.headers
+measure artifacts https://app.portifact.com/api/v1/artifacts -H @dashboard.headers
+measure usage https://app.portifact.com/api/v1/usage -H @dashboard.headers
+measure mcp https://app.portifact.com/mcp -H @mcp.headers -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+time portifact publish ./placement-test --key placement-test
+```
+
+Only the last line changes content: it updates one small private artifact of the maintainer; run it three times per place and round. The others change nothing anyone sees, but they are real visits: page requests count as traffic of the artifact's owner, and those of the restricted page can appear in its access log.
+
+**Metrics.** With `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` that may read account analytics, for the same number of hours before and after:
+
+```bash
+metrics() { # metrics <from> <to>, such as 2026-12-26T20:00:00Z 2026-12-28T20:00:00Z
+  jq -n --arg account "$CLOUDFLARE_ACCOUNT_ID" --arg from "$1" --arg to "$2" '{
+    variables: { $account, $from, $to, day: $from[:10], last: $to[:10] },
+    query: "query($account: String!, $from: Time!, $to: Time!, $day: Date!, $last: Date!) { viewer { accounts(filter: { accountTag: $account }) {
+      workers: workersInvocationsAdaptive(limit: 10000, filter: { scriptName_in: [\"portifact-app\", \"portifact-content\"], datetime_geq: $from, datetime_leq: $to }) { sum { requests errors subrequests } quantiles { cpuTimeP50 cpuTimeP99 } dimensions { scriptName status } }
+      placement: workerPlacementAdaptiveGroups(limit: 10000, filter: { scriptName_in: [\"portifact-app\", \"portifact-content\"], datetime_geq: $from, datetime_leq: $to }) { quantiles { requestDurationP90 } dimensions { scriptName placementUsed clientColoCode } }
+      d1: d1AnalyticsAdaptiveGroups(limit: 10000, filter: { databaseId_in: [\"6cf93803-aa3c-4859-9f58-e36e2fd784e3\", \"b5285aa9-aa8d-4c2c-9828-22e31c1aec9e\"], date_geq: $day, date_leq: $last }) { sum { readQueries writeQueries } quantiles { queryBatchTimeMsP90 } dimensions { databaseId date } }
+    } } }"
+  }' | curl -s https://api.cloudflare.com/client/v4/graphql -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' -d @- | jq .
+}
+```
+
+- `workers` gives requests and errors by outcome (`status`): the error rate is errors over requests.
+- `placement` has data only once a placement is set, so there is none before the release; afterwards it gives the duration by the visitor's data center.
+- `d1` counts SQL time only, so it should not change: placement shortens the way to the database, not the query.
+- Request duration, memory and requests by location are in each Worker's Metrics tab. Requests by location must shrink to Dallas or a place beside it. Wall time of the content Worker includes its 5-second deferred writes, so judge it by request duration.
+
+**When to look**
+
+| When             | What                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First 10 minutes | The address check below on both Workers, `cf-placement`, one sign-in with a code, one live review between two browsers                                           |
+| First hour       | The measurements once from each place, error rate, errors by outcome, memory                                                                                     |
+| Day 1            | The measurements at the hours of the baseline, a live data page open for an hour, a page on a live custom domain, the EU check below if there is an EU workspace |
+| Day 3 and day 7  | The measurements and the metrics against the baseline; write the result here                                                                                     |
+
+The address check, from a far place, over IPv4 and, where the place has it, IPv6. It prints `true` when the Worker sees the visitor's own address and never prints anyone's. **No output proves nothing** (the log stream can start late or drop events): repeat it until it prints.
+
+```bash
+address() {
+  ip=$(curl "$1" -s https://app.portifact.com/cdn-cgi/trace | sed -n 's/^ip=//p'); id=$(openssl rand -hex 8)
+  timeout 30 npx wrangler tail "$2" --format json --header "x-placement-check:$id" \
+    | jq --arg ip "$ip" '.event.request.headers["cf-connecting-ip"] == $ip' &
+  sleep 12; curl "$1" -s -o /dev/null -H "x-placement-check: $id" "$3"; wait
+}
+for family in -4 -6; do
+  address "$family" portifact-app https://app.portifact.com/login
+  address "$family" portifact-content "https://$PUBLIC_ID.portifact.dev/"
+done
+```
+
+**EU workspaces.** Each trip to their database or bucket crosses the Atlantic from the placed Worker. Computed for a visitor in Europe from the trips the code makes (20 ms to the edge and to the EU databases, 120 ms to Dallas): a public page goes from 1.12 to 1.81 s, a restricted page from 4.16 to 4.42 s, a CLI publish stays at about 3 s and the dashboard goes from 1.10 to 0.52 s. If an EU workspace exists before the release, take its baseline too, with `measure` on a public artifact of it from Europe. If none does, creating the first one repeats this measurement before the customer gets it. Limit: a median first byte over 1 second for that page from Europe (about 0.5 s is expected, against 0.1 s before) means giving EU workspaces Workers of their own, or going back.
+
+**Go back at once** if the address check prints `false` (the network allowlists then refuse their members, and everyone shares one sign-in limit of 20 codes an hour), if sign-in or live connections fail, if 10 minutes hold at least 10 `5xx` answers or failed invocations and their rate is twice the baseline (with fewer, look at each one instead), or if `exceededResources` appears 3 times in an hour. **Go back after day 1** if the far place's median first byte is not lower for the restricted page, `artifacts` and `usage`, if the near place's is more than 50 ms higher, or if the landing or `/login` takes over 250 ms more from the far place.
+
+**The way back:** in a hurry, run `npx wrangler rollback <version_id> --name portifact-content` and `npx wrangler rollback <version_id> --name portifact-app` with the IDs written down before the release; it takes a minute or two. Never run it without an ID: it takes the previous deployment, which is a placed one too after any `wrangler secret put`. A secret set since then has its old value again in the older version, so set it once more. Then, or directly when there is no hurry, remove `placement` from both configurations in a pull request and release it. Leave the legal pages as they are: they say what happens without the setting too. The rolled back app Worker serves the earlier pages and `TERMS_VERSION`, so whoever accepted the new version is asked for the earlier one until that release is live. It worked when `curl -s -o /dev/null -w '%header{cf-placement}\n' https://app.portifact.com/login` prints an empty line from the far place, and requests by location spreads out again. A later `wrangler secret put` or `wrangler versions secret` makes a new version: check that `cf-placement` is still there after one.
+
 ### Sign-in policies (session age and allowed clients)
 
 The maximum session age and the allowed clients ([decision 0021](decisions/0021-workspace-session-policies.md)) are live with `policies` (Enterprise). Before a customer relies on them, on staging: sign in to the dashboard, run `portifact login` and connect one MCP client (Claude or ChatGPT); confirm the newest `oauth_access_tokens.auth_time` rows are set for each (the CLI's and the MCP client's are the `created_at` of the session that approved or authorized them; approving a new `portifact login` from an old session must not make it fresh); set a one-hour maximum, wait past it (or move `sessions.created_at` and the token rows' `auth_time` back) and check that the dashboard shows "Sign in again" and returns after the sign-in, the CLI names `portifact login`, the MCP client's error says to reconnect, a refresh does not reset it, and the artifact origin's read session ends within a minute; then allow only the CLI and check the MCP client is refused and the dashboard is not. After a Better Auth or OAuth provider upgrade, check that `updateSession` still keeps `created_at`, that rotation still copies `auth_time`, and that the introspection still reads the token row through `ctx.context.adapter.findOne` (the app tests `sign-in-policies.test.ts` fail otherwise).

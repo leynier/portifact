@@ -376,7 +376,7 @@ export const landing: PageMessages = {
     'ダッシュボードの「データをダウンロード」ページ、または<code class="font-mono">portifact export</code>で、データを無料でダウンロードできます。artifactのデータは別にエクスポートします。<code class="font-mono">portifact data export</code>またはMCPサーバーを使ってください。退会するには、ダッシュボードの設定ページからアカウントを削除します。直近のサインインが必要で、元に戻すことはできません。',
   "landing.faq.storage.question": "データはどこに保存されますか？",
   "landing.faq.storage.answer":
-    'Cloudflareに保存されます。現在、データベースとartifactのファイルはCloudflareの北米西部のロケーションに保存されており、標準のサービスでは保存場所を契約上限定していません。Enterpriseプランでは、保存されるコンテンツを欧州連合内に保管するワークスペースをご依頼に応じて作成できます。詳しくは<a href="/privacy" class="text-text">プライバシーポリシー</a>をご覧ください。',
+    'Cloudflareに保存されます。現在、データベースとartifactのファイルはCloudflareがWestern North America（北米西部）と呼ぶロケーションに保存されており、標準のサービスでは保存場所を契約上限定していません。Enterpriseプランでは、保存されるコンテンツを欧州連合内に保管するワークスペースをご依頼に応じて作成できます。詳しくは<a href="/privacy" class="text-text">プライバシーポリシー</a>をご覧ください。',
   "landing.faq.selfHost.question": "Portifactを自分でホストできますか？",
   "landing.faq.selfHost.answer":
     'はい。ソースコードはGNU AGPL v3.0で公開されており、セルフホストしたコピーでもすべての機能を使えます。ライセンスキーはありません。Cloudflare Workers、D1、R2で動作し、コードとドキュメントは<a href="https://github.com/leynier/portifact" class="text-text">GitHub</a>にあります。利用規約が適用されるのは、当社がホストするサービスのみです。',
