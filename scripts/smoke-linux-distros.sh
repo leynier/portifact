@@ -61,7 +61,8 @@ check expect_success rockylinux/rockylinux:9 true
 check expect_success fedora:latest true
 check expect_success amazonlinux:2 'yum install -y -q tar gzip >/dev/null'
 check expect_success amazonlinux:2023 'dnf install -y -q tar gzip >/dev/null'
-check expect_success opensuse/leap:15.6 'zypper -q -n install tar gzip >/dev/null'
+# Only the base repository: zypper refreshes every enabled one and fails when any update mirror does.
+check expect_success opensuse/leap:15.6 'zypper -q -n install --repo repo-oss tar gzip >/dev/null'
 check expect_success alpine:3.20 'apk add -q bash curl libstdc++ libgcc >/dev/null'
 check expect_missing_runtime_message alpine:3.20
 
