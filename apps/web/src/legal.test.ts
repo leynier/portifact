@@ -472,14 +472,45 @@ describe("legal links", () => {
 describe("the version of the terms", () => {
   it("is a date after the version it replaces, which every page names", () => {
     expect(TERMS_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(TERMS_VERSION > "2026-12-06").toBe(true);
+    expect(TERMS_VERSION > "2026-12-26").toBe(true);
     expect(TERMS_DATE).not.toBe("Invalid Date");
     for (const name of ["terms", "privacy", "acceptable-use"]) {
       const text = read(name).replace(/<[^>]+>/g, "");
       expect(text, name).toMatch(
         new RegExp(
-          `replaces the version of December 6, 2026,? and takes effect on ${TERMS_DATE}\\.`,
+          `replaces the version of December 26, 2026,? and takes effect on ${TERMS_DATE}\\.`,
         ),
+      );
+    }
+  });
+});
+
+describe("where the code runs", () => {
+  const text = (name: string) =>
+    read(name)
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ");
+
+  it("names the place the app and content Workers are set to, for EU workspaces too", () => {
+    for (const app of ["app", "content"]) {
+      const config = readFileSync(new URL(`../../${app}/wrangler.jsonc`, import.meta.url), "utf8");
+      // Google's region in Dallas: another place is another text, and another version.
+      expect(config, app).toContain('"placement": { "region": "gcp:us-south1" }');
+    }
+    expect(text("privacy")).toContain("in a data center near Dallas, in the United States");
+    expect(text("privacy")).toContain(
+      "our code runs in the United States for these workspaces too",
+    );
+    expect(text("privacy")).not.toContain("close to each request");
+    expect(text("dpa")).toContain("near Dallas, Texas, also for a workspace created in the EU");
+    expect(text("dpa")).toContain("A Cloudflare data center near Dallas, Texas, United States");
+    expect(text("terms")).toContain("Workspaces created in the EU are included");
+  });
+
+  it("stays true while the setting is off", () => {
+    for (const name of ["privacy", "dpa"]) {
+      expect(text(name), name).toMatch(
+        /whenever the setting is off, .{0,40}the data center closest to each request/,
       );
     }
   });
