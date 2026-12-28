@@ -357,7 +357,7 @@ export const landing: PageMessages = {
     '你可以在控制台的“下载你的数据”页面或使用 <code class="font-mono">portifact export</code> 免费下载数据。Artifact 的数据需单独导出，使用 <code class="font-mono">portifact data export</code> 或 MCP 服务器。如要离开，请在控制台的设置页面删除账号；此操作需要近期登录，且无法撤销。',
   "landing.faq.storage.question": "我的数据存储在哪里？",
   "landing.faq.storage.answer":
-    '存储在 Cloudflare。目前，我们的数据库和 artifact 文件存储在 Cloudflare 位于北美西部的位置，标准服务对数据存储地点没有合同上的限制。在 Enterprise 方案中，我们可以根据申请创建一个工作区，其存储的内容保存在欧盟境内。详情请见<a href="/privacy" class="text-text">隐私政策</a>。',
+    '存储在 Cloudflare。目前，我们的数据库和 artifact 文件存储在 Cloudflare 称为 Western North America（北美西部）的位置，标准服务对数据存储地点没有合同上的限制。在 Enterprise 方案中，我们可以根据申请创建一个工作区，其存储的内容保存在欧盟境内。详情请见<a href="/privacy" class="text-text">隐私政策</a>。',
   "landing.faq.selfHost.question": "可以自行托管 Portifact 吗？",
   "landing.faq.selfHost.answer":
     '可以。源代码以 GNU AGPL v3.0 许可发布，自行托管的副本拥有全部功能，无需许可证密钥。它运行在 Cloudflare Workers、D1 和 R2 上；代码和文档在 <a href="https://github.com/leynier/portifact" class="text-text">GitHub</a> 上。服务条款仅适用于我们托管的服务。',
