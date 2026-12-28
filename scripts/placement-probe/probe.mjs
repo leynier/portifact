@@ -138,7 +138,8 @@ async function check(url, seconds) {
       `IPv${family.slice(1)}: CF-Connecting-IP is ${seen.ip === own ? "" : "NOT "}the visitor's address (entered ${seen.entered}, ran in ${seen.ran}, cf-placement ${answer.placement || "absent"})`,
     );
   }
-  const room = JSON.parse((await ask(`${url}/room?name=${Date.now()}`)).body);
+  // A new Worker's Durable Objects answer with an error for the first seconds.
+  const room = JSON.parse((await until(`${url}/room?name=${Date.now()}`, () => true)).body);
   console.log(`--    a new Durable Object started in ${room.colo}`);
   const file = await ask(`${url}/stream?mb=50`);
   report(
