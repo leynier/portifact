@@ -68,7 +68,12 @@ export function checkPublish(
     return fail("quota_exceeded", `You can publish ${LIMITS.publishesPer24h} times per 24 hours.`);
   }
   if (usage.openUploads >= LIMITS.concurrentUploads) {
-    return fail("quota_exceeded", "Finish or cancel your other uploads first.");
+    return {
+      ok: false,
+      code: "quota_exceeded",
+      message: "Finish or cancel your other uploads first.",
+      detail: "open_uploads",
+    };
   }
   if (
     usage.newFilesLast24h + request.newFiles > LIMITS.newFilesPer24h ||

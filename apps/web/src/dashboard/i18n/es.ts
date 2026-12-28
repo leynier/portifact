@@ -2169,7 +2169,7 @@ export const es = {
   "data.adminsOnly": "Descargar todos los datos de {workspace} es cosa de sus administradores.",
   "data.grace.title": "Qué se borra y cuándo",
   "data.grace.hint":
-    "Un plan que venció, se retiró o se rebajó conserva lo que guardaba durante 60 días. Después se borra lo que el plan de este espacio no guarda.",
+    "Un plan que venció, se retiró o se rebajó conserva lo que guardaba durante 60 días. Después se borra lo que el plan de este espacio no guarda. Si no podemos enviarte el último aviso, puede tardar hasta 30 días más, y las fechas de aquí cambian.",
   "data.grace.body":
     "Descarga lo que necesites antes de estas fechas, o pide el plan de nuevo para conservarlo todo.",
   "data.grace.loading": "Cargando qué se borra y cuándo",

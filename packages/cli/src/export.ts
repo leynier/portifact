@@ -71,7 +71,7 @@ import {
   recordsRetryLater,
 } from "@portifact/domain";
 import { type ZodType, z } from "zod";
-import { callApi, downloadApi, RETRY_ATTEMPTS, RETRY_BASE_MS, withRetries } from "./api.ts";
+import { callApi, downloadApi, withRetries } from "./api.ts";
 import { type OutputOptions, openSession, writeJson } from "./commands.ts";
 import { CliError, EXIT } from "./errors.ts";
 import { Intended, missingFromExport, type Planned } from "./export-check.ts";
@@ -79,11 +79,12 @@ import { EXPORT_LOCK, takeExportLock } from "./export-lock.ts";
 import { atOnce, Gate, Stopped } from "./gate.ts";
 import { messages } from "./messages.ts";
 import { checkDownloadPaths, fetchLinks } from "./pull.ts";
+import { Ramp, type Sending } from "./ramp.ts";
 import { READS_AT_ONCE, ReadLane } from "./reads.ts";
 import type { Io, Runtime } from "./runtime.ts";
 import { SafeFolder, TEMP_FOLDER } from "./safe-folder.ts";
 import type { Session } from "./session.ts";
-import { type Pause, runTransfers, TransferBudget } from "./transfers.ts";
+import { type Place, runTransfers, TransferBudget } from "./transfers.ts";
 import { URL_EXPIRY_MARGIN_MS } from "./upload.ts";
 import { chosenWorkspace, workspaceQuery } from "./workspaces.ts";
 
@@ -114,7 +115,7 @@ const versionWeight = (version: VersionSummary) =>
 
 /** What everything in progress shares. */
 class Shared {
-  readonly transfers = new TransferBudget();
+  readonly transfers: TransferBudget;
   readonly versions: Gate = new Gate((weight) => {
     const { count, weight: held } = this.versions;
     return (
@@ -129,7 +130,17 @@ class Shared {
   /** What the last check holds the folder to. */
   readonly intended = new Intended();
 
-  constructor(private readonly reads: ReadLane) {}
+  constructor(
+    readonly ramp: Ramp,
+    private readonly reads: ReadLane,
+  ) {
+    this.transfers = new TransferBudget(ramp);
+  }
+
+  /** How many go side by side, where one went after another before there were extras. */
+  atOnce(count: number): number {
+    return this.ramp.off ? 1 : count;
+  }
 
   /** After a failure: nothing else starts, and what waits for a turn ends with `Stopped`. */
   readonly stop = () => {
@@ -166,7 +177,7 @@ function skipReason(error: unknown): ExportSkipReason | null {
 /** Answers the exit code: 0 when complete, 1 when a part must be fetched again later. */
 export async function exportSpace(
   io: Io,
-  runtime: Runtime,
+  outside: Runtime,
   folder: string,
   options: ExportOptions,
 ): Promise<number> {
@@ -174,8 +185,11 @@ export async function exportSpace(
   if (out.split(sep).some(isGitSegment)) {
     throw new CliError("invalid_input", messages.errors.outInsideGit(out));
   }
+  const ramp = new Ramp(outside);
+  const { runtime } = ramp;
   const reads = new ReadLane(runtime);
-  const session: Session = { ...(await openSession(io, runtime)), reads };
+  const opened = await openSession(io, runtime);
+  const session: Session = ramp.off ? opened : { ...opened, reads };
   const workspace =
     options.workspace === undefined ? undefined : await chosenWorkspace(session, options.workspace);
   const space = workspace ?? "personal";
@@ -184,8 +198,8 @@ export async function exportSpace(
     path: `/grace-forecast${workspaceQuery(workspace)}`,
     schema: GraceForecastView,
   });
-  const shared = new Shared(reads);
-  const planned = await planExport(session, workspace, shared.stop);
+  const shared = new Shared(ramp, reads);
+  const planned = await planExport(session, workspace, shared);
   const live = planned.filter((item) => item.skipped === undefined);
   const versions = live.reduce((sum, item) => sum + item.versions.length, 0);
   const sum = (pick: (version: VersionSummary) => number) =>
@@ -234,6 +248,8 @@ export async function exportSpace(
       windows: options.windows ?? process.platform === "win32",
       json: options.json === true,
     });
+  } catch (error) {
+    throw ramp.explained(error);
   } finally {
     stopListening();
     await lock.release();
@@ -420,9 +436,12 @@ async function writeExport(
   };
   const journal = await Journal.open(folder);
   const total = planned.reduce((sum, item) => sum + item.versions.length, 0);
+  shared.ramp.expected = planned
+    .flatMap((item) => item.versions)
+    .reduce((sum, version) => sum + version.publishedFiles + version.sourceFiles, 0);
   const exported = await atOnce(
     planned,
-    ARTIFACTS_AT_ONCE,
+    shared.atOnce(ARTIFACTS_AT_ONCE),
     (item) => exportArtifact(io, session, folder, out, item, total, journal, shared, context),
     shared.stop,
   );
@@ -564,7 +583,7 @@ async function exportArtifact(
   const gone: VersionSummary[] = [];
   const versions = await atOnce(
     skipped ? [] : item.versions,
-    VERSIONS_AT_ONCE.count,
+    shared.atOnce(VERSIONS_AT_ONCE.count),
     async (version): Promise<ExportedVersion | null> => {
       const weight = versionWeight(version);
       await shared.versions.enter(weight);
@@ -672,7 +691,7 @@ async function noLongerKept(session: Session, artifactId: string, gone: VersionS
 async function planExport(
   session: Session,
   workspace: string | undefined,
-  stop: () => void,
+  shared: Shared,
 ): Promise<Planned[]> {
   const planned: Planned[] = [];
   const seen = new Set<string>();
@@ -706,7 +725,7 @@ async function planExport(
       const items = page.items.filter((artifact) => !seen.has(artifact.id));
       for (const artifact of items) seen.add(artifact.id);
       found += items.length;
-      planned.push(...(await atOnce(items, READS_AT_ONCE, plan, stop)));
+      planned.push(...(await atOnce(items, shared.atOnce(READS_AT_ONCE), plan, shared.stop)));
       const last = page.items.at(-1);
       const done = began !== undefined && last !== undefined && last.updatedAt < began;
       cursor = done ? null : page.nextCursor;
@@ -763,7 +782,7 @@ async function exportVersion(
       await runTransfers(
         jobs,
         (job) => job.file.size,
-        (job, pause) =>
+        (job, place) =>
           fetchToFile(
             session,
             folder,
@@ -775,7 +794,7 @@ async function exportVersion(
               const link = fresh.files[0];
               if (link) links.set(job.file.path, link);
             },
-            pause,
+            place,
           ),
         shared.transfers,
       );
@@ -818,7 +837,7 @@ export function segmentsOf(path: string, windows: boolean): string[] {
  * temporary file of its own, put in place, and read back: it counts only when the bytes at its
  * final place have the right size and SHA-256. Only the network (the request and reading its
  * body) is retried: storage links are renewed before they expire or once after storage refuses
- * one, and transient failures are retried with backoff, through `pause`. A disk error (`EACCES`,
+ * one, and transient failures are retried with backoff (`Place.retry`). A disk error (`EACCES`,
  * `ENOSPC`, a failing `rename`) stops at once as `write_failed`, and a body larger than its size is
  * cut off before it can fill the disk.
  */
@@ -829,13 +848,12 @@ async function fetchToFile(
   segments: string[],
   link: () => Pick<DownloadLink, "url" | "size" | "sha256" | "expiresAt">,
   renew: () => Promise<void>,
-  pause: Pause,
+  place: Place,
 ): Promise<void> {
   const expected = link();
   if (await onDisk(path, () => folder.holds(segments, expected.size, expected.sha256))) return;
   const { runtime } = session;
   let renewed = false;
-  let failures = 0;
   for (;;) {
     const current = link();
     if (!renewed && Date.parse(current.expiresAt) - runtime.now() <= URL_EXPIRY_MARGIN_MS) {
@@ -844,40 +862,49 @@ async function fetchToFile(
       continue;
     }
     let status = 0;
-    let response: Response | null = null;
+    let fetched: string | undefined;
     try {
-      // Storage links carry their own signature; the API token never goes to storage.
-      response = await runtime.fetch(current.url, { method: "GET", redirect: "manual" });
-      status = response.status;
-    } catch {
+      await place.request(async ({ signal, headers, progress, pause }) => {
+        // Storage links carry their own signature; the API token never goes to storage.
+        const response = await runtime.fetch(current.url, {
+          method: "GET",
+          redirect: "manual",
+          headers,
+          signal,
+        });
+        pause();
+        status = response.status;
+        if (response.ok && response.body) {
+          const written = await streamToDisk(path, folder, response.body, current.size, {
+            progress,
+            pause,
+          });
+          if (written === "network") status = 0;
+          else fetched = written;
+        } else {
+          await response.body?.cancel().catch(() => undefined);
+        }
+      });
+    } catch (error) {
+      if (error instanceof CliError) throw error;
       status = 0;
     }
-    if (response?.ok && response.body) {
-      const fetched = await streamToDisk(path, folder, response.body, current.size);
-      if (fetched === "network") {
-        status = 0;
-      } else {
-        const placed = await onDisk(path, () => folder.place(fetched, segments));
-        if (!(await onDisk(path, () => folder.holds(segments, current.size, current.sha256)))) {
-          await rm(placed, { force: true });
-          throw new CliError("download_failed", messages.exportSpace.mismatch(path));
-        }
-        return;
+    if (fetched !== undefined) {
+      const temporary = fetched;
+      const placed = await onDisk(path, () => folder.place(temporary, segments));
+      if (!(await onDisk(path, () => folder.holds(segments, current.size, current.sha256)))) {
+        await rm(placed, { force: true });
+        throw new CliError("download_failed", messages.exportSpace.mismatch(path));
       }
-    } else {
-      await response?.body?.cancel().catch(() => undefined);
+      return;
     }
     if (status === 403 && !renewed) {
+      place.doubt();
       renewed = true;
       await renew();
       continue;
     }
-    const transient = status === 0 || status >= 500 || status === 429;
-    failures += 1;
-    if (transient && failures < RETRY_ATTEMPTS) {
-      await pause(runtime.sleep(RETRY_BASE_MS * 2 ** (failures - 1)));
-      continue;
-    }
+    if (await place.retry(status)) continue;
     throw new CliError("download_failed", messages.errors.downloadFailed(path));
   }
 }
@@ -885,13 +912,15 @@ async function fetchToFile(
 /**
  * Streams a response body into a new temporary file, at most `size` bytes. Answers the temporary
  * file's path, or `network` when reading the body failed (worth retrying). A disk error throws
- * `write_failed`, and a body longer than `size` throws a mismatch: neither is retried.
+ * `write_failed`, and a body longer than `size` throws a mismatch: neither is retried. Only the
+ * time it waits for the network counts as such (`Sending.pause`).
  */
 async function streamToDisk(
   path: string,
   folder: SafeFolder,
   body: ReadableStream<Uint8Array>,
   size: number,
+  network: Pick<Sending, "progress" | "pause">,
 ): Promise<string | "network"> {
   const temporary = await onDisk(path, () => folder.temporary());
   const reader = body.getReader();
@@ -901,10 +930,13 @@ async function streamToDisk(
     for (;;) {
       let chunk: Awaited<ReturnType<typeof reader.read>>;
       try {
+        network.progress();
         chunk = await reader.read();
       } catch {
         outcome = "network";
         break;
+      } finally {
+        network.pause();
       }
       if (chunk.done) break;
       written += chunk.value.byteLength;
@@ -979,8 +1011,8 @@ function exportAudit(
       // Only a resumed part is safe to repeat: the first one starts the export and records it.
       const answer: { text: string; headers: Headers } =
         cursor === null
-          ? await downloadApi(session, path)
-          : await withRetries(session, () => downloadApi(session, path));
+          ? await downloadApi(session, path, false)
+          : await withRetries(session, () => downloadApi(session, path, true));
       await append(answer.text);
       cursor = answer.headers.get(AUDIT_EXPORT_CURSOR_HEADER);
     } while (cursor !== null);
@@ -1150,7 +1182,7 @@ async function exportAttachments(
         schema: AttachmentLink,
       }),
     );
-  const fetchOne = async (attachment: (typeof files)[number], pause: Pause) => {
+  const fetchOne = async (attachment: (typeof files)[number], place: Place) => {
     const file = `artifacts/${artifactId}/attachments/${attachment.id}${ATTACHMENT_EXTENSIONS[attachment.contentType] ?? ""}`;
     const segments = file.split("/");
     if (!(await folder.holds(segments, attachment.size, attachment.sha256))) {
@@ -1169,7 +1201,7 @@ async function exportAttachments(
         async () => {
           current = await link(attachment.id);
         },
-        pause,
+        place,
       );
     }
     return { id: attachment.id, file, size: attachment.size, sha256: attachment.sha256 };
@@ -1177,9 +1209,9 @@ async function exportAttachments(
   await runTransfers(
     [...files.entries()],
     ([, attachment]) => attachment.size,
-    async ([index, attachment], pause) => {
+    async ([index, attachment], place) => {
       try {
-        exported[index] = await fetchOne(attachment, pause);
+        exported[index] = await fetchOne(attachment, place);
       } catch (error) {
         const skipped = skipReason(error);
         if (skipped === null) throw error;

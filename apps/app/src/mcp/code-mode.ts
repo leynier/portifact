@@ -308,8 +308,12 @@ export async function callTool(
   // always there, and on an error it is the API's error body.
   const result = (await tool.callback(parsed.value, ctx)) as CallToolResult;
   if (result.isError) {
-    const { error } = result.structuredContent as { error: { code: string; message: string } };
-    throw new Error(`${error.code}: ${error.message}`);
+    const { error } = result.structuredContent as {
+      error: { code: string; message: string; details?: object };
+    };
+    // A script sees only this text, so a refusal's details go in it.
+    const details = error.details ? ` ${JSON.stringify(error.details)}` : "";
+    throw new Error(`${error.code}: ${error.message}${details}`);
   }
   return result.structuredContent;
 }

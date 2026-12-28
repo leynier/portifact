@@ -44,6 +44,7 @@ import {
   runOwnerCommand,
   runPageCommand,
 } from "@portifact/domain/artifact-data";
+import { nativeSha256Hex } from "./hash.ts";
 import { DocumentsStore, type Instrument, type SocketPort, type WokenSocket } from "./store.ts";
 
 /** What an invalid lifecycle command is answered. */
@@ -65,6 +66,8 @@ export interface StoreSetup {
   ids?: () => string;
   instrument?: Instrument;
   strictBounds?: boolean;
+  /** A test counts what is hashed; the native hash otherwise. */
+  hash?: (text: string) => string;
   scheduler?: { set(at: number | null): void };
   /** Wraps each socket the store uses, a woken one included (a test records what it sent). */
   wrap?: (port: SocketPort, socketId: string) => SocketPort;
@@ -92,6 +95,7 @@ export function storeFor(
   }
   return new DocumentsStore({
     storage: ctx.storage,
+    hash: setup.hash ?? nativeSha256Hex,
     scheduler: setup.scheduler ?? {
       set(at) {
         // The storage's output gate holds the answer until the alarm is durable.

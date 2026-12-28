@@ -18,6 +18,7 @@ export const PORTIFACT_ERROR_CODES = [
   "DOH_HTTP",
   "DOH_RCODE",
   "BUCKET_NOT_BOUND",
+  "RENDERING_LEAVING",
 ] as const;
 export type PortifactErrorCode = (typeof PORTIFACT_ERROR_CODES)[number];
 

@@ -1,11 +1,13 @@
 import { createScheduledController, env } from "cloudflare:test";
-import { regionsFromEnv, schema } from "@portifact/db";
-import { describe, expect, it, vi } from "vitest";
+import { aliasBinding, regionsFromEnv, schema } from "@portifact/db";
+import { listBudgetAlerts } from "@portifact/services";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, {
   RELAY_CRON,
   runCommentNotices,
   runPreviewPrune,
   runScheduled,
+  runScheduledBudget,
 } from "../src/index.ts";
 
 const DAY = 86_400_000;
@@ -102,6 +104,103 @@ describe("a scan that fails", () => {
     ]);
     error.mockRestore();
     await env.DB.exec("DELETE FROM artifacts WHERE id = 'brokenaaaa'");
+  });
+});
+
+describe("the alert of a failed scan", () => {
+  const alerts = () => listBudgetAlerts(regionsFromEnv(env).global, { limit: 50 });
+  /** Every handle whose binding fails the statements that match, as a broken scan does. */
+  const breaking = (binding: D1Database, pattern: RegExp) =>
+    aliasBinding(
+      new Proxy(binding, {
+        get(target, property) {
+          if (property === "prepare") {
+            return (query: string) => {
+              if (pattern.test(query)) throw new Error("the scan broke");
+              return target.prepare(query);
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+      binding,
+    );
+  const mail = () => {
+    const sent: { subject: string; text: string }[] = [];
+    const BUDGET_EMAIL = { send: async (email: never) => void sent.push(email) };
+    return {
+      sent,
+      env: {
+        BUDGET_EMAIL: BUDGET_EMAIL as unknown as SendEmail,
+        BUDGET_ALERT_TO: "operator@example.test",
+        BUDGET_ALERT_FROM: "noreply@example.test",
+      },
+    };
+  };
+  let errors: string[] = [];
+  beforeEach(async () => {
+    await regionsFromEnv(env).global.delete(schema.budgetAlerts);
+    errors = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("emails the operator each broken scan once a day, in every region, for as long as it is broken", async () => {
+    const operator = mail();
+    const broken = {
+      ...env,
+      ...operator.env,
+      DB: breaking(env.DB, /delete from "review_sessions"/),
+      DB_EU: breaking(env.DB_EU, /delete from "review_sessions"/),
+    };
+    expect(await runScheduled(broken, NOW)).toMatchObject({
+      reviewSessions: "failed",
+      regions: { eu: { reviewSessions: "failed" } },
+    });
+    await runScheduled(broken, NOW + 900_000);
+    expect((await alerts()).map((alert) => alert.kind).sort()).toEqual([
+      "scan_failed:default:reviewSessions:2026-11-08",
+      "scan_failed:eu:reviewSessions:2026-11-08",
+    ]);
+
+    expect(await runScheduledBudget(broken, NOW + 900_000)).toMatchObject({ notified: 2 });
+    await runScheduledBudget(broken, NOW + 1_800_000);
+    expect(operator.sent).toHaveLength(1);
+    expect(operator.sent[0]?.subject).toBe("Portifact maintenance: 2 scans failed");
+    expect(operator.sent[0]?.text).toContain(
+      "- reviewSessions (default), first at 2026-11-08T00:00",
+    );
+    expect(operator.sent[0]?.text).toContain("- reviewSessions (eu), first at 2026-11-08T00:00");
+
+    // Still broken the next day: it says so again. Repaired: nothing more.
+    await runScheduled(broken, NOW + DAY);
+    await runScheduledBudget(broken, NOW + DAY);
+    expect(operator.sent).toHaveLength(2);
+    const repaired = { ...env, ...operator.env };
+    await runScheduled(repaired, NOW + 2 * DAY);
+    await runScheduledBudget(repaired, NOW + 2 * DAY);
+    expect(operator.sent).toHaveLength(2);
+  });
+
+  it("records nothing when every scan ran", async () => {
+    await runScheduled(env, NOW);
+    expect(await alerts()).toEqual([]);
+  });
+
+  it("finishes the run when the alert itself cannot be recorded", async () => {
+    const broken = {
+      ...env,
+      DB: breaking(env.DB, /delete from "review_sessions"|insert into "budget_alerts"/),
+    };
+    expect(await runScheduled(broken, NOW)).toMatchObject({
+      reviewSessions: "failed",
+      storage: expect.anything(),
+    });
+    expect(errors).toContain(JSON.stringify({ event: "maintenance_alert_failed", error: "Error" }));
   });
 });
 

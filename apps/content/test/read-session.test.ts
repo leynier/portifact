@@ -912,6 +912,22 @@ describe("caching and injected cookies", () => {
     expect(revoked.status).toBe(303);
   });
 
+  it("asks again for a protected artifact's hashed files, in every mode", async () => {
+    await sql("UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'");
+    for (const mode of ["restricted", "authenticated"]) {
+      await sql("UPDATE artifacts SET access_mode = ?", mode);
+      const cookie = await signIn(READER);
+      const get = (headers = {}) =>
+        send("/app-a1b2c3d4.js", { cookie, headers: { ...SAME_ORIGIN, ...headers } });
+      const file = await get();
+      expect(file.status).toBe(200);
+      expect(file.headers.get("cache-control")).toBe("private, no-cache");
+      const again = await get({ "If-None-Match": ETAG });
+      expect(again.status).toBe(304);
+      expect(again.headers.get("cache-control")).toBe("private, no-cache");
+    }
+  });
+
   it("keeps protected responses private, unembeddable and noindex even when embedding and indexing are on", async () => {
     await seed({ embeddable: true, indexable: true });
     const cookie = await signIn(READER);

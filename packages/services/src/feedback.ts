@@ -157,9 +157,13 @@ function scopeCondition(caller: Caller): SQL | undefined {
   return or(inArray(th.authorId, [caller.userId, ...caller.ownerSide]), sql`${scope} = 'all'`);
 }
 
-/** Threads the caller started or replied to, or on artifacts the caller published. */
+/**
+ * Threads the caller started or replied to, or on artifacts the caller published. The threads they
+ * wrote in are listed once per statement: asked thread by thread, SQLite reads every message the
+ * caller ever wrote, or every message of the thread, for each open thread.
+ */
 function mineCondition(userId: string): SQL {
-  return sql`(${th.authorId} = ${userId} or ${t.createdBy} = ${userId} or exists (select 1 from ${m} where ${m.threadId} = ${th.id} and ${m.authorId} = ${userId} and ${m.state} <> 'deleted'))`;
+  return sql`(${th.authorId} = ${userId} or ${t.createdBy} = ${userId} or ${th.id} in (select ${m.threadId} from ${m} where ${m.authorId} = ${userId} and ${m.state} <> 'deleted'))`;
 }
 
 /** The caller's verified address, which the reader list and its exceptions match. */

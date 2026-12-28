@@ -213,6 +213,71 @@ describe("deleting a workspace", () => {
     ).toEqual([]);
   });
 
+  it.each(["default", "eu"] as const)(
+    "reads each group membership a few times, not once per group, in the %s region",
+    async (region) => {
+      const seed = async (members: number, groups: number) => {
+        const admin = await user();
+        const slug = `g-${crypto.randomUUID().slice(0, 8)}`;
+        const { id } = value(
+          await createWorkspace(db().global, {
+            slug,
+            name: "Grouped",
+            adminUserId: admin.id,
+            now: NOW,
+            region,
+          }),
+        );
+        const series = (count: number) =>
+          `with recursive s(i) as (select 1 union all select i + 1 from s where i < ${count})`;
+        await env.DB.batch(
+          [
+            `${series(members)} insert into users (id, name, email, email_verified, created_at, updated_at) select ?1 || '_u' || i, 'Member', ?1 || '_u' || i || '@example.test', 1, 1, 1 from s`,
+            `${series(members)} insert into workspace_members (workspace_id, user_id, role, updated_at) select ?1, ?1 || '_u' || i, 'member', 1 from s`,
+            `${series(groups)} insert into workspace_groups (id, workspace_id, name, created_at, updated_at) select ?1 || '_g' || i, ?1, 'Group ' || i, 1, 1 from s`,
+            `insert into workspace_group_members (id, group_id, workspace_id, user_id, created_at) select g.id || m.user_id, g.id, ?1, m.user_id, 1 from workspace_groups g join workspace_members m on m.workspace_id = ?1 where g.workspace_id = ?1`,
+          ].map((query) => env.DB.prepare(query).bind(id)),
+        );
+        return id;
+      };
+      const left = async (id: string) => {
+        const results = await env.DB.batch<{ count: number }>(
+          ["workspace_members", "workspace_groups", "workspace_group_members"].map((table) =>
+            env.DB.prepare(`select count(*) as count from ${table} where workspace_id = ?`).bind(
+              id,
+            ),
+          ),
+        );
+        return results.map((result) => result.results[0]?.count);
+      };
+      const [doomed, kept] = [await seed(60, 20), await seed(3, 2)];
+      let read = 0;
+      const metered = new Proxy(env.DB, {
+        get(target, property) {
+          if (property === "batch") {
+            return async (statements: D1PreparedStatement[]) => {
+              const results = await target.batch(statements);
+              for (const result of results) read += result.meta.rows_read;
+              return results;
+            };
+          }
+          const real = Reflect.get(target, property, target);
+          return typeof real === "function" ? real.bind(target) : real;
+        },
+      });
+      expect(await left(doomed)).toEqual([61, 20, 61 * 20]);
+      expect(
+        await deleteWorkspace(regionsFromEnv({ ...env, DB: metered }), {
+          workspaceId: doomed,
+          now: NOW,
+        }),
+      ).toEqual({ ok: true, value: { deleted: true } });
+      expect(await left(doomed)).toEqual([0, 0, 0]);
+      expect(await left(kept)).toEqual([4, 2, 8]);
+      expect(read).toBeLessThanOrEqual(5 * (61 + 20 + 61 * 20));
+    },
+  );
+
   it("is advanced by the scheduled scan too", async () => {
     const { ws } = await newWorkspace();
     value(await deleteWorkspace(regionsFromEnv(env), { workspaceId: ws.id, now: NOW }));

@@ -480,6 +480,25 @@ describe("review delivery", () => {
     expect(await head.text()).toBe("");
   });
 
+  it("asks again for hashed files, even of a public artifact, in the frame and the tab", async () => {
+    await env.DB.exec(
+      "UPDATE version_files SET path = 'app-a1b2c3d4.js' WHERE path = 'app.js'; UPDATE artifacts SET access_mode = 'public'",
+    );
+    const tab = await send(`/__portifact/review/tab?code=${await code(READER, ID, "tab")}`, {
+      headers: { ...TOP_LEVEL, "Sec-Fetch-Site": "cross-site", Referer: `${APP}/` },
+    });
+    const tabCookie = tab.headers.getSetCookie().find((c) => c.startsWith("__Host-pf_review_tab="));
+    for (const cookie of [await openReview(), tabCookie?.split(";")[0]]) {
+      expect(cookie).toBeDefined();
+      const script = await send("/app-a1b2c3d4.js", { cookie, headers: SAME_ORIGIN });
+      expect(script.status).toBe(200);
+      expect(script.headers.get("cache-control")).toBe("private, no-cache");
+    }
+    // The same browser outside review, as the control.
+    const plain = await send("/app-a1b2c3d4.js", { headers: SAME_ORIGIN });
+    expect(plain.headers.get("cache-control")).toBe("private, max-age=60");
+  });
+
   it("never honors the cookie for a sibling artifact, even a public one", async () => {
     const cookie = await openReview();
     const sibling = await send("/app.js", { cookie, headers: SIBLING });

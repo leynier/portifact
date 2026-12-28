@@ -1,9 +1,9 @@
 // Builds the manifest of what the browser publishes (plan sections 6 and 9): the files picked
 // one by one, a folder, a ZIP or pasted text become normalized paths with sizes, SHA-256 and
 // content types. The same exclusions and path rules as the CLI apply (@portifact/domain), and
-// the API validates everything again. It runs in a Web Worker (./worker.ts), hashing and
-// expanding incrementally so the page stays responsive and large files never sit whole in a
-// single buffer.
+// the API validates everything again. It runs in a Web Worker (./worker.ts), so the page stays
+// responsive. Picked files are hashed natively, several at once within `AHEAD`; ZIP entries and
+// larger files are expanded and hashed in chunks, one at a time.
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { type ArtifactType, LIMITS, PLANS } from "@portifact/contracts";
@@ -14,6 +14,7 @@ import {
   excludedPrefix,
   validateManifestPaths,
 } from "@portifact/domain";
+import { hashesNatively, sha256OfWholeBlob } from "./hash.ts";
 import { expandZipEntry, readZipEntries, ZipError, type ZipErrorReason } from "./zip.ts";
 
 export type ManifestSource =
@@ -154,17 +155,65 @@ function asManifestError(error: unknown): unknown {
   return error instanceof ZipError ? new ManifestError(error.reason, error.entry) : error;
 }
 
+/**
+ * Picked files read whole and hashed ahead of their turn: how many at once, and the bytes they
+ * hold in memory together (so also the largest file read whole).
+ */
+export const AHEAD = { files: 16, bytes: 64 * 1024 * 1024 } as const;
+
+/**
+ * Starts hashing the files that can be read whole, in order and within `AHEAD`. `take` gives a
+ * file's hash, or undefined for one its turn must stream. `stop` starts no more reads, and
+ * neither does an aborted `signal`.
+ */
+function hashAhead(candidates: readonly Candidate[], signal?: AbortSignal) {
+  const hashes = new Map<number, Promise<string>>();
+  const native = hashesNatively();
+  let next = 0;
+  let running = 0;
+  let held = 0;
+  const fill = () => {
+    while (next < candidates.length && running < AHEAD.files && !signal?.aborted) {
+      const { blob, size } = candidates[next] as Candidate;
+      if (native && blob && size <= AHEAD.bytes) {
+        if (held + size > AHEAD.bytes) return;
+        running += 1;
+        held += size;
+        const hash = sha256OfWholeBlob(blob).finally(() => {
+          running -= 1;
+          held -= size;
+          fill();
+        });
+        // A file that cannot be read is reported at its turn, after the ones before it.
+        hash.catch(() => {});
+        hashes.set(next, hash);
+      }
+      next += 1;
+    }
+  };
+  fill();
+  return {
+    take: (index: number) => hashes.get(index),
+    stop: () => {
+      next = candidates.length;
+    },
+  };
+}
+
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * Builds the manifest, refusing what the API would refuse: no files, too many or too large,
  * invalid or colliding paths, a missing entry page and documents that are not a single UTF-8
- * text within the document limit. `onProgress` reports hashing as it goes.
+ * text within the document limit. `onProgress` reports hashing as it goes, file by file in
+ * order, and the first file in order that fails is the one reported. Aborting `signal` stops the
+ * reads.
  */
 export async function buildManifest(
   source: ManifestSource,
   options: ManifestOptions,
   onProgress: (progress: ManifestProgress) => void = () => {},
+  signal?: AbortSignal,
 ): Promise<BrowserManifest> {
   const all = await candidatesOf(source, options);
   const excluded = new Map<string, ExclusionReason>();
@@ -213,33 +262,43 @@ export async function buildManifest(
   };
   onProgress({ ...progress });
   const files: ManifestFile[] = [];
-  for (const [index, candidate] of kept.entries()) {
-    const hash = sha256.create();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      await candidate.read((chunk) => {
-        hash.update(chunk);
-        if (!candidate.blob) chunks.push(chunk);
-        size += chunk.byteLength;
-        progress.doneBytes += chunk.byteLength;
+  const ahead = hashAhead(kept, signal);
+  try {
+    for (const [index, candidate] of kept.entries()) {
+      signal?.throwIfAborted();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      const moved = (bytes: number) => {
+        size += bytes;
+        progress.doneBytes += bytes;
         onProgress({ ...progress });
-      });
-    } catch (error) {
-      throw asManifestError(error);
+      };
+      let hash = await ahead.take(index);
+      if (hash !== undefined) {
+        if (candidate.size > 0) moved(candidate.size);
+      } else {
+        const streamed = sha256.create();
+        try {
+          await candidate.read((chunk) => {
+            signal?.throwIfAborted();
+            streamed.update(chunk);
+            if (!candidate.blob) chunks.push(chunk);
+            moved(chunk.byteLength);
+          });
+        } catch (error) {
+          throw asManifestError(error);
+        }
+        hash = bytesToHex(streamed.digest());
+      }
+      const path = paths.value[index] as string;
+      const blob = candidate.blob ?? new Blob(chunks as BlobPart[]);
+      if (type !== "site") checkDocument(blob, await blob.arrayBuffer());
+      progress.doneFiles += 1;
+      onProgress({ ...progress });
+      files.push({ path, size, sha256: hash, contentType: contentTypeFor(type, path), blob });
     }
-    const path = paths.value[index] as string;
-    const blob = candidate.blob ?? new Blob(chunks as BlobPart[]);
-    if (type !== "site") checkDocument(blob, await blob.arrayBuffer());
-    progress.doneFiles += 1;
-    onProgress({ ...progress });
-    files.push({
-      path,
-      size,
-      sha256: bytesToHex(hash.digest()),
-      contentType: contentTypeFor(type, path),
-      blob,
-    });
+  } finally {
+    ahead.stop();
   }
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   return { type, entrypoint, files, excluded: excludedList, totalBytes };

@@ -31,7 +31,7 @@ import type { Env as AppEnv } from "../../apps/app/src/env.ts";
 import type { Env as ContentEnv } from "../../apps/content/src/index.ts";
 import { type Env as JobsEnv, runQueue } from "../../apps/jobs/src/index.ts";
 import { issueDepsFromEnv } from "../../apps/jobs/src/integrations.ts";
-import { commentNotifierFromEnv } from "../../apps/jobs/src/notices.ts";
+import { commentNotifierFromEnv, graceNotifierFromEnv } from "../../apps/jobs/src/notices.ts";
 import { runOperator } from "../../apps/jobs/src/operator.ts";
 import { auditStreamDepsFromWebhooks, webhookDepsFromEnv } from "../../apps/jobs/src/webhooks.ts";
 import { setContentClockOffset } from "./clock.ts";
@@ -725,6 +725,36 @@ export async function control(request: Request, env: E2eEnv): Promise<Response> 
       now + offsetMs,
     );
     return Response.json(result);
+  }
+
+  // An owner's waiting emails about the end of a plan's grace (decision 0022), sent at a moment
+  // `offsetMs` from now with the jobs Worker's real notifier; they land where `/mail` reads them.
+  if (path === "/grace-notices") {
+    const { ownerId, offsetMs = 0 } = input as { ownerId: string; offsetMs?: number };
+    const captured = {
+      async send(message: { to: string }) {
+        await env.ARTIFACTS.put(
+          `${MAIL_PREFIX}${message.to.toLowerCase()}`,
+          JSON.stringify(message),
+        );
+        return { messageId: crypto.randomUUID() };
+      },
+    } as unknown as SendEmail;
+    const deps = {
+      access: regionsFromEnv(env).get("default").accessDb,
+      graceNotifier: graceNotifierFromEnv({ EMAIL: captured, APP_ORIGIN: env.APP_ORIGIN }),
+    };
+    const { results } = await env.DB.prepare(
+      "select id from outbox where topic = 'plan_grace_notice' and subject = ?",
+    )
+      .bind(ownerId)
+      .all<{ id: number }>();
+    const outcomes = [];
+    for (const { id } of results) {
+      const job = { id, topic: "plan_grace_notice" } as const;
+      outcomes.push(await runJob(db, env.ARTIFACTS, job, now + offsetMs, deps));
+    }
+    return Response.json({ outcomes });
   }
 
   if (path === "/clock") {

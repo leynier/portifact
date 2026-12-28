@@ -199,6 +199,22 @@ describe("markdown delivery", () => {
     expect((await get(id, "/notes/")).status).toBe(404);
   });
 
+  it("asks again for the page and the original whatever their name, and not for a hashed image", async () => {
+    const image = "images/diagram-a1b2c3d4.png";
+    const id = await publish({
+      type: "markdown",
+      files: { "plan-a1b2c3d4.md": MARKDOWN, [image]: "png-bytes" },
+    });
+    const load = { "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "no-cors" };
+    const policy = async (path: string) => {
+      const response = await get(id, path, { headers: { ...load, "Sec-Fetch-Dest": "image" } });
+      return [response.status, response.headers.get("cache-control")];
+    };
+    expect(await policy("/")).toEqual([200, "no-cache"]);
+    expect(await policy("/plan-a1b2c3d4.md")).toEqual([200, "no-cache"]);
+    expect(await policy(`/${image}`)).toEqual([200, "private, max-age=60"]);
+  });
+
   it("answers 503 for a document that has no rendering yet", async () => {
     const id = await publish({ type: "markdown", files });
     await env.DB.exec("DELETE FROM version_files WHERE kind = 'rendered'");

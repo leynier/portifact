@@ -61,6 +61,16 @@ describe("checkPublish", () => {
     });
   });
 
+  it("marks only the open uploads refusal, and a used-up quota before it", () => {
+    const busy = { ...empty, openUploads: 2 };
+    expect(checkPublish(busy, small)).toMatchObject({ ok: false, detail: "open_uploads" });
+    for (const usage of [{ activeArtifacts: 50 }, { publishesLast24h: 100 }]) {
+      const refused = checkPublish({ ...busy, ...usage }, small);
+      expect(refused).toMatchObject({ ok: false, code: "quota_exceeded" });
+      expect(refused).not.toHaveProperty("detail");
+    }
+  });
+
   it("accepts usage exactly at each limit", () => {
     const usage = {
       ...empty,

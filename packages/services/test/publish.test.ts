@@ -297,7 +297,12 @@ describe("prepare", () => {
       input(await site({ "index.html": "<h1>C</h1>" })),
     );
     expect(rival).toMatchObject({ ok: true });
-    expect(lost).toMatchObject({ ok: false, code: "quota_exceeded" });
+    expect(lost).toMatchObject({
+      ok: false,
+      code: "quota_exceeded",
+      detail: "open_uploads",
+      newestUploadSeconds: 0,
+    });
     expect(await usage()).toMatchObject({ openUploads: LIMITS.concurrentUploads });
     const open = await db()
       .select()
@@ -305,6 +310,38 @@ describe("prepare", () => {
       .where(eq(schema.uploadSessions.state, "uploading"));
     expect(open.map((row) => row.id)).toContain(first.sessionId);
     expect(open).toHaveLength(LIMITS.concurrentUploads);
+  });
+
+  it("says how old the newest open upload is, and that a slot is free once one closed", async () => {
+    const first = await prepared(await site(v1));
+    await prepared(await site({ "index.html": "<h1>B</h1>" }), { now: NOW + 60_000 });
+    const files = await site({ "index.html": "<h1>C</h1>" });
+    const third = () => preparePublish(db(), input(files, { now: NOW + 3_660_000 }));
+    expect(await third()).toMatchObject({ detail: "open_uploads", newestUploadSeconds: 3_600 });
+
+    // It closed after the refusal was decided: the old one left says nothing about the free slot.
+    await db()
+      .update(schema.uploadSessions)
+      .set({ state: "committed" })
+      .where(eq(schema.uploadSessions.id, first.sessionId));
+    expect(await third()).toMatchObject({ detail: "open_uploads", newestUploadSeconds: 0 });
+  });
+
+  it("does not mark a used-up quota as open uploads", async () => {
+    await db()
+      .insert(schema.accountUsage)
+      .values({ ownerId: OWNER, activeArtifacts: 49, monthStartedAt: NOW });
+    const files = await site(v1);
+    const rival = await site(v2);
+    const lost = await preparePublish(
+      racing(() => preparePublish(db(), input(rival))),
+      input(files),
+    );
+    const refused = await preparePublish(db(), input(files));
+    for (const result of [lost, refused]) {
+      expect(result).toMatchObject({ ok: false, code: "quota_exceeded" });
+      expect(result).not.toHaveProperty("detail");
+    }
   });
 
   it("refuses a new artifact when all 50 active slots are used", async () => {

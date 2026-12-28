@@ -15,7 +15,12 @@ import {
 } from "./site.ts";
 
 /** Renders an English page's HTML in a language; fails on any marker the catalog lacks. */
-export function renderSiteHtml(html: string, page: SitePage, locale: LocaleCode): string {
+export function renderSiteHtml(
+  html: string,
+  page: SitePage,
+  locale: LocaleCode,
+  prioritizeStyles = false,
+): string {
   const window = new Window({
     settings: {
       disableJavaScriptEvaluation: true,
@@ -32,6 +37,13 @@ export function renderSiteHtml(html: string, page: SitePage, locale: LocaleCode)
       throw new Error(
         `${page.file} in ${locale} has no message for: ${missing.slice(0, 10).join(", ")}`,
       );
+    }
+    if (prioritizeStyles) {
+      // Let the browser discover render-blocking CSS before Vite's module requests.
+      const head = document.head;
+      const firstScript = head.querySelector('script, link[rel="modulepreload"]');
+      const stylesheet = head.querySelector('link[rel="stylesheet"]');
+      if (firstScript && stylesheet) head.insertBefore(stylesheet, firstScript);
     }
     return `<!doctype html>\n${document.documentElement.outerHTML}\n`;
   } finally {
@@ -101,7 +113,7 @@ export function sitePages(): Plugin {
 type Bundle = Record<string, { type: string; source?: string | Uint8Array }>;
 type EmitContext = { emitFile(file: { type: "asset"; fileName: string; source: string }): string };
 
-function renderBundle(context: EmitContext, bundle: Bundle): void {
+export function renderBundle(context: EmitContext, bundle: Bundle): void {
   for (const page of SITE_PAGES) {
     const asset = bundle[page.file];
     if (asset?.type !== "asset") continue;
@@ -114,7 +126,7 @@ function renderBundle(context: EmitContext, bundle: Bundle): void {
         source: renderSiteHtml(english, page, locale),
       });
     }
-    asset.source = renderSiteHtml(english, page, DEFAULT_LOCALE);
+    asset.source = renderSiteHtml(english, page, DEFAULT_LOCALE, page.path === "/");
   }
   context.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml() });
   context.emitFile({ type: "asset", fileName: "robots.txt", source: ROBOTS_TXT });

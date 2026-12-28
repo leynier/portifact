@@ -2191,7 +2191,7 @@ export const de = {
   "data.adminsOnly": "Alle Daten von {workspace} herunterzuladen, ist Sache seiner Admins.",
   "data.grace.title": "Was wann gelöscht wird",
   "data.grace.hint":
-    "Ein Tarif, der abgelaufen ist, entfernt oder herabgestuft wurde, bewahrt 60 Tage lang auf, was er aufbewahrte. Danach wird gelöscht, was der Tarif dieses Bereichs nicht aufbewahrt.",
+    "Ein Tarif, der abgelaufen ist, entfernt oder herabgestuft wurde, bewahrt 60 Tage lang auf, was er aufbewahrte. Danach wird gelöscht, was der Tarif dieses Bereichs nicht aufbewahrt. Wenn wir dir die letzte Warnung nicht senden können, kann es bis zu 30 Tage länger dauern, und die Termine hier ändern sich.",
   "data.grace.body":
     "Lade vor diesen Daten herunter, was du brauchst, oder fordere den Tarif erneut an, um alles zu behalten.",
   "data.grace.loading": "Lade, was wann gelöscht wird",

@@ -119,6 +119,7 @@ import {
   refuse,
   renewDecision,
   requestHash,
+  reserveSize,
   resolveQuarantine,
   resolveReviewed,
   rollPending,
@@ -215,6 +216,8 @@ export interface StoreOptions {
   instrument?: Instrument;
   /** A bound passed throws (tests) or is logged (production). */
   strictBounds?: boolean;
+  /** Synchronous hex SHA-256 of a request's text; the digests are the domain's `sha256Hex`. */
+  hash: (text: string) => string;
 }
 
 type Context = { now: number; limits: ArtifactDataLimits };
@@ -345,6 +348,7 @@ export class DocumentsStore {
   /** The bounds checked: `OPERATION_ROW_BOUNDS`, which a negative-control test may tighten. */
   rowBounds: Record<OperationKind, number> = { ...OPERATION_ROW_BOUNDS };
   readonly meters: Instrument;
+  readonly hash: (text: string) => string;
   readonly #storage: StoreStorage;
   readonly #sql: SqlStorage;
   readonly #scheduler: Scheduler;
@@ -372,6 +376,7 @@ export class DocumentsStore {
     this.#accept = options.accept;
     this.#ids = options.ids ?? randomId;
     this.#strict = options.strictBounds ?? false;
+    this.hash = options.hash;
     this.meters = options.instrument ?? new Instrument();
     for (const woken of options.woken ?? []) {
       this.sockets.set(woken.attachment.socketId, {
@@ -1000,7 +1005,11 @@ export class DocumentsStore {
       newSize?: number;
       author?: string;
     },
-    work: (plan: Proceed) => {
+    work: (
+      plan: Proceed,
+      /** The request's hash as admission used it, for the operation's record. */
+      hash: string,
+    ) => {
       value: T;
       documents: number;
       declared: boolean;
@@ -1022,6 +1031,7 @@ export class DocumentsStore {
         try {
           return this.#transaction(() => {
             const fileBefore = this.fileBytes();
+            const hash = requestHash(request, this.hash);
             plan = planMutation(
               this.#readControl(),
               {
@@ -1030,7 +1040,7 @@ export class DocumentsStore {
                 actor,
                 now,
                 limits: context.limits,
-                hash: requestHash(request),
+                hash,
                 ...extra,
               },
               this.#reads(now, actor),
@@ -1041,7 +1051,7 @@ export class DocumentsStore {
             }
             if (plan.binds) this.#setControl(plan.control);
             if (plan.rate !== null) this.#countRate(plan.rate);
-            const done = work(plan);
+            const done = work(plan, hash);
             if (this.faults.afterWork?.(kind)) throw new Failure("conflict", "injected fault");
             const audit = auditObligation(
               kind,
@@ -1439,7 +1449,7 @@ export class DocumentsStore {
     context: Context,
   ): Answer<{ building: number }> {
     const request = ["declare", declaration];
-    return this.#mutation("declare", envelope, caller, context, request, {}, (plan) => {
+    return this.#mutation("declare", envelope, caller, context, request, {}, (plan, hash) => {
       const existing = this.#facts(declaration.name);
       const [count] = this.#read("SELECT count(*) AS n FROM pf_collections");
       const decided = declareCollection(existing, declaration, num(count?.n), context.limits);
@@ -1470,7 +1480,7 @@ export class DocumentsStore {
         }
       }
       const building = this.#indexStep();
-      this.#record(plan, caller, requestHash(request), "collection", declaration.name, context.now);
+      this.#record(plan, caller, hash, "collection", declaration.name, context.now);
       return {
         value: { building },
         documents: 0,
@@ -1485,9 +1495,9 @@ export class DocumentsStore {
     context: Context,
   ): Answer<{ building: number }> {
     const request = ["index_step"];
-    return this.#mutation("index_step", envelope, caller, context, request, {}, (plan) => {
+    return this.#mutation("index_step", envelope, caller, context, request, {}, (plan, hash) => {
       const building = this.#indexStep();
-      this.#record(plan, caller, requestHash(request), "index_step", "", context.now);
+      this.#record(plan, caller, hash, "index_step", "", context.now);
       return { value: { building }, documents: 0, declared: false, detail: { building } };
     });
   }
@@ -1508,7 +1518,7 @@ export class DocumentsStore {
       context,
       request,
       { collection },
-      (plan) => {
+      (plan, hash) => {
         const facts = this.#facts(collection) as CollectionFacts;
         const full = createRefusal(facts, context.limits);
         if (full !== null) fail(full);
@@ -1526,7 +1536,7 @@ export class DocumentsStore {
           context.now,
         );
         const target = `${collection}/${doc.id}`;
-        this.#record(plan, caller, requestHash(request), "document", target, context.now);
+        this.#record(plan, caller, hash, "document", target, context.now);
         notices.push({ mode: facts.mode, doc: { ...doc } });
         return { value: presentDocument(doc), documents: 1, declared: false, grew: doc.size };
       },
@@ -1554,7 +1564,7 @@ export class DocumentsStore {
       context,
       request,
       { collection, documentId: id, newSize },
-      (plan) => {
+      (plan, hash) => {
         const facts = this.#facts(collection) as CollectionFacts;
         const doc = this.#document(collection, id) as Doc;
         const parsed = documentBody(body, context.limits.documentBytes);
@@ -1571,7 +1581,7 @@ export class DocumentsStore {
           context.now,
         );
         const target = `${collection}/${id}`;
-        this.#record(plan, caller, requestHash(request), "document", target, context.now);
+        this.#record(plan, caller, hash, "document", target, context.now);
         notices.push({ mode: facts.mode, doc: { ...doc } });
         return { value: presentDocument(doc), documents: 1, declared: false, grew };
       },
@@ -1597,12 +1607,12 @@ export class DocumentsStore {
       context,
       request,
       { collection, documentId: id },
-      (plan) => {
+      (plan, hash) => {
         const doc = this.#document(collection, id) as Doc;
         const mode = this.#collectionMode(collection);
         const seq = this.#deleteDoc(doc, mode);
         const target = `${collection}/${id}`;
-        this.#record(plan, caller, requestHash(request), "deleted", target, context.now);
+        this.#record(plan, caller, hash, "deleted", target, context.now);
         notices.push({ mode, doc: { ...doc, seq } });
         return { value: { id }, documents: 1, declared: false };
       },
@@ -1627,7 +1637,7 @@ export class DocumentsStore {
       context,
       request,
       { collection: input.collection },
-      (plan) => {
+      (plan, hash) => {
         const facts = this.#facts(input.collection) as CollectionFacts;
         const author = authorOf(caller) as string;
         const bodies = bulkBodies(
@@ -1666,7 +1676,6 @@ export class DocumentsStore {
           ids.push(doc.id);
           notices.push({ mode: facts.mode, doc: { ...doc } });
         }
-        const hash = requestHash(request);
         this.#record(plan, caller, hash, "bulk_created", input.collection, context.now, {
           created: ids.length,
         });
@@ -1698,7 +1707,7 @@ export class DocumentsStore {
       context,
       request,
       { collection: input.collection, documentIds: ids, newSize },
-      (plan) => {
+      (plan, hash) => {
         const facts = this.#facts(input.collection) as CollectionFacts;
         const docs = ids.map((id) => this.#document(input.collection, id) as Doc);
         const bodies = bulkBodies(
@@ -1723,7 +1732,6 @@ export class DocumentsStore {
           grew += this.#rewrite(doc, facts.mode, item.text, item.size, unique, editor, context.now);
           notices.push({ mode: facts.mode, doc: { ...doc } });
         }
-        const hash = requestHash(request);
         this.#record(plan, caller, hash, "bulk_replaced", input.collection, context.now, {
           replaced: docs.length,
         });
@@ -1751,7 +1759,7 @@ export class DocumentsStore {
       context,
       request,
       { collection, documentIds: ids },
-      (plan) => {
+      (plan, hash) => {
         const mode = this.#collectionMode(collection);
         let removed = 0;
         for (const id of ids) {
@@ -1761,7 +1769,7 @@ export class DocumentsStore {
           removed += 1;
           notices.push({ mode, doc: { ...doc, seq } });
         }
-        this.#record(plan, caller, requestHash(request), "bulk_deleted", collection, context.now, {
+        this.#record(plan, caller, hash, "bulk_deleted", collection, context.now, {
           removed,
         });
         return { value: { removed }, documents: removed, declared: false };
@@ -1789,7 +1797,7 @@ export class DocumentsStore {
       context,
       request,
       { author },
-      (plan) => {
+      (plan, hash) => {
         if (!this.#barred(author)) {
           this.#exec(
             "INSERT INTO pf_barriers (author, at, complete) VALUES (?, ?, 0)",
@@ -1879,7 +1887,7 @@ export class DocumentsStore {
           }
         }
         const result = { documents: created.length, edits: edited.length, more };
-        this.#record(plan, actor, requestHash(request), "author_erased", author, context.now, {
+        this.#record(plan, actor, hash, "author_erased", author, context.now, {
           documents: created.length,
           edits: edited.length,
           more: more ? 1 : 0,
@@ -1928,7 +1936,7 @@ export class DocumentsStore {
       context,
       request,
       { author },
-      (plan) => {
+      (plan, hash) => {
         const modes = new Map<string, CollectionMode>();
         const collections = this.#exec("SELECT name, mode FROM pf_collections ORDER BY name");
         for (const row of collections) modes.set(String(row.name), row.mode as CollectionMode);
@@ -1981,7 +1989,7 @@ export class DocumentsStore {
           scanned.length >= take && last ? { collection: last.collection, id: last.id } : null;
         const more = ownChunkLeavesMore({ documents: created.length, edits: scanned.length }, take);
         const result = { documents: created.length, edits, more, editsAfter: next };
-        this.#record(plan, actor, requestHash(request), "own_erased", author, context.now, {
+        this.#record(plan, actor, hash, "own_erased", author, context.now, {
           documents: created.length,
           edits,
           more: more ? 1 : 0,
@@ -2851,7 +2859,11 @@ export class DocumentsStore {
       let granted = 0;
       this.#transaction(() => {
         const day = this.#dayRow(dayOf(now));
-        granted = liveReservation(day.live, attachment.liveMessagesPerDay);
+        granted = liveReservation(
+          day.live,
+          attachment.liveMessagesPerDay,
+          reserveSize(attachment, now),
+        );
         if (granted > 0) {
           this.#writeDay({ ...day, live: day.live + granted });
           this.#setControl(touched(this.#readControl() as DataControl, false));

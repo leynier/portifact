@@ -8,10 +8,11 @@ import type { Runtime } from "./runtime.ts";
 
 /**
  * API reads in flight at once. Each one runs queries in a database that answers them one after
- * another for everyone who uses it, so one export must not fill its queue; browsers keep to six
- * connections to one host for the same reason.
+ * another for everyone who uses it, so one export must not fill its queue. And each is a
+ * connection: `export` always read an artifact's records side by side, up to seven at once, so
+ * fewer than that ask nothing new of the network.
  */
-export const READS_AT_ONCE = 8;
+export const READS_AT_ONCE = 4;
 
 /**
  * The waits after "too many requests", for the whole run: about a minute, the usual window of a

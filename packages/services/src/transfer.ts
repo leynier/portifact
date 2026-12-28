@@ -6,11 +6,16 @@
 //
 // Objects are deduplicated per owner, so the artifact's objects may also back other artifacts of
 // the source. The target gets its own object row for every object it does not store yet, pointing
-// at the same R2 key (no bytes are copied), counted in the target's storage. The source keeps its
+// at the same R2 key (no bytes are copied), counted in the target's storage; a row the target only
+// announced (`pending`, an upload that may never arrive) is given that key too. The source keeps its
 // rows while other artifacts reference them; rows nothing references any more are released after
 // the batch (`releaseOrphans`), and an R2 key is deleted only once no row of any owner has it.
 
-import { isWorkspaceId, type WorkspacePolicy } from "@portifact/contracts";
+import {
+  isWorkspaceId,
+  RELEASE_OBJECTS_DELAY_MS,
+  type WorkspacePolicy,
+} from "@portifact/contracts";
 import { bothSides, type Db, type GlobalDb, type RegionalDb, schema } from "@portifact/db";
 import {
   authorize,
@@ -33,7 +38,7 @@ import type { ArtifactRow } from "./artifacts.ts";
 import { auditEvent } from "./audit.ts";
 import { searchIndexJob } from "./content-search.ts";
 import { domainDbsOf, releaseArtifactDomains } from "./custom-domains.ts";
-import { releaseOrphans } from "./maintenance.ts";
+import { KEYS_PER_JOB, releaseOrphans } from "./maintenance.ts";
 import { ownerEntitlements } from "./plans.ts";
 import { draftMarker } from "./suggestion-markers.ts";
 import { OPEN_UPLOAD_STATES } from "./usage.ts";
@@ -193,6 +198,17 @@ export async function transferArtifact(
   // `+` keeps SQLite on the artifact's versions: by owner it would read every file the owner has.
   const hashes = sql`(select distinct ${vf.sha256} from ${vf} where ${vf.versionId} in ${versionIds} and +${vf.ownerId} = ${from})`;
   const missingInTarget = sql`${o.ownerId} = ${from} and ${o.sha256} in ${hashes} and not exists (select 1 from ${o} as "mine" where "mine"."owner_id" = ${to} and "mine"."sha256" = ${o.sha256})`;
+  // Files the target only announced: an upload may never send them, so its `pending` row is not a
+  // stored copy. The move gives that row the source's bytes; both rows then name one R2 key, which
+  // goes only with the last of them (`releaseOrphans`).
+  const announced = sql`${o.ownerId} = ${from} and ${o.state} = 'verified' and ${o.sha256} in ${hashes} and exists (select 1 from ${o} as "mine" where "mine"."owner_id" = ${to} and "mine"."sha256" = ${o.sha256} and "mine"."state" = 'pending')`;
+  // The target's open uploads reserved them; stored now, they are no longer theirs to count.
+  const us = schema.uploadSessions;
+  const reservedIn = (what: SQL) =>
+    sql`(select coalesce(${what}, 0) from ${o} where ${announced} and ${o.sha256} in (select "named"."sha256" from ${vf} as "named" where "named"."version_id" = ${us.versionId}))`;
+  const givenBytes = sql`min(${us.reservedBytes}, ${reservedIn(sql`sum(${o.size})`)})`;
+  const givenFiles = sql`min(${us.reservedFiles}, ${reservedIn(sql`count(*)`)})`;
+  const targetUploads = sql`${us.ownerId} = ${to} and ${us.state} in ('uploading', 'ready')`;
 
   const artifactHashes = (
     await db.all<{ sha256: string }>(
@@ -251,10 +267,37 @@ export async function transferArtifact(
       w
         .update(schema.accountUsage)
         .set({
-          storedBytes: sql`${schema.accountUsage.storedBytes} + (select coalesce(sum(${o.size}), 0) from ${o} where ${missingInTarget} and ${o.state} = 'verified')`,
+          storedBytes: sql`${schema.accountUsage.storedBytes} + (select coalesce(sum(${o.size}), 0) from ${o} where (${missingInTarget} and ${o.state} = 'verified') or (${announced}))`,
+          reservedBytes: sql`${schema.accountUsage.reservedBytes} - (select coalesce(sum(${givenBytes}), 0) from ${us} where ${targetUploads})`,
           updatedAt: input.now,
         })
         .where(guarded(eq(schema.accountUsage.ownerId, to))),
+      w
+        .update(us)
+        .set({
+          reservedBytes: sql`${us.reservedBytes} - ${givenBytes}`,
+          reservedFiles: sql`${us.reservedFiles} - ${givenFiles}`,
+        })
+        .where(guarded(sql`${targetUploads} and exists (select 1 from ${o} where ${announced})`)),
+      // What those uploads sent, or still send, to the row's own key has no use any more. The job
+      // waits until their links have expired, and keeps a key some row names by then.
+      w
+        .insert(schema.outbox)
+        .select(
+          sql`select null, 'delete_objects', json_object('keys', json_group_array(r2_key)), ${input.now + RELEASE_OBJECTS_DELAY_MS}, null, 0, ${input.now}, ${to}, null from (select "old"."r2_key" as r2_key, (row_number() over () - 1) / ${KEYS_PER_JOB} as part from ${o} as "old" where "old"."owner_id" = ${to} and "old"."sha256" in (select ${o.sha256} from ${o} where ${announced}) and ${unchanged}) group by part`,
+        ),
+      w
+        .update(o)
+        .set({
+          state: "verified",
+          size: sql`(select "theirs"."size" from ${o} as "theirs" where "theirs"."owner_id" = ${from} and "theirs"."sha256" = ${o.sha256})`,
+          r2Key: sql`(select "theirs"."r2_key" from ${o} as "theirs" where "theirs"."owner_id" = ${from} and "theirs"."sha256" = ${o.sha256})`,
+        })
+        .where(
+          guarded(
+            sql`${o.ownerId} = ${to} and ${o.state} = 'pending' and ${o.sha256} in ${hashes} and exists (select 1 from ${o} as "theirs" where "theirs"."owner_id" = ${from} and "theirs"."sha256" = ${o.sha256} and "theirs"."state" = 'verified')`,
+          ),
+        ),
       w
         .insert(o)
         // Columns in schema order: owner, sha256, size, r2 key, state, created at.

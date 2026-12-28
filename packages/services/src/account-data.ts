@@ -39,6 +39,7 @@ import { deletePendingUploadsOf } from "./attachments.ts";
 import { accountLeftEvents, eraseOwnerAuditEvents, exportAuditEvents } from "./audit.ts";
 import { deleteOwnerAuditStreams, exportAuditStreams } from "./audit-streams.ts";
 import { eraseOwnerBrand, exportedBrand } from "./branding.ts";
+import { eraseOwnerHoldAlerts } from "./budget.ts";
 import { listCommentNoticeMutes } from "./comment-notices.ts";
 import { domainDbs, exportOwnerDomains, releaseOwnerDomains } from "./custom-domains.ts";
 import { checkSignInEmail } from "./email.ts";
@@ -1216,6 +1217,8 @@ export async function advanceAccountDeletion(
       .where(eq(schema.githubTrustRules.createdBy, userId)),
     // No foreign key: an owner may later be a workspace, so the plan row goes here.
     on.delete(schema.ownerPlans).where(and(eq(schema.ownerPlans.ownerId, userId), nothingLeft)),
+    // The operator's alerts about its holds name it by ID.
+    eraseOwnerHoldAlerts(on, userId, nothingLeft),
     on.delete(schema.operations).where(and(eq(schema.operations.actorId, userId), nothingLeft)),
     on
       .insert(schema.tombstones)

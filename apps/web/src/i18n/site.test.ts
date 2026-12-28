@@ -19,7 +19,7 @@ import {
   sitemapXml,
   sitePath,
 } from "./site.ts";
-import { renderSiteHtml, sitePageForPath } from "./site-build.ts";
+import { renderBundle, renderSiteHtml, sitePageForPath } from "./site-build.ts";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const source = (page: SitePage) => readFileSync(join(WEB, page.file), "utf8");
@@ -120,6 +120,31 @@ describe("legal pages", () => {
       expect(collectMessages(main as HTMLElement).size, legal.file).toBe(0);
     }
   });
+});
+
+it("puts CSS before JavaScript only on the emitted English homepage", () => {
+  const script = '<script type="module" src="/assets/main.js"></script>';
+  const preload = '<link rel="modulepreload" href="/assets/shared.js">';
+  const css = '<link rel="stylesheet" href="/assets/main.css">';
+  const theme = `<script>${THEME_SCRIPT}</script>`;
+  const original = `${script}${preload}${css}${theme}`;
+  const asset = { type: "asset", source: `<html><head>${original}</head><body></body></html>` };
+  const landing = { ...asset };
+  const terms = { ...asset };
+  const emitted = new Map<string, string>();
+  renderBundle(
+    {
+      emitFile({ fileName, source }) {
+        emitted.set(fileName, source);
+        return fileName;
+      },
+    },
+    { [LANDING.file]: landing, [TERMS.file]: terms },
+  );
+
+  expect(landing.source).toContain(`${css}${script}${preload}${theme}`);
+  expect(emitted.get("es/index.html")).toContain(original);
+  expect(terms.source).toContain(original);
 });
 
 describe("renderSiteHtml", () => {

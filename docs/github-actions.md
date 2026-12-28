@@ -200,8 +200,13 @@ jobs:
 
 The first run creates the artifact with the key `pr-<number>`; every later push publishes a new version of the same artifact, so the job stores no artifact ID. The token acts on its own workspace, so the commands need no `--workspace`. Pin the installer with `PORTIFACT_VERSION` for repeatable builds. `publish --json` prints `url`, `artifactId` and `versionNumber`; `delete --key --json` prints `{"key","deleted":false}` when nothing had the key.
 
+## Many jobs at once
+
+A space has at most two uploads open at a time, so the jobs of a matrix that publish together take turns: the CLI says once on stderr that other uploads are running, asks again after a short random pause, and gives up after 5 minutes with `quota_exceeded` (exit code 7). It does not wait for any other limit, nor when even the newest open upload started over 15 minutes ago: that one was probably abandoned by a job that was stopped, and it keeps its place until it is cancelled or 24 hours pass. Give each job its own key. Jobs that publish the same key at once replace each other's version, and one that loses that race twice fails with `version_conflict` (exit code 6).
+
 ## Notes
 
+- On a self-hosted runner behind a proxy or a VPN that takes only a few connections, set `PORTIFACT_FEW_CONNECTIONS: "1"` in the job's `env` if publishing stalls or keeps failing: `publish`, `pull` and `export` then open fewer connections and take longer. The CLI finds such a network out by itself, so this is only for when that goes wrong.
 - The CLI never prints the token or writes it to disk, and withholds it from the programs it starts.
 - An expired or revoked token fails with exit code 3 and says why; a workspace whose plan no longer includes service tokens fails with exit code 7.
 - The action's logic is `action/preview.sh`, unit tested with a fake CLI and a fake `gh` in `scripts/github-action.test.ts`, which also checks `action.yml` and the workflows on this page (no expression inside a script, every action pinned by SHA). The real CLI's keyed publish and delete with a service token are covered end to end in `e2e/tests/service-tokens.spec.ts`.

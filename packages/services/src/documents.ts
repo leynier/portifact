@@ -93,28 +93,38 @@ export async function storeRenderings(
   ownerId: string,
   files: readonly Rendering[],
 ): Promise<void> {
-  const rows = new Map(
-    (
-      await db
-        .select({
-          sha256: schema.objects.sha256,
-          r2Key: schema.objects.r2Key,
-          state: schema.objects.state,
-        })
-        .from(schema.objects)
-        .where(
-          and(
-            eq(schema.objects.ownerId, ownerId),
-            inArray(
-              schema.objects.sha256,
-              files.map((file) => file.sha256),
-            ),
-          ),
-        )
-    ).map((row) => [row.sha256, row]),
-  );
+  await putRenderings(bucket, ownerId, files, await renderingRows(db, ownerId, files));
+}
+
+/** The rows the owner already has for renderings, which `putRenderings` needs. */
+export function renderingRows(db: Db, ownerId: string, files: readonly Rendering[]) {
+  return db
+    .select({
+      sha256: schema.objects.sha256,
+      r2Key: schema.objects.r2Key,
+      state: schema.objects.state,
+    })
+    .from(schema.objects)
+    .where(
+      and(
+        eq(schema.objects.ownerId, ownerId),
+        inArray(
+          schema.objects.sha256,
+          files.map((file) => file.sha256),
+        ),
+      ),
+    );
+}
+
+/** The write of `storeRenderings`, for a caller that read the rows itself. */
+export async function putRenderings(
+  bucket: R2Bucket,
+  ownerId: string,
+  files: readonly Rendering[],
+  rows: Awaited<ReturnType<typeof renderingRows>>,
+): Promise<void> {
   for (const file of files) {
-    const row = rows.get(file.sha256);
+    const row = rows.find((known) => known.sha256 === file.sha256);
     if (row?.state === "verified") continue;
     await bucket.put(row?.r2Key ?? objectKey(ownerId, file.sha256), file.bytes, {
       sha256: file.sha256,

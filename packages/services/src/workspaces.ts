@@ -49,6 +49,7 @@ import { actorOn } from "./actors.ts";
 import { type AuditActor, auditEvent, eraseOwnerAuditEvents } from "./audit.ts";
 import { deleteOwnerAuditStreams } from "./audit-streams.ts";
 import { eraseOwnerBrand } from "./branding.ts";
+import { eraseOwnerHoldAlerts } from "./budget.ts";
 import { deleteGuardRecord } from "./comment-retention.ts";
 import { domainDbs, releaseOwnerDomains } from "./custom-domains.ts";
 import { deleteOwnerConnections } from "./integrations.ts";
@@ -839,6 +840,9 @@ export async function deleteWorkspace(
       .where(
         sql`${schema.accounts.providerId} in (select 'sso:' || ${schema.workspaceSso.id} from ${schema.workspaceSso} where ${schema.workspaceSso.workspaceId} = ${input.workspaceId})`,
       ),
+    // The cascade below would take them too, but it reads every group membership of the workspace
+    // for each of its groups.
+    on.delete(gm).where(eq(gm.workspaceId, input.workspaceId)),
     on.delete(w).where(eq(w.id, input.workspaceId)).returning({ id: w.id }),
   ])) as unknown[];
   const deleted = (results.at(-1) as unknown[]).length === 1;
@@ -1087,6 +1091,8 @@ export async function advanceWorkspaceDeletion(
     on
       .delete(schema.ownerPlans)
       .where(and(eq(schema.ownerPlans.ownerId, workspaceId), nothingLeft)),
+    // The operator's alerts about its holds name it by ID.
+    eraseOwnerHoldAlerts(on, workspaceId, nothingLeft),
     // Single sign-on identities a restore or a race left without their provider.
     deleteOrphanSsoIdentities(on),
     on
